@@ -22,14 +22,15 @@ final class BuildOrders
     /**
      * @param array<int, int> $bareBoards D-1572: revision → its bare board material
      * @param array<int, float> $workedSeconds Feldkatalog 21.11.: order → «Erfasste Zeit» in seconds, see {@see one()}
+     * @param array<int, array{variants: list<int>, positions: array<int, int>}> $variants D-1598, see {@see one()}
      * @return list<BuildOrder> newest first
      */
-    public function all(Table $orders, Table $assemblies, Table $fittings, array $bareBoards = [], array $workedSeconds = []): array
+    public function all(Table $orders, Table $assemblies, Table $fittings, array $bareBoards = [], array $workedSeconds = [], array $variants = []): array
     {
         $out = [];
 
         foreach ($orders->ids() as $id) {
-            $out[] = $this->one($id, $orders, $assemblies, $fittings, $bareBoards, $workedSeconds);
+            $out[] = $this->one($id, $orders, $assemblies, $fittings, $bareBoards, $workedSeconds, $variants);
         }
 
         usort($out, static fn (BuildOrder $a, BuildOrder $b): int => $b->id <=> $a->id);
@@ -40,8 +41,10 @@ final class BuildOrders
     /**
      * @param array<int, int> $bareBoards D-1572: revision → its bare board material
      * @param array<int, float> $workedSeconds Feldkatalog 21.11.: order → «Erfasste Zeit» in seconds, as the modeller reads a duration; an order missing here holds the plain number of minutes
+     * @param array<int, array{variants: list<int>, positions: array<int, int>}> $variants D-1598: revision → its variants in
+     *        their order and each position's variant (0 = always fitted); a revision missing here names none
      */
-    public function one(int $id, Table $orders, Table $assemblies, Table $fittings, array $bareBoards = [], array $workedSeconds = []): BuildOrder
+    public function one(int $id, Table $orders, Table $assemblies, Table $fittings, array $bareBoards = [], array $workedSeconds = [], array $variants = []): BuildOrder
     {
         $s = $this->s;
 
@@ -65,6 +68,8 @@ final class BuildOrders
             }
 
             $revision = (int) $assemblies->first($part, $s->field('assembly_revision'));
+            $named    = $variants[$revision]['variants'] ?? [];
+            $chosen   = $s->hasField('assembly_variant') ? (int) ($assemblies->first($part, $s->field('assembly_variant')) ?? 0) : 0;
             $parts[]  = new Assembly(
                 $part,
                 $revision,
@@ -74,6 +79,8 @@ final class BuildOrders
                 $count($assemblies, $part, 'assembly_done'),
                 $s->hasField('assembly_note') ? (string) ($assemblies->first($part, $s->field('assembly_note')) ?? '') : '',
                 $bareBoards[$revision] ?? 0,
+                Variants::leftOut($variants[$revision]['positions'] ?? [], $named, $chosen),
+                Variants::effective($named, $chosen),
             );
         }
 

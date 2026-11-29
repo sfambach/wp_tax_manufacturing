@@ -11,6 +11,7 @@ final class Assembly
     /**
      * @param array<int, array{part: int, boards: int}> $fitted position → the part record holding the count, and the count
      * @param list<int>                                  $unused optional positions this build leaves out
+     * @param list<int>                                  $variantOut
      */
     public function __construct(
         public readonly int $id,
@@ -22,7 +23,21 @@ final class Assembly
         public readonly string $note = '',
         // D-1572: the bare board as a material of its own («Platinen» → «für Revision»); 0 while the revision has none.
         public readonly int $bareBoard = 0,
+        // D-1598: positions of another variant than the one this assembly builds; derived, never stored as «unused».
+        public readonly array $variantOut = [],
+        // D-1598: the variant this assembly builds (the chosen one or the revision's default); 0 when the revision names none.
+        public readonly int $variant = 0,
     ) {
+    }
+
+    /**
+     * D-1384 and D-1598: left out by choice or by the variant built.
+     *
+     * @return list<int>
+     */
+    public function leftOut(): array
+    {
+        return array_values(array_unique([...$this->unused, ...$this->variantOut]));
     }
 
     /** D-1572: the bare board material of this assembly — its own record under «Platinen»; 0 while the revision has none. */

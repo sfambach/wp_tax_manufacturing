@@ -7,6 +7,7 @@ use Taxmod\Core\Renderer\DecimalText;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
+use TaxmodManufacturing\Core\Variants;
 use TaxmodManufacturing\Core\Costing;
 use TaxmodManufacturing\Core\Demand;
 use TaxmodManufacturing\Core\Findings;
@@ -63,12 +64,12 @@ final class ManufacturingService
     /** @return list<BuildOrder> */
     public function orders(): array
     {
-        return (new BuildOrders($this->structure()))->all($this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds());
+        return (new BuildOrders($this->structure()))->all($this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds(), $this->revisionVariants());
     }
 
     public function order(int $id): BuildOrder
     {
-        return (new BuildOrders($this->structure()))->one($id, $this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds([$id]));
+        return (new BuildOrders($this->structure()))->one($id, $this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds([$id]), $this->revisionVariants());
     }
 
     /**
@@ -994,7 +995,9 @@ final class ManufacturingService
         // His word 2026-11-15: any position of the list may be left out, not only an option.
         $changes = (new OrderChanges($this->structure()))->updateAssembly($built, $assembly, $fitted, $unused, $all, $all, $tested, $done, $note, $today);
         $made    = $done === null ? 0 : $done - $part->done;
-        $boards  = $this->boardsAfter($part, $fitted, $unused, $list);
+        // D-1598: positions of another variant drop out like a left-out one, but are never stored as «unused».
+        $out     = array_values(array_unique([...$unused, ...$part->variantOut]));
+        $boards  = $this->boardsAfter($part, $fitted, $out, $list);
 
         // D-1304/D-1342 replace D-1177: the test is a report at the board's lot on «Test», so «Fertig» only needs the board fully fitted.
         // D-1428: a kit is packed, not fitted — the box's parts are checked when it is booked.
@@ -1005,7 +1008,7 @@ final class ManufacturingService
         $booked  = 'nothing';
         $cost    = null;
         // D-1302: parts are used up when a board is finished, not when it is fitted; a half-fitted board keeps its parts in the box.
-        $use     = Demand::finished($part, $made, $list, $unused);
+        $use     = Demand::finished($part, $made, $list, $out);
 
         if ($use !== [] && has_filter(self::BOOK_FILTER)) {
             if ($built->box === null) {
@@ -1074,7 +1077,7 @@ final class ManufacturingService
 
         foreach ($order->assemblies as $part) {
             // D-1428: a kit needs no fitting; what the box lacks, the booking names.
-            $ready          = $order->kit ? $order->count - $part->done : min($this->boardsAfter($part, [], $part->unused, $lists[$part->revision] ?? []), $order->count) - $part->done;
+            $ready          = $order->kit ? $order->count - $part->done : min($this->boardsAfter($part, [], $part->leftOut(), $lists[$part->revision] ?? []), $order->count) - $part->done;
             $out[$part->id] = max(0, $ready);
         }
 
@@ -1918,6 +1921,93 @@ final class ManufacturingService
         }
 
         $this->model->write((new OrderChanges($this->structure()))->setStep($built, $to, $today, $missing, $reason));
+    }
+
+    /**
+     * D-1598: each revision that names variants — its variants in their order and the variant of each of its positions
+     * (0 = always fitted). Two reads, the revisions and the positions (CD-7); empty before the model has the fields.
+     *
+     * @return array<int, array{variants: list<int>, positions: array<int, int>}>
+     */
+    public function revisionVariants(): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('revision_variants') || ! $s->hasField('position_variant')) {
+            return [];
+        }
+
+        $revisions = $this->table('board_revision');
+        $positions = null;
+        $out       = [];
+
+        foreach ($revisions->ids() as $revision) {
+            $variants = array_values(array_filter(array_map('intval', $revisions->all($revision, $s->field('revision_variants')))));
+
+            if ($variants === []) {
+                continue;
+            }
+
+            $positions ??= $this->table('bom_position');
+            $of          = [];
+
+            foreach ($revisions->all($revision, $s->field('revision_positions')) as $position) {
+                $of[(int) $position] = (int) ($positions->first((int) $position, $s->field('position_variant')) ?? 0);
+            }
+
+            $out[$revision] = ['variants' => $variants, 'positions' => $of];
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1598: the variant an assembly builds; 0 goes back to the revision's default. A variant of another revision is
+     * refused (the model's field choice is not limited to the revision).
+     *
+     * @return 'saved'|'nothing'
+     */
+    public function setVariant(int $order, int $assembly, int $variant): string
+    {
+        $built = $this->order($order);
+        $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
+        $named = $this->revisionVariants()[$part->revision]['variants'] ?? [];
+
+        Variants::assertOffered($named, $variant);
+
+        $changes = (new OrderChanges($this->structure()))->setVariant($built, $part, $variant, $named);
+
+        if ($changes === []) {
+            return 'nothing';
+        }
+
+        $this->model->write($changes);
+
+        return 'saved';
+    }
+
+    /**
+     * D-1598: the names of these variants, in one read of the variant node.
+     *
+     * @param list<int> $variants
+     * @return array<int, string>
+     */
+    public function variantNames(array $variants): array
+    {
+        $s = $this->structure();
+
+        if ($variants === [] || ! $s->hasNode('variant') || ! $s->hasField('variant_name')) {
+            return [];
+        }
+
+        $table = $this->table('variant');
+        $out   = [];
+
+        foreach ($variants as $variant) {
+            $out[$variant] = (string) ($table->first($variant, $s->field('variant_name')) ?? '#' . $variant);
+        }
+
+        return $out;
     }
 
     /** @return list<int> the positions of a revision's parts list, in their order */

@@ -182,6 +182,28 @@ final class OrderChanges
     }
 
     /**
+     * D-1598: the variant an assembly builds; 0 (or the default itself) stores nothing, so the default follows the revision.
+     *
+     * @param list<int> $variants the revision's variants, in their order
+     * @return list<array<string, mixed>>
+     */
+    public function setVariant(BuildOrder $order, Assembly $part, int $variant, array $variants): array
+    {
+        if (! in_array($order->step, ['order_planned', 'order_staging'], true)) {
+            throw ManufacturingError::headFixed($order->id);
+        }
+
+        Variants::assertOffered($variants, $variant);
+        $store = $variant === ($variants[0] ?? 0) ? 0 : $variant;
+
+        if (Variants::effective($variants, $store) === $part->variant) {
+            return [];
+        }
+
+        return [['op' => 'set_values', 'record' => (string) $part->id, 'values' => [(string) $this->s->field('assembly_variant') => $store > 0 ? (string) $store : '']]];
+    }
+
+    /**
      * The box the order's parts lie in (D-1030 project box); 0 takes it away.
      *
      * @return list<array<string, mixed>>
