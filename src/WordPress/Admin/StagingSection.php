@@ -228,14 +228,15 @@ final class StagingSection
 
         $reserving = $this->service->canReserve();
         $releasing = $this->service->canRelease();
-        $rows      = array_sum(array_map(static fn (array $line): int => count($line['sources']), $lines));
+        // Live-Check 38 (3): the count names the materials shown, not their place rows («1 Zeile» at two materials).
+        $rows      = count($lines);
 
         return ListPage::bulkBar(self::FORM, $this->nonce, array_filter([
             self::PICK    => __('Ins Gebinde umbuchen', 'taxmod-manufacturing'),
             self::RESERVE => $reserving ? __('Reservieren', 'taxmod-manufacturing') : '',
             self::CHANGE  => $releasing ? __('Reservierung ändern', 'taxmod-manufacturing') : '',
             self::RELEASE => $releasing ? __('Reservierung aufheben', 'taxmod-manufacturing') : '',
-        ]), sprintf(_n('%d Zeile', '%d Zeilen', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
+        ]), sprintf(_n('%d Material', '%d Materialien', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], self::FORM);
     }
 
