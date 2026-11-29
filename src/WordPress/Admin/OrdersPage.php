@@ -130,7 +130,11 @@ final class OrdersPage
         wp_enqueue_script('taxmod-mf-page', plugins_url('assets/manufacturing.js', $base), [], $version, true);
 
         // D-1373, D-1186: the page stands in the modeller's template, not in a frame of its own.
-        return ListPage::page(__('Aufträge', 'taxmod-manufacturing'), [], [['html' => $this->content()]], (string) TAXMOD_MANUFACTURING_VERSION, __('Fertigung', 'taxmod-manufacturing'));
+        // Live-Check 38: «Projekte» and «Revisionen» are no list of orders and carry their own name; an order's page stays «Aufträge».
+        $view  = absint($_GET['auftrag'] ?? 0) === 0 ? $this->tab() : '';
+        $title = in_array($view, ['boxes', 'revisions'], true) ? self::viewLabels()[$view] : __('Aufträge', 'taxmod-manufacturing');
+
+        return ListPage::page($title, [], [['html' => $this->content()]], (string) TAXMOD_MANUFACTURING_VERSION, __('Fertigung', 'taxmod-manufacturing'));
     }
 
     private function content(): string
