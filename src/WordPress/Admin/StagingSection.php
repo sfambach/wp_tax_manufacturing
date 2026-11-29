@@ -518,6 +518,7 @@ final class StagingSection
     private function cutting(array $lines, array $pieces, array $labels): string
     {
         $items = [];
+        $split = $this->service->splittable(array_keys(array_filter($pieces)));
 
         foreach ($lines as $line) {
             $cuts = $pieces[$line['thing']] ?? [];
@@ -538,7 +539,11 @@ final class StagingSection
             $want  = esc_html(sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $labels[$line['thing']] ?? '#' . $line['thing'], self::shapes($cuts)));
 
             if ($plans === []) {
-                $items[] = '<li>' . $want . ' · ' . $this->status('warn', __('an keinem Lagerort genug am Stück', 'taxmod-manufacturing')) . '</li>';
+                // D-1596: without a plan in pins a strip that can be split by hand still opens the stock's «Zerlegen».
+                $url = isset($split[$line['thing']]) && $places !== [] ? $this->service->splitUrl($line['thing'], 0, $places[0]) : null;
+
+                $items[] = '<li>' . $want . ' · ' . $this->status('warn', __('an keinem Lagerort genug am Stück', 'taxmod-manufacturing'))
+                    . ($url === null ? '' : ' ' . ListPage::iconLink('image-crop', __('Im Lager von Hand zerlegen', 'taxmod-manufacturing'), $url)) . '</li>';
                 continue;
             }
 

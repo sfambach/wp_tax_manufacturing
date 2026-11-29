@@ -274,6 +274,21 @@ final class ManufacturingService
         return class_exists($page) && method_exists($page, 'splitUrl') ? $page::splitUrl($thing, $lot, $place) : null;
     }
 
+    /**
+     * D-1596: the strips the stock module can split by hand, read once for all (CD-7); empty while it offers none.
+     *
+     * @param list<int> $things
+     * @return array<int, true>
+     */
+    public function splittable(array $things): array
+    {
+        if ($things === [] || ! class_exists(\TaxmodStock\WordPress\StockService::class) || ! method_exists(\TaxmodStock\WordPress\StockService::class, 'splittable')) {
+            return [];
+        }
+
+        return array_fill_keys(array_keys($this->stock()->splittable(array_values(array_unique($things)))), true);
+    }
+
     /** The stock page of a part, where its stock is shown; null while the stock module offers none. */
     public function stockUrl(int $thing): ?string
     {
