@@ -274,6 +274,17 @@ final class ManufacturingService
         return class_exists($page) && method_exists($page, 'splitUrl') ? $page::splitUrl($thing, $lot, $place) : null;
     }
 
+    /** D-1596: «Zerlegen» of the first lot of a strip at a place, null when the stock module cannot split it there. */
+    public function splitAtUrl(int $thing, int $place): ?string
+    {
+        if (! class_exists(\TaxmodStock\WordPress\StockService::class) || ! method_exists(\TaxmodStock\WordPress\StockService::class, 'splittable')
+            || $this->stock()->splittable([$thing]) === []) {
+            return null;
+        }
+
+        return $this->splitUrl($thing, 0, $place);
+    }
+
     /** The stock page of a part, where its stock is shown; null while the stock module offers none. */
     public function stockUrl(int $thing): ?string
     {

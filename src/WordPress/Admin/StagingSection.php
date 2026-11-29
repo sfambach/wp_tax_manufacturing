@@ -538,7 +538,17 @@ final class StagingSection
             $want  = esc_html(sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $labels[$line['thing']] ?? '#' . $line['thing'], self::shapes($cuts)));
 
             if ($plans === []) {
-                $items[] = '<li>' . $want . ' · ' . $this->status('warn', __('an keinem Lagerort genug am Stück', 'taxmod-manufacturing')) . '</li>';
+                // D-1596: without a plan in pins a strip that can be split by hand still opens the stock's «Zerlegen».
+                $url = null;
+
+                foreach (array_values(array_unique($places)) as $at) {
+                    if (($url = $this->service->splitAtUrl($line['thing'], $at)) !== null) {
+                        break;
+                    }
+                }
+
+                $items[] = '<li>' . $want . ' · ' . $this->status('warn', __('an keinem Lagerort genug am Stück', 'taxmod-manufacturing'))
+                    . ($url === null ? '' : ' ' . ListPage::iconLink('image-crop', __('Im Lager von Hand zerlegen', 'taxmod-manufacturing'), $url)) . '</li>';
                 continue;
             }
 
