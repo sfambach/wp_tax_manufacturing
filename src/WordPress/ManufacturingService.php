@@ -266,6 +266,14 @@ final class ManufacturingService
         }
     }
 
+    /** D-1596: the stock module's «Zerlegen» of this lot at this place, opened; null while the stock module offers none. */
+    public function splitUrl(int $thing, int $lot, int $place): ?string
+    {
+        $page = \TaxmodStock\WordPress\Admin\StockPage::class;
+
+        return class_exists($page) && method_exists($page, 'splitUrl') ? $page::splitUrl($thing, $lot, $place) : null;
+    }
+
     /** The stock page of a part, where its stock is shown; null while the stock module offers none. */
     public function stockUrl(int $thing): ?string
     {
