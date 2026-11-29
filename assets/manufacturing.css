@@ -12,6 +12,11 @@
 .taxmod-mf-staging.striped > tbody > tr { background-color: transparent; }
 .taxmod-mf-staging.striped > tbody > tr:has(.taxmod-mf-band) { background-color: #f6f7f7; }
 .taxmod-mf-staging td:first-child { width: 2em; }
+/* Live-Check 38: a wide pick list scrolls in its frame; the headers wrap, the row buttons stay at the right edge. */
+.taxmod-mf-staging-frame { max-width: 100%; overflow-x: auto; }
+.taxmod-mf-staging > thead th, .taxmod-mf-staging > thead th.is-number { white-space: normal; }
+.taxmod-mf-staging > thead > tr > :last-child, .taxmod-mf-staging > tbody > tr > td:last-child { position: sticky; right: 0; background-color: #fff; white-space: nowrap; }
+.taxmod-mf-staging.striped > tbody > tr:has(.taxmod-mf-band) > td:last-child { background-color: #f6f7f7; }
 .taxmod-mf-source { display: inline-block; padding-left: 1.5em; }
 .taxmod-mf-source::before { content: "↳ "; color: #646970; }
 .taxmod-mf-status { font-weight: 600; }
@@ -25,6 +30,7 @@
 	.taxmod-mf-pick, .taxmod-mf-pick * { visibility: visible; }
 	.taxmod-mf-pick { position: absolute; left: 0; top: 0; width: 100%; }
 	.taxmod-mf-noprint { display: none; }
+	.taxmod-mf-staging-frame { overflow: visible; }
 }
 .taxmod-mf-judge { display: flex; gap: 4px; flex-wrap: nowrap; }
 .taxmod-mf-judge > form { display: contents; }

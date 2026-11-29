@@ -184,7 +184,9 @@ final class StagingSection
             . '<h3 class="taxmod-mf-printonly">' . esc_html(sprintf(__('Pickliste · %s', 'taxmod-manufacturing'), $order->label)) . '</h3>'
             . '<div class="taxmod-mf-noprint">' . $this->bar($order, $lines, $labels, $canPick, $canPick ? $this->round($order, $demand, $labels) : '') . '</div>'
             . ($canPick ? '' : '<p class="description">' . esc_html__('Das Lager liefert die Lagerorte und das Umbuchen noch nicht; die Liste zeigt nur, was fehlt.', 'taxmod-manufacturing') . '</p>')
-            . ListPage::grid($columns, $rows, '', 'taxmod-mf-staging')
+            // Live-Check 38 (1137 px, 85724): the table was 1058 px wide in 701 px; it scrolls in its own frame and the row
+            // buttons stay pinned at the right edge, so «Zuweisen» and «Umbuchen» are always in sight.
+            . '<div class="taxmod-mf-staging-frame">' . ListPage::grid($columns, $rows, '', 'taxmod-mf-staging') . '</div>'
             . ($canPick ? $this->cutting($lines, $pieces, $labels) : '')
             . '<p class="description taxmod-mf-noprint">' . esc_html__('Je Material: Bedarf = Stück × Menge je Stück, noch nicht verbaut. Fehlt = Bedarf − im Gebinde − reserviert. Darunter die Lagerorte: Zeilen anhaken, Aktion wählen, ausführen. «Menge» ist, was die Aktion nimmt; bei «Reservierung ändern» die neue Menge (0 hebt auf).', 'taxmod-manufacturing') . '</p>'
             . '</div>';
