@@ -432,9 +432,26 @@ final class OrdersPage
         $boards = $this->boardNames(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies), $labels);
         $list   = '';
         $count  = 0;
+        $named  = $this->service->revisionVariants();
+        $names  = $this->service->variantNames(array_merge(...array_map(static fn (array $r): array => $r['variants'], array_values($named)) ?: [[]]));
 
         foreach ($order->assemblies as $assembly) {
             $all   = $demand[$assembly->id] ?? [];
+            $own   = $named[$assembly->revision]['variants'] ?? [];
+
+            // D-1598: a plan with variants builds one of them, chosen here (preset: its first); the others' positions are not listed.
+            if ($own !== []) {
+                $choices = [];
+
+                foreach ($own as $variant) {
+                    $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
+                }
+
+                $list .= '<tr><th scope="row" class="check-column"></th><td>' . esc_html__('Variante', 'taxmod-manufacturing') . ' '
+                    . ListPage::field(InputKind::Choice, 'variant[' . $assembly->id . ']', (string) $assembly->variant, ['choices' => $choices, 'form' => $formId])
+                    . '</td><td></td><td></td></tr>';
+            }
+
             $rows  = array_filter($all, static fn (array $row): bool => $row['position'] > 0);
             $lines = array_column($plain[$assembly->revision] ?? [], null, 'id');
             // D-1178/D-1398, Stefan 20.11. 19:44 («80 Stück»): a piece cut from a strip says its poles and its designator, and
@@ -1470,6 +1487,7 @@ final class OrdersPage
             'boards_fixed'             => __('Baupläne ändern geht nur, solange der Auftrag in Planung ist.', 'taxmod-manufacturing'),
             'boards_reserved'          => __('Der Auftrag hat Reservierungen. Erst freigeben, dann einen Bauplan entfernen.', 'taxmod-manufacturing'),
             'head_fixed'               => __('Ein abgeschlossener Auftrag behält seine Stückzahl.', 'taxmod-manufacturing'),
+            'foreign_variant'          => __('Diese Variante gehört nicht zum Bauplan der Platine.', 'taxmod-manufacturing'),
             'readd_after_use'          => __('Von dieser Baugruppe ist schon etwas verbraucht; die Position kommt nur noch über eine Nachbuchung dazu.', 'taxmod-manufacturing'),
             'no_step_back'             => __('Zurück geht nur, solange noch nichts bestückt ist; danach über «Storno».', 'taxmod-manufacturing'),
             'model_refused'            => sprintf(__('Das Modell hat abgelehnt: %s', 'taxmod-manufacturing'), $error->detail),

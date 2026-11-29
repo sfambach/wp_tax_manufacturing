@@ -13,7 +13,8 @@
     "hardware": 149000103001,
     "check_step": 149000110485,
     "bare_board": 149000110408,
-    "systems": 149000110516
+    "systems": 149000110516,
+    "variant": 149000111170
   },
   "fields": {
     "label": 149000103839,
@@ -60,7 +61,11 @@
     "order_worked": 149000110513,
     "order_running": 149000110514,
     "images": 149000108057,
-    "bare_board_revision": 149000110605
+    "bare_board_revision": 149000110605,
+    "variant_name": 149000110621,
+    "revision_variants": 149000110622,
+    "position_variant": 149000110623,
+    "assembly_variant": 149000110624
   },
   "values": {
     "order_planned": 149000110324,

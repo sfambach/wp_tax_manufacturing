@@ -44,7 +44,8 @@ final class Demand
             $done = min($pieces, $assembly->done);
 
             foreach ($positions[$assembly->revision] ?? [] as $position) {
-                if ($position['fitting'] === 'no' || $position['thing'] <= 0) {
+                // D-1598: a position of another variant is not part of this build at all — not needed, not shown as left out.
+                if ($position['fitting'] === 'no' || $position['thing'] <= 0 || in_array($position['id'], $assembly->variantOut, true)) {
                     continue;
                 }
 

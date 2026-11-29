@@ -10,6 +10,9 @@ navigation of [Taxmod Stock](https://github.com/sfambach/wp_tax_stock) under **F
   out; an optional position can be marked «nicht verwenden». «Alle auf n» fills every count at once.
 - «Boards fitted» is the smallest count over the used positions. Saving books the difference as consumption at the stock
   module (filter `taxmod_stock_book_build`); without that interface the counts are saved and the page says nothing was booked.
+- A plan that names **variants** (D-1598, e.g. «Rundpin» / «Originalpins») builds one of them, chosen at «Angelegt»
+  (preset: the plan's first); positions of the other variants drop out of demand, pick list and consumption. A variant of
+  another plan is refused at saving.
 - «Geprüft» and «Fertig» are counts per assembly. An order closes once every board is finished; cancelling and closing
   are undone with «Wieder aufnehmen». Nothing is ever deleted.
 

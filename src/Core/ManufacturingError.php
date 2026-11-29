@@ -24,6 +24,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('shortage_without_reason', (string) $order);
     }
 
+    /** D-1598: a chosen variant the assembly's revision does not name. */
+    public static function foreignVariant(int $variant): self
+    {
+        return new self('foreign_variant', (string) $variant);
+    }
+
     public static function noBoardChosen(int $project): self
     {
         return new self('no_board_chosen', (string) $project);

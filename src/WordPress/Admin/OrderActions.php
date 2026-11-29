@@ -657,6 +657,11 @@ final class OrderActions
     {
         $built = (array) ($_POST['build'] ?? []);
 
+        // D-1598: the variant first, so the ticks below are read against the positions it builds.
+        foreach ((array) ($_POST['variant'] ?? []) as $assembly => $variant) {
+            $this->service->setVariant($order, absint($assembly), absint($variant));
+        }
+
         foreach ((array) ($_POST['optional'] ?? []) as $assembly => $optional) {
             $optional = array_map('absint', (array) $optional);
             $ticked   = array_map('absint', (array) ($built[$assembly] ?? []));
