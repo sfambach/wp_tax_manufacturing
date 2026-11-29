@@ -139,7 +139,8 @@ final class StagingSection
                     $this->quantity('cutqty[' . $key . ']', $this->stored($needs[$line['thing']] ?? 0.0),
                         ($piece[$line['thing']] ?? 0) > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$line['thing']] ?? '')),
                     $this->status('free', __('ablängen', 'taxmod-manufacturing')),
-                    $this->rowAction(self::PICK, 'cut:' . $key, ListPage::ICON_TRANSFER, __('Ablängen und ins Gebinde umbuchen', 'taxmod-manufacturing')),
+                    $this->rowAction(self::PICK, 'cut:' . $key, ListPage::ICON_TRANSFER, __('Ablängen und ins Gebinde umbuchen', 'taxmod-manufacturing'))
+                        . $this->splitLink((int) $source['thing'], (int) $source['lot'], (int) $source['place']),
                 ];
             }
 
@@ -568,6 +569,14 @@ final class StagingSection
             . '<p class="description">' . esc_html__('Erst in der Schachtel mit Resten nach passenden Stücken sehen. Sonst so schneiden: längste Stücke zuerst, Reste vor ganzen Leisten, kein Rest unter 2 Pins. Gebucht wird beim Umbuchen der Zeile ins Gebinde.', 'taxmod-manufacturing') . '</p>'
             . '<ul>' . implode('', $items) . '</ul>'
             . '</div>';
+    }
+
+    /** D-1596: «Zerlegen» by hand is the stock module's one dialog; here only the way there, opened on this lot. */
+    private function splitLink(int $thing, int $lot, int $place): string
+    {
+        $url = $this->service->splitUrl($thing, $lot, $place);
+
+        return $url === null ? '' : ' ' . ListPage::iconLink('image-crop', __('Im Lager von Hand zerlegen', 'taxmod-manufacturing'), $url);
     }
 
     /** @param array<int, int> $cuts pins per piece → pieces, shown «2 × 5 polig, 3 × 2 polig» */
