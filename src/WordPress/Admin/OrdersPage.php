@@ -960,7 +960,7 @@ final class OrdersPage
         // His word 17.11. 22:04 «warum ist der button gebinde leer räumen überall in fertigung zu sehen»: what is left goes back
         // once the order has ended, and only when something is left.
         if ($order->box !== null && $order->isClosed() && has_filter(ManufacturingService::RETURN_FILTER) && $this->service->presentIn($order->box) !== []) {
-            $buttons .= $this->clearLink($order->box, __('Box leer räumen', 'taxmod-manufacturing'));
+            $buttons .= $this->clearLink($order->box, __('Gebinde leer räumen', 'taxmod-manufacturing'));
         }
 
         if ($order->step === 'order_done') {
