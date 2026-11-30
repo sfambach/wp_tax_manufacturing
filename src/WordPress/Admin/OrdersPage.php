@@ -235,19 +235,21 @@ final class OrdersPage
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="11">' . esc_html__('Keine Aufträge.', 'taxmod-manufacturing') . '</td></tr>';
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="10">' . esc_html__('Keine Aufträge.', 'taxmod-manufacturing') . '</td></tr>';
         }
+
+        // Stefan 30.11.: short values get narrow columns with a breaking head, the text columns the room (ListPage::FIT, Modeller ≥ the release that has it).
+        $fit = defined(ListPage::class . '::FIT') ? ListPage::FIT : '';
 
         return $html . ListPage::table([
             [__('Auftrag', 'taxmod-manufacturing')],
             [__('Projekt', 'taxmod-manufacturing')],
-            [__('Bauplan', 'taxmod-manufacturing')],
-            [__('Stück', 'taxmod-manufacturing'), '5em'],
-            [__('Status', 'taxmod-manufacturing'), '8em'],
-            [__('Bestückt/Fertig', 'taxmod-manufacturing'), '9em'],
+            [__('Stück', 'taxmod-manufacturing'), $fit ?: '5em'],
+            [__('Status', 'taxmod-manufacturing'), $fit ?: '8em'],
+            [__('Bestückt/Fertig', 'taxmod-manufacturing'), $fit ?: '9em'],
             [__('Gebinde', 'taxmod-manufacturing')],
-            [__('Fehlende Pos.', 'taxmod-manufacturing'), '8em'],
-            [__('Begonnen', 'taxmod-manufacturing'), '8em'],
+            [__('Fehlende Pos.', 'taxmod-manufacturing'), $fit ?: '8em'],
+            [__('Begonnen', 'taxmod-manufacturing'), $fit ?: '8em'],
         ], $rows);
     }
 
@@ -798,9 +800,10 @@ final class OrdersPage
     private function row(BuildOrder $order, array $labels, array $made, array $lists, array $demand): string
     {
         $cells = [
-            '<strong><a href="' . esc_url($this->url(['auftrag' => $order->id, 'tab' => $this->tab()])) . '">' . esc_html($order->label) . '</a></strong>',
+            // Stefan 30.11. «der Name für den Bauplan … mach den doch einfach unter Fertigungsauftrag»: one cell, the column's room to the name.
+            self::named('<strong><a href="' . esc_url($this->url(['auftrag' => $order->id, 'tab' => $this->tab()])) . '">' . esc_html($order->label) . '</a></strong>',
+                implode(', ', array_map(static fn (Assembly $a): string => $made[$a->revision] ?? '#' . $a->revision, $order->assemblies))),
             esc_html($labels[$order->project] ?? '#' . $order->project),
-            esc_html(implode(', ', array_map(static fn (Assembly $a): string => $made[$a->revision] ?? '#' . $a->revision, $order->assemblies))),
             esc_html((string) $order->count),
             $this->stepCell($order, $order->box === null ? 0 : Demand::missingRows($demand)),
             esc_html(implode(' · ', array_map(static fn (Assembly $a): string => Demand::boardsFitted($demand[$a->id] ?? []) . '/' . $a->done, $order->assemblies))),
@@ -811,6 +814,12 @@ final class OrdersPage
 
         // Stefan 21.11. 10:32 «aufklappen weg»: the missing positions stand in their column, the name opens the order.
         return ListPage::row(self::FORM, (string) $order->id, $cells, $this->rowButtons($order, $order->box === null ? 0 : Demand::missingRows($demand)), '');
+    }
+
+    /** The order's name with its build plans beneath (ListPage::named where the modeller has it). */
+    private static function named(string $name, string $under): string
+    {
+        return method_exists(ListPage::class, 'named') ? ListPage::named($name, $under) : $name . ($under === '' ? '' : '<br>' . esc_html($under));
     }
 
     /**
