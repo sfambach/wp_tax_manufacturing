@@ -1,0 +1,160 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodManufacturing\WordPress\Admin;
+
+use Taxmod\WordPress\Admin\ListPage;
+use TaxmodManufacturing\Core\ManufacturingError;
+use TaxmodManufacturing\WordPress\ManufacturingService;
+
+/**
+ * D-1600, his choice 30.11. «A: Knopf an der Revision»: two buttons at a board revision's record — «Fertigmaterial erzeugen»
+ * and «Kit-Material erzeugen» — a small page that asks for the Sparte once, and the act that makes (or finds) the material
+ * and opens it in the stock. Same way as {@see BareBoardPage} (D-1572).
+ *
+ * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/fertigung/konzept.md
+ */
+final class MadeMaterialPage
+{
+    public const PAGE   = 'taxmod-mf-fertigmaterial';
+    public const ACTION = 'taxmod_mf_made_material';
+    private const NONCE = 'taxmod_mf_made_material';
+
+    public static function boot(): void
+    {
+        add_filter('taxmod_record_actions', [self::class, 'action'], 10, 3);
+        add_action('admin_menu', [self::class, 'register'], 20);
+        add_action('admin_post_' . self::ACTION, [self::class, 'handle']);
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $actions
+     * @return array<int, array<string, mixed>>
+     */
+    public static function action(array $actions, int $nodeId, int $recordId): array
+    {
+        $service = new ManufacturingService();
+
+        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) || ! $service->canReceive() || $nodeId !== $service->structure()->node('board_revision')) {
+            return $actions;
+        }
+
+        $actions[] = [
+            'label' => self::title(false),
+            'url'   => self::pageUrl($recordId, false),
+            'title' => __('Legt die bestückte Platine als Material an, mit Verweis auf diese Revision — ohne Bestand', 'taxmod-manufacturing'),
+        ];
+
+        if ($service->canKit()) {
+            $actions[] = [
+                'label' => self::title(true),
+                'url'   => self::pageUrl($recordId, true),
+                'title' => __('Legt das Kit als Material an, mit Verweis auf diese Revision — ohne Bestand', 'taxmod-manufacturing'),
+            ];
+        }
+
+        return $actions;
+    }
+
+    public static function pageUrl(int $revision, bool $kit): string
+    {
+        return add_query_arg(['page' => self::PAGE, 'revision' => $revision, 'kit' => $kit ? 1 : 0], admin_url('admin.php'));
+    }
+
+    /** A page without a menu entry: it is reached from the record's buttons only. */
+    public static function register(): void
+    {
+        add_submenu_page('taxmod', self::title(false), '', \Taxmod\WordPress\Rights::MANUFACTURE, self::PAGE, static function (): void {
+            print self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))), ! empty($_GET['kit'])); // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
+        });
+        // Removed only when the menu is drawn: WordPress checks access to a page against the submenu (Prüftor live check 21.11.).
+        add_action('admin_head', static fn () => remove_submenu_page('taxmod', self::PAGE));
+    }
+
+    private static function render(int $revision, bool $kit): string
+    {
+        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE)) {
+            return '';
+        }
+
+        $service = new ManufacturingService();
+        $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
+        $back    = BareBoardPage::recordUrl($service->structure()->node('board_revision'), $revision);
+        $failed  = sanitize_text_field(wp_unslash((string) ($_GET['fehler'] ?? '')));
+        $html    = ListPage::recordHead(__('Revision', 'taxmod-manufacturing'), $name, $back, __('Zurück zur Revision', 'taxmod-manufacturing'));
+
+        if ($failed !== '') {
+            $html .= '<div class="notice notice-error inline"><p>' . esc_html($failed) . '</p></div>';
+        }
+
+        $have = $service->existingMaterial($revision, $kit);
+
+        if ($have !== null) {
+            $open = $service->materialUrl($have);
+
+            return self::framed($kit, $html . '<p>' . esc_html($kit ? __('Zu dieser Revision gibt es schon ein Kit-Material.', 'taxmod-manufacturing') : __('Zu dieser Revision gibt es schon ein Fertigmaterial.', 'taxmod-manufacturing')) . '</p>'
+                . ($open === null ? '' : ListPage::toolbar([ListPage::button(__('Material öffnen', 'taxmod-manufacturing'), $open, true)])));
+        }
+
+        $form    = 'taxmod-mf-made-material';
+        $chooser = apply_filters(\Taxmod\WordPress\Plugin::NODE_CHOOSER_FILTER, '', [
+            'name'        => 'sparte',
+            'root'        => $service->structure()->node('hardware'),
+            'preselected' => $service->suggestedSparte($revision) ?? 0,
+            'form'        => $form,
+        ]);
+
+        return self::framed($kit, $html
+            . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+            . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
+            . '<input type="hidden" name="kit" value="' . ($kit ? '1' : '0') . '">'
+            . '<p>' . esc_html($kit
+                ? sprintf(__('Legt das Material «%s, Kit» an, mit Verweis auf diese Revision, ohne Bestand. Rückgängig über Undo.', 'taxmod-manufacturing'), $name)
+                : sprintf(__('Legt das Material «%s, bestückt» an, mit Verweis auf diese Revision, ohne Bestand. Rückgängig über Undo.', 'taxmod-manufacturing'), $name)) . '</p>'
+            . '</form>'
+            . '<p>' . esc_html__('Material-Kategorie:', 'taxmod-manufacturing') . ' ' . (is_string($chooser) ? $chooser : '') . '</p>'
+            . ListPage::toolbar([
+                ListPage::button(self::title($kit), '', true, form: $form),
+                ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), $back),
+            ]));
+    }
+
+    /** CD-5: capability, nonce, validate, act — then the material opens in the stock, or the page says why not. */
+    public static function handle(): void
+    {
+        $revision = absint(wp_unslash((string) ($_POST['revision'] ?? '0')));
+        $kit      = ! empty($_POST['kit']);
+
+        // D-1254: a refusal is said on the page, never as a bare error page.
+        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) || ! wp_verify_nonce(sanitize_text_field(wp_unslash((string) ($_POST['_wpnonce'] ?? ''))), self::NONCE)) {
+            self::back($revision, $kit, __('Keine Berechtigung oder die Seite ist abgelaufen, bitte neu laden.', 'taxmod-manufacturing'));
+        }
+
+        $sparte  = absint(wp_unslash((string) ($_POST['sparte'] ?? '0')));
+        $service = new ManufacturingService();
+
+        try {
+            $material = $service->makeMadeMaterial($revision, $sparte > 0 ? $sparte : null, $kit);
+        } catch (ManufacturingError $error) {
+            self::back($revision, $kit, (new OrdersPage())->message($error));
+        }
+
+        wp_safe_redirect($service->materialUrl($material) ?? self::pageUrl($revision, $kit));
+        exit;
+    }
+
+    private static function back(int $revision, bool $kit, string $why): never
+    {
+        wp_safe_redirect(add_query_arg(['fehler' => rawurlencode($why)], self::pageUrl($revision, $kit)));
+        exit;
+    }
+
+    private static function title(bool $kit): string
+    {
+        return $kit ? __('Kit-Material erzeugen', 'taxmod-manufacturing') : __('Fertigmaterial erzeugen', 'taxmod-manufacturing');
+    }
+
+    private static function framed(bool $kit, string $body): string
+    {
+        return ListPage::page(self::title($kit), [], [['html' => $body]], TAXMOD_MANUFACTURING_VERSION);
+    }
+}
