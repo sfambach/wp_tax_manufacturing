@@ -268,6 +268,33 @@ final class ManufacturingService
     }
 
     /** D-1596: the stock module's «Zerlegen» of this lot at this place, opened; null while the stock module offers none. */
+    public const BOOKINGS_FILTER = 'taxmod_stock_bookings_of';
+
+    /**
+     * Stefan 30.11. 20:31: what the order booked in the stock — consumptions and receipts, each with its date and per material
+     * what it moved; empty while the stock does not say.
+     *
+     * @return list<array{date: string, kind: string, title: string, lines: array<int, float>}>
+     */
+    public function bookingsOf(int $order): array
+    {
+        if (! has_filter(self::BOOKINGS_FILTER)) {
+            return [];
+        }
+
+        $answer = apply_filters(self::BOOKINGS_FILTER, null, ['reference' => $order]);
+        $out    = [];
+
+        foreach (is_array($answer) ? $answer : [] as $deal) {
+            if (is_array($deal) && in_array($deal['kind'] ?? '', ['consumption', 'receipt'], true)) {
+                $out[] = ['date' => (string) ($deal['date'] ?? ''), 'kind' => (string) $deal['kind'], 'title' => (string) ($deal['title'] ?? ''),
+                    'lines' => array_map('floatval', is_array($deal['lines'] ?? null) ? $deal['lines'] : [])];
+            }
+        }
+
+        return $out;
+    }
+
     /** A place's stock in the stock module (Lager › Lagerorte); null without the stock module. */
     public function placeUrl(int $place): ?string
     {
@@ -1531,6 +1558,42 @@ final class ManufacturingService
         }
 
         return $this->moveLots($order, $done, $place, 'untested', __('Auftrag zurück in Bau', 'taxmod-manufacturing'), $today);
+    }
+
+    /**
+     * Stefan 30.11. 20:35 «von fertig nach Test, von Test nach Bau kann man zurückstellen … dann müssen die Bestände wieder da
+     * sein»: the completion taken back — every board of every assembly unfinished again, so the parts go back into the box and
+     * the boards out of the stock, the same way a lowered «Fertig» count has always booked (D-1143, D-1302). Only while every
+     * board is untested and still lies there; one act.
+     */
+    public function backToBuild(int $order, string $today): int
+    {
+        if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
+            throw ManufacturingError::noActBracket();
+        }
+
+        $built = $this->order($order);
+        $lots  = $this->testLots($order);
+
+        if ($built->kit || Positions::orderStep($built, $lots) !== 'order_test') {
+            throw ManufacturingError::unknownStatus('back_build');
+        }
+
+        foreach ($lots as $lot) {
+            if (Positions::ofLot($lot['state']) !== Positions::TEST || $lot['quantity'] <= 0.0) {
+                throw ManufacturingError::boardsTested($order);
+            }
+        }
+
+        $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $today): void {
+            foreach ($built->assemblies as $part) {
+                if ($part->done > 0) {
+                    $this->updateAssembly($built->id, $part->id, [], $part->unused, null, 0, null, $today);
+                }
+            }
+        });
+
+        return (int) ($answer['act'] ?? 0);
     }
 
     /**
