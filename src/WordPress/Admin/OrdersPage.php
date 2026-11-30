@@ -346,8 +346,7 @@ final class OrdersPage
         // His word 17.11. 22:04 «warum ist der button gebinde leer räumen überall in fertigung zu sehen»: what is left goes back
         // once the order has ended, and only when something is left.
         if ($order->box !== null && $order->isClosed() && has_filter(ManufacturingService::RETURN_FILTER) && $this->service->presentIn($order->box) !== []) {
-            $actions[] = $this->dialogForm('clear', $order, __('Gebinde leer räumen', 'taxmod-manufacturing'), __('Gebinde leer räumen', 'taxmod-manufacturing'),
-                esc_html__('Alles im Gebinde geht zurück an den Platz, von dem es kam. Ein Vorgang, rückgängig über Storno.', 'taxmod-manufacturing'));
+            $actions[] = $this->clearLink($order->box, __('Gebinde leer räumen', 'taxmod-manufacturing'));
         }
 
         // D-1475: the stopwatch while the parts are staged and the boards built, one icon square in the toolbar.
@@ -918,8 +917,7 @@ final class OrdersPage
         // His word 17.11. 22:04 «warum ist der button gebinde leer räumen überall in fertigung zu sehen»: what is left goes back
         // once the order has ended, and only when something is left.
         if ($order->box !== null && $order->isClosed() && has_filter(ManufacturingService::RETURN_FILTER) && $this->service->presentIn($order->box) !== []) {
-            $buttons .= $this->dialogForm('clear', $order, __('Box leer räumen', 'taxmod-manufacturing'), __('Gebinde leer räumen', 'taxmod-manufacturing'),
-                esc_html__('Alles im Gebinde geht zurück an den Platz, von dem es kam. Ein Vorgang, rückgängig über Storno.', 'taxmod-manufacturing'));
+            $buttons .= $this->clearLink($order->box, __('Box leer räumen', 'taxmod-manufacturing'));
         }
 
         if ($order->isClosed()) {
@@ -1384,6 +1382,17 @@ final class OrdersPage
         return $this->dialogForm('cancel', $order, __('Abbrechen', 'taxmod-manufacturing'), __('Abbrechen', 'taxmod-manufacturing'),
             esc_html__('Nichts wird gelöscht; «Wieder aufnehmen» holt ihn zurück.', 'taxmod-manufacturing'), $icon,
             __('Auftrag abbrechen', 'taxmod-manufacturing'), __('Zurück', 'taxmod-manufacturing'));
+    }
+
+    /**
+     * Stefan 30.11. 20:26 «woher weißt du, wohin die Teile zurückkommen … eigentlich müssen wir auf den Bestand von der Box
+     * kommen»: the box's stock in the stock module, where each lot is booked on with its own «Umbuchen» — nothing booked here.
+     */
+    private function clearLink(int $box, string $label): string
+    {
+        $url = $this->service->placeUrl($box);
+
+        return $url === null ? '' : '<a class="button" href="' . esc_url($url) . '" title="' . esc_attr__('Öffnet den Bestand des Gebindes im Lager; dort jeden Posten an seinen Platz umbuchen.', 'taxmod-manufacturing') . '">' . esc_html($label) . '</a>';
     }
 
     private function dialogForm(string $do, BuildOrder $order, string $opener, string $title, string $body, string $icon = '', string $submit = '', string $back = ''): string
