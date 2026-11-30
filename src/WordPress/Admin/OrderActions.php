@@ -113,6 +113,7 @@ final class OrderActions
                     'done'     => $this->step($order, 'order_done', $today, $back),
                     'finish_all' => $this->positions($order, $back, fn (): int => $this->service->finishAll($order, $today), 'finished_all'),
                     'back_test'  => $this->positions($order, $back, fn (): int => $this->service->backToTest($order, $today), 'back_to_test'),
+                    'back_build' => $this->positions($order, $back, fn (): int => $this->service->backToBuild($order, $today), 'back_to_build'),
                     'failed'   => $this->markFailed($order, $back),
                     'timer_start' => $this->timer($order, true, $back),
                     'timer_stop'  => $this->timer($order, false, $back),

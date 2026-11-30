@@ -159,6 +159,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('no_act_bracket', '');
     }
 
+    /** Stefan 30.11.: «Zurück in Bau» only while no board is tested — a result is taken back first («Zurück in Test»). */
+    public static function boardsTested(int $order): self
+    {
+        return new self('boards_tested', (string) $order);
+    }
+
     public static function testsOpen(int $order): self
     {
         return new self('tests_open', (string) $order);

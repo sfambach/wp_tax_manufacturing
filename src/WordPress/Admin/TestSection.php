@@ -67,6 +67,9 @@ final class TestSection
         $priced = $this->service->canPrice() || $costs !== [];
         $form   = 'taxmod-mf-test-' . $order->id;
         $grid   = [];
+        // Stefan 30.11. 20:32 «Die Spalte Befund ist auch leer»: a finding is written only at «Nacharbeit …» — the column stands
+        // while one of the order's boards has one.
+        $noted  = array_filter(array_column($lots, 'note'), static fn ($note): bool => trim((string) $note) !== '') !== [];
         // The bar counts and sends only boxes named «selected[]» (ListPage::bulkBar); any other name reads as nothing ticked
         // (his report 17.11. 21:56 «test bestanden bulk macht nix … ein item selektiert»).
 
@@ -82,10 +85,10 @@ final class TestSection
                 $tick,
                 $this->lot($lot, $row['thing']),
                 esc_html($names[$row['thing']] ?? '#' . $row['thing']),
-                esc_html($row['place'] > 0 ? ($names[$row['place']] ?? '#' . $row['place']) : '—'),
+                $this->place((int) $row['place'], $names),
                 $this->state($status),
                 esc_html($row['tested_on']),
-                esc_html($row['note']),
+                ...($noted ? [esc_html($row['note'])] : []),
                 ...($priced ? [isset($costs[$lot]) ? $this->cost($costs[$lot], $names) : '—'] : []),
                 $this->rowActions($order, $lot, $status, $row['note'], $names[$row['thing']] ?? '#' . $row['thing'], 'taxmod-mf-findings-' . $order->id),
             ];
@@ -118,7 +121,7 @@ final class TestSection
 
         return $bar . $actions . '<datalist id="' . esc_attr($findings) . '">' . $offered . '</datalist>' . ListPage::grid([
             [__('Alle wählen', 'taxmod-manufacturing')], [__('Posten', 'taxmod-manufacturing')], [__('Bauplan', 'taxmod-manufacturing')], [__('Lagerort', 'taxmod-manufacturing')],
-            [__('Status', 'taxmod-manufacturing')], [__('Getestet am', 'taxmod-manufacturing')], [__('Befund', 'taxmod-manufacturing')],
+            [__('Status', 'taxmod-manufacturing')], [__('Getestet am', 'taxmod-manufacturing')], ...($noted ? [[__('Befund', 'taxmod-manufacturing')]] : []),
             ...($priced ? [[__('Preis je Stück', 'taxmod-manufacturing')]] : []),
             [''],
         ], $grid, __('Kein Stück in diesem Status.', 'taxmod-manufacturing'), 'taxmod-mf-ticks');
@@ -192,6 +195,23 @@ final class TestSection
 
         // One row of buttons, the label's beside the others; each act and the label's dialog bring a form of their own.
         return '<div class="taxmod-mf-judge">' . $inner . $label . '</div>';
+    }
+
+    /**
+     * Stefan 30.11. 20:31 «Das ist Bestand zum Platz, oder? Sollte da der Link sein»: where the board lies now, leading to that
+     * place's stock in the stock module.
+     *
+     * @param array<int, string> $names
+     */
+    private function place(int $place, array $names): string
+    {
+        if ($place <= 0) {
+            return '—';
+        }
+
+        $url = $this->service->placeUrl($place);
+
+        return $url === null ? esc_html($names[$place] ?? '#' . $place) : '<a href="' . esc_url($url) . '">' . esc_html($names[$place] ?? '#' . $place) . '</a>';
     }
 
     /**
