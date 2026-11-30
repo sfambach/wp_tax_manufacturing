@@ -268,6 +268,14 @@ final class ManufacturingService
     }
 
     /** D-1596: the stock module's «Zerlegen» of this lot at this place, opened; null while the stock module offers none. */
+    /** A place's stock in the stock module (Lager › Lagerorte); null without the stock module. */
+    public function placeUrl(int $place): ?string
+    {
+        $page = \TaxmodStock\WordPress\Admin\StockPage::class;
+
+        return class_exists($page) ? add_query_arg(['page' => $page::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')) : null;
+    }
+
     public function splitUrl(int $thing, int $lot, int $place): ?string
     {
         $page = \TaxmodStock\WordPress\Admin\StockPage::class;
