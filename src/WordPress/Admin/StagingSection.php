@@ -191,7 +191,7 @@ final class StagingSection
             // buttons stay pinned at the right edge, so «Zuweisen» and «Umbuchen» are always in sight.
             . '<div class="taxmod-mf-staging-frame">' . ListPage::grid($columns, $rows, '', 'taxmod-mf-staging') . '</div>'
             . ($canPick ? $this->cutting($lines, $pieces, $labels) : '')
-            . '<p class="description taxmod-mf-noprint">' . esc_html__('Je Material: Bedarf = Stück × Menge je Stück, noch nicht verbaut. Fehlt = Bedarf − im Gebinde − reserviert. Darunter die Lagerorte: Zeilen anhaken, Aktion wählen, ausführen. «Menge» ist, was die Aktion nimmt; bei «Reservierung ändern» die neue Menge (0 hebt auf).', 'taxmod-manufacturing') . '</p>'
+            . '<p class="description taxmod-mf-noprint">' . esc_html__('Je Material: Bedarf = Stück × Menge je Stück, noch nicht verbaut. Fehlt = Bedarf − im Gebinde − reserviert. Darunter die Lagerorte: Zeilen anhaken, Aktion wählen, ausführen. «Menge» ist, was die Aktion nimmt; reservierte Mengen ändert man über «Reservierung aufheben» und neu reservieren.', 'taxmod-manufacturing') . '</p>'
             . '</div>';
     }
 
@@ -237,7 +237,6 @@ final class StagingSection
         return ListPage::bulkBar(self::FORM, $this->nonce, array_filter([
             self::PICK    => __('Ins Gebinde umbuchen', 'taxmod-manufacturing'),
             self::RESERVE => $reserving ? __('Reservieren', 'taxmod-manufacturing') : '',
-            self::CHANGE  => $releasing ? __('Reservierung ändern', 'taxmod-manufacturing') : '',
             self::RELEASE => $releasing ? __('Reservierung aufheben', 'taxmod-manufacturing') : '',
         ]), sprintf(_n('%d Material', '%d Materialien', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], self::FORM);
@@ -308,7 +307,8 @@ final class StagingSection
                 esc_html($this->count($source['quantity'])), $this->status('warn', __('nicht zugewiesen', 'taxmod-manufacturing')), ''];
         }
 
-        $key = $source['kind'] === 'free' || $source['kind'] === 'foreign'
+        $held = $source['kind'] === 'reserved' || $source['kind'] === 'reserved_box';
+        $key  = $source['kind'] === 'free' || $source['kind'] === 'foreign'
             ? $source['thing'] . ':' . (int) $source['place']
             : 'res:' . $source['line'] . ':' . $source['thing'] . ':' . (int) $source['place'];
 
@@ -318,8 +318,12 @@ final class StagingSection
             $place,
             '', '', '', '',
             esc_html($this->count($source['there'])),
-            $this->quantity('qty[' . $key . ']', $this->stored($source['quantity']),
+            // Stefan 30.11. 19:29 «trotz reserviert ist das mengen feld noch offen?»: a reservation's quantity is shown, not
+            // edited; it is changed by «Reservierung aufheben» and reserving anew. The hidden field carries it for «Umbuchen».
+            ($held ? $this->shownQuantity('qty[' . $key . ']', $this->stored($source['quantity']),
                 $piece > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$source['thing']] ?? ''))
+            : $this->quantity('qty[' . $key . ']', $this->stored($source['quantity']),
+                $piece > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$source['thing']] ?? '')))
                 . ($piece > 0 ? '<input type="hidden" form="' . self::FORM . '" name="piece[' . esc_attr($key) . ']" value="' . esc_attr((string) $piece) . '">' : '')
                 . ($cuts !== [] && $source['kind'] !== 'reserved' && $source['kind'] !== 'reserved_box' ? '<input type="hidden" form="' . self::FORM . '" name="cuts[' . esc_attr($key) . ']" value="' . esc_attr(self::cutsText($cuts)) . '">' : '')
                 . ($source['position'] > 0 ? '<input type="hidden" form="' . self::FORM . '" name="position[' . esc_attr($key) . ']" value="' . esc_attr((string) $source['position']) . '">' : ''),
@@ -336,7 +340,9 @@ final class StagingSection
                 'free'     => ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reservieren (bleibt am Lagerort)', 'taxmod-manufacturing')) . ' ' : '')
                     . $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Zuweisen und ins Gebinde umbuchen', 'taxmod-manufacturing')),
                 'foreign'  => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Aus dem anderen Projekt ins Gebinde umbuchen', 'taxmod-manufacturing')),
-                'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Ins Gebinde umbuchen', 'taxmod-manufacturing')),
+                // Stefan 30.11. 19:29 «reservierung entfernen für positionen die nicht im gebinde sind fehlt».
+                'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Ins Gebinde umbuchen', 'taxmod-manufacturing'))
+                    . ($this->service->canRelease() ? ' ' . $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Reservierung aufheben', 'taxmod-manufacturing')) : ''),
                 default    => '',
             },
         ];
@@ -707,6 +713,15 @@ final class StagingSection
         $shown = \Taxmod\Core\Renderer\DecimalText::shown($stored, \Taxmod\WordPress\Plugin::siteDecimalSeparator());
 
         return ListPage::quantity($name, $unit, $shown, ['form' => self::FORM]);
+    }
+
+    /** A quantity that is shown, not edited, and still sent with the row (D-1601). */
+    private function shownQuantity(string $name, string $stored, string $unit): string
+    {
+        $shown = \Taxmod\Core\Renderer\DecimalText::shown($stored, \Taxmod\WordPress\Plugin::siteDecimalSeparator());
+
+        return '<span class="taxmod-quantity">' . esc_html($shown) . ' <span class="taxmod-quantity-unit">' . esc_html($unit) . '</span></span>'
+            . '<input type="hidden" form="' . self::FORM . '" name="' . esc_attr($name) . '" value="' . esc_attr($stored) . '">';
     }
 
     private function count(float $n): string

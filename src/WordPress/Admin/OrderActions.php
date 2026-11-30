@@ -523,7 +523,10 @@ final class OrderActions
         $lines           = [];
         $again           = [];
 
-        foreach ((array) ($_POST['selected'] ?? []) as $key) {
+        $row = sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? '')));
+
+        // A row's own button acts on that row alone (D-1601), like «Umbuchen».
+        foreach ($row !== '' ? [$row] : (array) ($_POST['selected'] ?? []) as $key) {
             $key = sanitize_text_field(wp_unslash((string) $key));
 
             if (preg_match('/^res:(\d+):(\d+):(\d+)$/', $key, $match) !== 1) {
