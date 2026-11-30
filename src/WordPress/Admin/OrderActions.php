@@ -432,10 +432,13 @@ final class OrderActions
         $selected   = $row !== '' ? [$row] : array_map(static fn ($key): string => sanitize_text_field(wp_unslash((string) $key)), (array) ($_POST['selected'] ?? []));
         $positions  = (array) ($_POST['position'] ?? []);
         $lines      = [];
+        // D-1601: another project's box is booked over, never reserved where it lies.
+        $foreign    = $reserve ? $this->service->foreignBoxes($this->service->order($order)->box) : [];
 
         foreach ($selected as $key) {
             // A reserved row («res:line:thing:place») is moved like a free one; reserving it again would hold it twice.
-            if (preg_match('/^(?:res:\d+:)?(\d+):(\d+)$/', $key, $match) !== 1 || ($reserve && str_starts_with($key, 'res:'))) {
+            if (preg_match('/^(?:res:\d+:)?(\d+):(\d+)$/', $key, $match) !== 1 || ($reserve && str_starts_with($key, 'res:'))
+                || in_array((int) $match[2], $foreign, true)) {
                 continue;
             }
 

@@ -102,6 +102,38 @@ final class StagingTest extends TestCase
         self::assertSame(['reserved_box', 'none'], array_column($lines[0]['sources'], 'kind'));
     }
 
+    /**
+     * D-1601, Stefan 30.11. (10 kΩ, need 2): one reservation of 2 whose lot lies at «THT Widerstände» (15) and in another
+     * project's box (2) reads «reserviert» once, where it is taken from — not twice.
+     */
+    public function testAReservationOverTwoPlacesIsShownOnceWhereItIsTaken(): void
+    {
+        $foreign      = 48262;
+        $reservations = [['line' => 13, 'thing' => self::BOARD, 'quantity' => 2.0, 'places' => [$foreign => 2.0, self::PLATINEN => 15.0], 'position' => 0]];
+        $demand       = Demand::of([new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD)], [], 2, Staging::available([], $reservations, self::BOX));
+        $lines        = Staging::lines($demand, [], $reservations, [self::BOARD => [86261 => 50.0]], self::BOX, [$foreign, 86261]);
+
+        self::assertSame([2.0, 2.0, 0.0], [$lines[0]['needed'], $lines[0]['reserved'], $lines[0]['missing']]);
+        self::assertSame([['reserved', self::PLATINEN, 15.0, 2.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['there'], $s['quantity']], $lines[0]['sources']));
+    }
+
+    /** D-1601: what is missing is offered from the stock first; another project's box comes last and only to book over. */
+    public function testAnotherProjectsBoxIsOfferedLastAndOnlyToBookOver(): void
+    {
+        $foreign = 48262;
+        $demand  = Demand::of([new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD)], [], 2, []);
+        $lines   = Staging::lines($demand, [], [], [self::BOARD => [$foreign => 50.0, self::PLATINEN => 1.0]], self::BOX, [$foreign]);
+
+        self::assertSame([['free', self::PLATINEN, 1.0], ['foreign', $foreign, 2.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['quantity']], $lines[0]['sources']));
+    }
+
+    /** D-1601: a reservation whose lot partly lies in the box is laid on the box first. */
+    public function testASpreadReservationFillsTheBoxFirst(): void
+    {
+        self::assertSame([self::BOX => [1.0, 1.0], self::PLATINEN => [15.0, 2.0]], Staging::spread(3.0, [self::PLATINEN => 15.0, self::BOX => 1.0], self::BOX));
+        self::assertSame([0 => [3.0, 3.0]], Staging::spread(3.0, [], self::BOX));
+    }
+
     /** What is found nowhere reads «nicht zugewiesen» (D-1387). */
     public function testNothingAnywhereIsUnassigned(): void
     {

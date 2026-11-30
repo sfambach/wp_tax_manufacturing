@@ -11,7 +11,7 @@ namespace TaxmodManufacturing\Core;
  *   D["Demand: still to fit"] --> L["line per material"]
  *   B["box share"] --> L
  *   R["reservations outside the box"] --> L
- *   L --> S["sources: reserved rows, free places, «nicht zugewiesen»"]
+ *   L --> S["sources: reserved rows, free places, other projects' boxes, «nicht zugewiesen»"]
  * ```
  *
  * A reservation whose lot already lies in the box counts as in the box, not a second time as reserved (his report 16.11.).
@@ -43,9 +43,10 @@ final class Staging
      * @param array<int, float> $box thing → pieces in the box
      * @param list<array{line: int, thing: int, quantity: float, places: array<int, float>, position: int}> $reservations
      * @param array<int, array<int, float>> $places thing → place → pieces, the box left out
+     * @param list<int> $foreign the boxes of other projects (D-1601): taken from only by booking over, never reserved there
      * @return list<array{thing: int, needed: float, box: float, reserved: float, missing: float, sources: list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int}>}>
      */
-    public static function lines(array $demand, array $box, array $reservations, array $places, ?int $boxId): array
+    public static function lines(array $demand, array $box, array $reservations, array $places, ?int $boxId, array $foreign = []): array
     {
         $needed  = [];
         $missing = [];
@@ -61,13 +62,13 @@ final class Staging
         $held    = [];
 
         foreach ($reservations as $reservation) {
-            foreach ($reservation['places'] ?: [0 => $reservation['quantity']] as $place => $pieces) {
+            foreach (self::spread($reservation['quantity'], $reservation['places'], $boxId, $foreign) as $place => [$there, $pieces]) {
                 $held[$reservation['thing']][] = [
                     'kind'     => $boxId !== null && $place === $boxId ? 'reserved_box' : 'reserved',
                     'thing'    => $reservation['thing'],
                     'place'    => $place > 0 ? (int) $place : null,
-                    'there'    => (float) $pieces,
-                    'quantity' => min((float) $pieces, $reservation['quantity']),
+                    'there'    => $there,
+                    'quantity' => $pieces,
                     'line'     => $reservation['line'],
                     'position' => $reservation['position'],
                 ];
@@ -83,8 +84,7 @@ final class Staging
 
             $sources = $held[$thing] ?? [];
             $left    = $missing[$thing] ?? 0.0;
-            $at      = array_filter($places[$thing] ?? [], static fn (float $q): bool => $q > 0.0);
-            arsort($at);
+            $at      = self::ordered(array_filter($places[$thing] ?? [], static fn (float $q): bool => $q > 0.0), null, $foreign);
 
             // Stefan 20.11. 20:56 «du hast immer nur einen Bestand»: every place with free pieces is listed, so any of them can be
             // taken; each offers what is missing, as far as it holds. Nothing missing, nothing offered. What none of them covers stays «an keinem Lagerort».
@@ -92,7 +92,7 @@ final class Staging
 
             foreach ($offer > 1e-9 ? $at : [] as $place => $there) {
                 $left     -= min(max($left, 0.0), $there);
-                $sources[] = ['kind' => 'free', 'thing' => $thing, 'place' => (int) $place, 'there' => $there, 'quantity' => min($offer, $there), 'line' => 0, 'position' => 0];
+                $sources[] = ['kind' => in_array((int) $place, $foreign, true) ? 'foreign' : 'free', 'thing' => $thing, 'place' => (int) $place, 'there' => $there, 'quantity' => min($offer, $there), 'line' => 0, 'position' => 0];
             }
 
             if ($left > 1e-9) {
@@ -110,6 +110,53 @@ final class Staging
         }
 
         return $out;
+    }
+
+    /**
+     * D-1601, Stefan 30.11. «beide reserviert? … bei 2 auch reserviert»: a reservation names a lot, not a place, and one lot can
+     * lie in several places. Its pieces are laid on those places once — the box first, then the stock, the most first, other
+     * projects' boxes last — so only where it is taken from reads «reserviert», never more than the reservation holds.
+     *
+     * @param array<int, float> $places place → pieces of the lot there
+     * @param list<int> $foreign
+     * @return array<int, array{0: float, 1: float}> place (0 = none known) → [pieces there, pieces reserved there]
+     */
+    public static function spread(float $quantity, array $places, ?int $boxId, array $foreign = []): array
+    {
+        if ($places === []) {
+            return [0 => [$quantity, $quantity]];
+        }
+
+        $out  = [];
+        $left = $quantity;
+
+        foreach (self::ordered($places, $boxId, $foreign) as $place => $there) {
+            if ($left <= 1e-9) {
+                break;
+            }
+
+            $take         = min($left, (float) $there);
+            $left        -= $take;
+            $out[$place]  = [(float) $there, $take];
+        }
+
+        return $out === [] ? [0 => [$quantity, $quantity]] : $out;
+    }
+
+    /**
+     * The box first, then the stock by most pieces, other projects' boxes last (D-1601).
+     *
+     * @param array<int, float> $places
+     * @param list<int> $foreign
+     * @return array<int, float>
+     */
+    private static function ordered(array $places, ?int $boxId, array $foreign): array
+    {
+        $rank = static fn (int $place): int => $place === $boxId ? 0 : (in_array($place, $foreign, true) ? 2 : 1);
+        $keys = array_keys($places);
+        usort($keys, static fn (int $a, int $b): int => [$rank($a), -$places[$a]] <=> [$rank($b), -$places[$b]]);
+
+        return array_combine($keys, array_map(static fn (int $k): float => (float) $places[$k], $keys));
     }
 
     /**

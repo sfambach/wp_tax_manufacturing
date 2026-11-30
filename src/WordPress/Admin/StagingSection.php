@@ -70,7 +70,7 @@ final class StagingSection
         }
 
         $canPick = $this->service->canPick();
-        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box);
+        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box, $this->service->foreignBoxes($order->box));
 
         if ($lines === []) {
             return '';
@@ -306,7 +306,7 @@ final class StagingSection
                 esc_html($this->count($source['quantity'])), $this->status('warn', __('nicht zugewiesen', 'taxmod-manufacturing')), ''];
         }
 
-        $key = $source['kind'] === 'free'
+        $key = $source['kind'] === 'free' || $source['kind'] === 'foreign'
             ? $source['thing'] . ':' . (int) $source['place']
             : 'res:' . $source['line'] . ':' . $source['thing'] . ':' . (int) $source['place'];
 
@@ -319,18 +319,21 @@ final class StagingSection
             $this->quantity('qty[' . $key . ']', $this->stored($source['quantity']),
                 $piece > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$source['thing']] ?? ''))
                 . ($piece > 0 ? '<input type="hidden" form="' . self::FORM . '" name="piece[' . esc_attr($key) . ']" value="' . esc_attr((string) $piece) . '">' : '')
-                . ($cuts !== [] && $source['kind'] === 'free' ? '<input type="hidden" form="' . self::FORM . '" name="cuts[' . esc_attr($key) . ']" value="' . esc_attr(self::cutsText($cuts)) . '">' : '')
+                . ($cuts !== [] && $source['kind'] !== 'reserved' && $source['kind'] !== 'reserved_box' ? '<input type="hidden" form="' . self::FORM . '" name="cuts[' . esc_attr($key) . ']" value="' . esc_attr(self::cutsText($cuts)) . '">' : '')
                 . ($source['position'] > 0 ? '<input type="hidden" form="' . self::FORM . '" name="position[' . esc_attr($key) . ']" value="' . esc_attr((string) $source['position']) . '">' : ''),
             match ($source['kind']) {
                 'reserved'     => $this->status('ok', __('reserviert', 'taxmod-manufacturing')),
                 'reserved_box' => $this->status('ok', __('reserviert, im Gebinde', 'taxmod-manufacturing')),
+                // D-1601: another project's box — it can be booked over, it is not reserved for this order.
+                'foreign'      => $this->status('info', __('anderes Projekt, nur umbuchen', 'taxmod-manufacturing')),
                 default        => $this->status('info', __('frei', 'taxmod-manufacturing')),
             },
             // Stefan 20.11. 20:39: «da ist dann kein Button, was man machen könnte» — per found place: take it for the order
             // (a reservation, it stays where it lies) or take it and book it into the box; the bulk choice keeps doing both for many.
             match ($source['kind']) {
-                'free'     => ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Zuweisen (bleibt am Lagerort)', 'taxmod-manufacturing')) . ' ' : '')
+                'free'     => ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reservieren (bleibt am Lagerort)', 'taxmod-manufacturing')) . ' ' : '')
                     . $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Zuweisen und ins Gebinde umbuchen', 'taxmod-manufacturing')),
+                'foreign'  => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Aus dem anderen Projekt ins Gebinde umbuchen', 'taxmod-manufacturing')),
                 'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Ins Gebinde umbuchen', 'taxmod-manufacturing')),
                 default    => '',
             },
@@ -530,7 +533,7 @@ final class StagingSection
             $places = [];
 
             foreach ($line['sources'] as $source) {
-                if ($source['kind'] === 'free' && $source['place'] !== null) {
+                if (in_array($source['kind'], ['free', 'foreign'], true) && $source['place'] !== null) {
                     $places[] = (int) $source['place'];
                 }
             }
