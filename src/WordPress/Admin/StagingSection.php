@@ -71,7 +71,8 @@ final class StagingSection
         }
 
         $canPick = $this->service->canPick();
-        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box, $this->service->foreignBoxes($order->box));
+        $foreign = $this->service->foreignBoxes($order->box);
+        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box, $foreign);
 
         if ($lines === []) {
             return '';
@@ -87,7 +88,8 @@ final class StagingSection
             }
         }
 
-        $cuts    = $canPick && $needs !== [] ? $this->service->cutSources($needs, $order->box) : [];
+        // D-1601: another project's box only gives by «Umbuchen» — its strips are not cut for this order (Live-Check 68).
+        $cuts    = $canPick && $needs !== [] ? self::outside($this->service->cutSources($needs, $order->box), $foreign) : [];
         // D-1539: what in the box could stand in for a missing material (same catalog node), offered as «Als Ersatz zuweisen».
         $stand   = $this->service->canReserve() ? $this->service->substitutesInBox(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box) : [];
         $away    = $this->service->canReserve() ? $this->service->substitutesInStock(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box) : [];
@@ -594,7 +596,7 @@ final class StagingSection
             $places = [];
 
             foreach ($line['sources'] as $source) {
-                if (in_array($source['kind'], ['free', 'foreign'], true) && $source['place'] !== null) {
+                if ($source['kind'] === 'free' && $source['place'] !== null) {
                     $places[] = (int) $source['place'];
                 }
             }
@@ -638,6 +640,20 @@ final class StagingSection
             . '<p class="description">' . esc_html__('Erst in der Schachtel mit Resten nach passenden Stücken sehen. Sonst so schneiden: längste Stücke zuerst, Reste vor ganzen Leisten, kein Rest unter 2 Pins. Gebucht wird beim Umbuchen der Zeile ins Gebinde.', 'taxmod-manufacturing') . '</p>'
             . '<ul>' . implode('', $items) . '</ul>'
             . '</div>';
+    }
+
+    /**
+     * @param array<int, list<array{thing: int, pins: int, lot: int, place: int, left: float}>> $cuts
+     * @param list<int> $foreign
+     * @return array<int, list<array{thing: int, pins: int, lot: int, place: int, left: float}>>
+     */
+    private static function outside(array $cuts, array $foreign): array
+    {
+        foreach ($cuts as $thing => $sources) {
+            $cuts[$thing] = array_values(array_filter($sources, static fn (array $source): bool => ! in_array($source['place'], $foreign, true)));
+        }
+
+        return array_filter($cuts);
     }
 
     /** D-1596: «Zerlegen» by hand is the stock module's one dialog; here only the way there, opened on this lot. */
