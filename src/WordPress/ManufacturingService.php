@@ -1885,6 +1885,16 @@ final class ManufacturingService
     public const PROJECT_BOXES_FILTER = 'taxmod_stock_project_boxes';
 
     /**
+     * D-1601: the boxes of other projects than this order's — taken from only by booking over, never reserved where they lie.
+     *
+     * @return list<int>
+     */
+    public function foreignBoxes(?int $box): array
+    {
+        return array_values(array_filter(array_keys($this->projectBoxes()), static fn (int $place): bool => $place !== $box));
+    }
+
+    /**
      * Every project box (D-1030, D-1325): its project, its name and how many pieces lie in it. The stock module answers;
      * without it the boxes come from the places in the model, without contents.
      *

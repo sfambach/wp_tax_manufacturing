@@ -366,7 +366,7 @@ final class OrdersPage
         $sections = [];
         // His word 2026-11-15: taking parts out belongs to «Bereitstellung», not to «Angelegt» (without that stage in the model it stays at «Angelegt»).
         $picking  = $order->step === 'order_staging' || ($order->step === 'order_planned' && ! $staging) || $order->step === 'order_building';
-        $picks    = $picking ? (new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()))->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order)) : '';
+        $picks    = $picking ? (new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()))->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order), self::take()) : '';
 
         if ($picks !== '') {
             $sections[] = ['title' => __('Material bereitstellen', 'taxmod-manufacturing'), 'html' => $picks, 'open' => ! $started];
@@ -1406,6 +1406,7 @@ final class OrdersPage
             'changed'   => __('Reservierung geändert.', 'taxmod-manufacturing'),
             'released'  => __('Reservierung aufgehoben (Storno im Lager).', 'taxmod-manufacturing'),
             'assigned'  => __('Der Position zugewiesen und für den Auftrag reserviert.', 'taxmod-manufacturing'),
+            'taken'     => __('Material übernommen: in der Position «Reservieren» oder «Umbuchen» wählen.', 'taxmod-manufacturing'),
             'rounded'   => __('Rundkontakt-Leisten für die fehlenden Positionen reserviert.', 'taxmod-manufacturing'),
             'no_round'  => __('Keine Rundkontakt-Leiste derselben Art in genug Menge am Lager.', 'taxmod-manufacturing'),
             'cleared'   => __('Gebinde leer geräumt, alles zurück an seinen Platz.', 'taxmod-manufacturing'),
@@ -1548,6 +1549,18 @@ final class OrdersPage
     }
 
     /** @param array<string, string|int> $args */
+    /**
+     * D-1601: «position:material» just taken in «Aus Bestand wählen», from the address the act returned to.
+     *
+     * @return array{0?: int, 1?: int}
+     */
+    private static function take(): array
+    {
+        $text = sanitize_text_field(wp_unslash((string) ($_GET['take'] ?? '')));
+
+        return preg_match('/^(\d+):(\d+)$/', $text, $m) === 1 ? [(int) $m[1], (int) $m[2]] : [];
+    }
+
     public function url(array $args): string
     {
         $view = (string) ($args['tab'] ?? '');

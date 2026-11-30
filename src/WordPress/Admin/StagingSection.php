@@ -50,10 +50,11 @@ final class StagingSection
      * @param array<int, list<array<string, mixed>>> $plain revision → positions as the parts list has them
      * @param array<int, float> $box thing → pieces of the box left for this order
      * @param list<array{line: int, thing: int, quantity: float, places: array<int, float>, position: int}> $reservations
+     * @param array{0?: int, 1?: int} $take D-1601: position and material just taken in «Aus Bestand wählen», shown with its places
      * @param array<int, string> $labels
      * @param array<int, array<int, float>> $takers Stefan 22.11.: thing → older order of the same box → pieces it took
      */
-    public function render(BuildOrder $order, array $demand, array $plain, array $box, array $reservations, array $labels, array $takers = []): string
+    public function render(BuildOrder $order, array $demand, array $plain, array $box, array $reservations, array $labels, array $takers = [], array $take = []): string
     {
         $this->takers = $takers;
 
@@ -70,7 +71,7 @@ final class StagingSection
         }
 
         $canPick = $this->service->canPick();
-        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box);
+        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box, $this->service->foreignBoxes($order->box));
 
         if ($lines === []) {
             return '';
@@ -90,13 +91,14 @@ final class StagingSection
         // D-1539: what in the box could stand in for a missing material (same catalog node), offered as «Als Ersatz zuweisen».
         $stand   = $this->service->canReserve() ? $this->service->substitutesInBox(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box) : [];
         $away    = $this->service->canReserve() ? $this->service->substitutesInStock(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box) : [];
+        $taken   = $this->taken($order, $demand, $lines, $take);
         $cutList = array_merge([], ...array_values($cuts));
         $ids     = [];
 
         foreach ($lines as $line) {
             $ids[] = $line['thing'];
 
-            foreach ($line['sources'] as $source) {
+            foreach ([...$line['sources'], ...($taken[$line['thing']] ?? [])] as $source) {
                 $ids[] = $source['thing'];
                 $ids[] = (int) $source['place'];
             }
@@ -123,7 +125,7 @@ final class StagingSection
             $from   = count($rows);
             $rows[] = $this->materialRow($order, $line, $labels, $refs[$line['thing']] ?? [], $first[$line['thing']] ?? 0, $base);
 
-            foreach ($line['sources'] as $source) {
+            foreach ([...$line['sources'], ...($taken[$line['thing']] ?? [])] as $source) {
                 $rows[] = $this->sourceRow($order, $source, $labels, $piece[$line['thing']] ?? 0, $line['thing'], $pieces[$line['thing']] ?? []);
             }
 
@@ -306,7 +308,7 @@ final class StagingSection
                 esc_html($this->count($source['quantity'])), $this->status('warn', __('nicht zugewiesen', 'taxmod-manufacturing')), ''];
         }
 
-        $key = $source['kind'] === 'free'
+        $key = $source['kind'] === 'free' || $source['kind'] === 'foreign'
             ? $source['thing'] . ':' . (int) $source['place']
             : 'res:' . $source['line'] . ':' . $source['thing'] . ':' . (int) $source['place'];
 
@@ -319,22 +321,77 @@ final class StagingSection
             $this->quantity('qty[' . $key . ']', $this->stored($source['quantity']),
                 $piece > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$source['thing']] ?? ''))
                 . ($piece > 0 ? '<input type="hidden" form="' . self::FORM . '" name="piece[' . esc_attr($key) . ']" value="' . esc_attr((string) $piece) . '">' : '')
-                . ($cuts !== [] && $source['kind'] === 'free' ? '<input type="hidden" form="' . self::FORM . '" name="cuts[' . esc_attr($key) . ']" value="' . esc_attr(self::cutsText($cuts)) . '">' : '')
+                . ($cuts !== [] && $source['kind'] !== 'reserved' && $source['kind'] !== 'reserved_box' ? '<input type="hidden" form="' . self::FORM . '" name="cuts[' . esc_attr($key) . ']" value="' . esc_attr(self::cutsText($cuts)) . '">' : '')
                 . ($source['position'] > 0 ? '<input type="hidden" form="' . self::FORM . '" name="position[' . esc_attr($key) . ']" value="' . esc_attr((string) $source['position']) . '">' : ''),
             match ($source['kind']) {
                 'reserved'     => $this->status('ok', __('reserviert', 'taxmod-manufacturing')),
                 'reserved_box' => $this->status('ok', __('reserviert, im Gebinde', 'taxmod-manufacturing')),
+                // D-1601: another project's box — it can be booked over, it is not reserved for this order.
+                'foreign'      => $this->status('info', __('anderes Projekt, nur umbuchen', 'taxmod-manufacturing')),
                 default        => $this->status('info', __('frei', 'taxmod-manufacturing')),
             },
             // Stefan 20.11. 20:39: «da ist dann kein Button, was man machen könnte» — per found place: take it for the order
             // (a reservation, it stays where it lies) or take it and book it into the box; the bulk choice keeps doing both for many.
             match ($source['kind']) {
-                'free'     => ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Zuweisen (bleibt am Lagerort)', 'taxmod-manufacturing')) . ' ' : '')
+                'free'     => ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reservieren (bleibt am Lagerort)', 'taxmod-manufacturing')) . ' ' : '')
                     . $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Zuweisen und ins Gebinde umbuchen', 'taxmod-manufacturing')),
+                'foreign'  => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Aus dem anderen Projekt ins Gebinde umbuchen', 'taxmod-manufacturing')),
                 'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Ins Gebinde umbuchen', 'taxmod-manufacturing')),
                 default    => '',
             },
         ];
+    }
+
+    /**
+     * D-1601, Stefan 30.11. «dann übernehme ich das Material … dann erscheint das da in der Position und dann kann ich sagen,
+     * reservieren oder umbuchen»: the places of the material just taken, under the line of its position — each with
+     * «Reservieren» and «Umbuchen», another project's box with «Umbuchen» only. Places the line already offers are left out.
+     *
+     * @param list<array{thing: int, needed: float, box: float, reserved: float, missing: float, sources: list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int}>}> $lines
+     * @param array<int, list<array{position: int, thing: int}>> $demand
+     * @param array{0?: int, 1?: int} $take
+     * @return array<int, list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int}>> line's material → sources
+     */
+    private function taken(BuildOrder $order, array $demand, array $lines, array $take): array
+    {
+        [$position, $thing] = [(int) ($take[0] ?? 0), (int) ($take[1] ?? 0)];
+
+        if ($thing === 0 || ! $this->service->canPick()) {
+            return [];
+        }
+
+        $base = 0;
+
+        foreach ($demand as $rows) {
+            foreach ($rows as $row) {
+                $base = $row['position'] === $position ? $row['thing'] : $base;
+            }
+        }
+
+        $target = null;
+
+        foreach ($lines as $line) {
+            if ($line['thing'] === ($base ?: $thing)) {
+                $target = $line;
+            }
+        }
+
+        if ($target === null) {
+            return [];
+        }
+
+        $shown   = array_map(static fn (array $s): string => $s['thing'] . ':' . (int) $s['place'], $target['sources']);
+        $foreign = $this->service->foreignBoxes($order->box);
+        $out     = [];
+
+        foreach ($this->service->placesOf([$thing], (int) $order->box)[$thing] ?? [] as $place => $there) {
+            if (! in_array($thing . ':' . $place, $shown, true)) {
+                $out[$target['thing']][] = ['kind' => in_array($place, $foreign, true) ? 'foreign' : 'free', 'thing' => $thing, 'place' => $place,
+                    'there' => $there, 'quantity' => min(max($target['missing'], 0.0), $there), 'line' => 0, 'position' => $position];
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -399,6 +456,8 @@ final class StagingSection
             'except'    => $project > 0 ? 0 : (int) $order->box,
             'within'    => $project,
             'quantity'  => max($missing, 0.0),
+            // D-1601: the picker hands over the material only; the position then offers «Reservieren» or «Umbuchen».
+            'material_only' => true,
         ]);
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-assign">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
@@ -530,7 +589,7 @@ final class StagingSection
             $places = [];
 
             foreach ($line['sources'] as $source) {
-                if ($source['kind'] === 'free' && $source['place'] !== null) {
+                if (in_array($source['kind'], ['free', 'foreign'], true) && $source['place'] !== null) {
                     $places[] = (int) $source['place'];
                 }
             }
