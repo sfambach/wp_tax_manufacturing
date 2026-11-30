@@ -809,7 +809,8 @@ final class OrdersPage
             esc_html(implode(' · ', array_map(static fn (Assembly $a): string => Demand::boardsFitted($demand[$a->id] ?? []) . '/' . $a->done, $order->assemblies))),
             $order->box === null ? '<em>' . esc_html__('keins', 'taxmod-manufacturing') . '</em>' : esc_html($labels[$order->box] ?? '#' . $order->box),
             esc_html($order->box === null ? '—' : (string) Demand::missingRows($demand)),
-            esc_html($order->started ?? '—'),
+            // Live-Check 30.11.: «2026-11-16 00:00:00» took 140 px; the day as the site writes it, sortable (ListPage::dateCell).
+            $order->started === null ? '—' : (ListPage::dateCell($order->started) ?: esc_html($order->started)),
         ];
 
         // Stefan 21.11. 10:32 «aufklappen weg»: the missing positions stand in their column, the name opens the order.
