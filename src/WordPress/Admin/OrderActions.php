@@ -38,8 +38,15 @@ final class OrderActions
         $position        = absint($_POST['position'] ?? 0);
         $back['auftrag'] = $order;
 
-        if ($thing === 0 || $place === 0 || $qty <= 0.0) {
+        if ($thing === 0) {
             return 'nothing_picked';
+        }
+
+        // D-1601: only the material taken — the position then shows its places to reserve or book over; nothing is booked yet.
+        if ($place === 0 || $qty <= 0.0) {
+            $back['take'] = $position . ':' . $thing;
+
+            return 'taken';
         }
 
         $this->service->reserve($order, [['thing' => $thing, 'from' => $place, 'qty' => $qty] + ($position > 0 ? ['position' => $position] : [])], $today);

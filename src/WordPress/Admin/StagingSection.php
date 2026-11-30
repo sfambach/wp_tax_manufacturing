@@ -50,10 +50,11 @@ final class StagingSection
      * @param array<int, list<array<string, mixed>>> $plain revision → positions as the parts list has them
      * @param array<int, float> $box thing → pieces of the box left for this order
      * @param list<array{line: int, thing: int, quantity: float, places: array<int, float>, position: int}> $reservations
+     * @param array{0?: int, 1?: int} $take D-1601: position and material just taken in «Aus Bestand wählen», shown with its places
      * @param array<int, string> $labels
      * @param array<int, array<int, float>> $takers Stefan 22.11.: thing → older order of the same box → pieces it took
      */
-    public function render(BuildOrder $order, array $demand, array $plain, array $box, array $reservations, array $labels, array $takers = []): string
+    public function render(BuildOrder $order, array $demand, array $plain, array $box, array $reservations, array $labels, array $takers = [], array $take = []): string
     {
         $this->takers = $takers;
 
@@ -90,13 +91,14 @@ final class StagingSection
         // D-1539: what in the box could stand in for a missing material (same catalog node), offered as «Als Ersatz zuweisen».
         $stand   = $this->service->canReserve() ? $this->service->substitutesInBox(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box) : [];
         $away    = $this->service->canReserve() ? $this->service->substitutesInStock(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box) : [];
+        $taken   = $this->taken($order, $demand, $lines, $take);
         $cutList = array_merge([], ...array_values($cuts));
         $ids     = [];
 
         foreach ($lines as $line) {
             $ids[] = $line['thing'];
 
-            foreach ($line['sources'] as $source) {
+            foreach ([...$line['sources'], ...($taken[$line['thing']] ?? [])] as $source) {
                 $ids[] = $source['thing'];
                 $ids[] = (int) $source['place'];
             }
@@ -123,7 +125,7 @@ final class StagingSection
             $from   = count($rows);
             $rows[] = $this->materialRow($order, $line, $labels, $refs[$line['thing']] ?? [], $first[$line['thing']] ?? 0, $base);
 
-            foreach ($line['sources'] as $source) {
+            foreach ([...$line['sources'], ...($taken[$line['thing']] ?? [])] as $source) {
                 $rows[] = $this->sourceRow($order, $source, $labels, $piece[$line['thing']] ?? 0, $line['thing'], $pieces[$line['thing']] ?? []);
             }
 
@@ -338,6 +340,58 @@ final class StagingSection
                 default    => '',
             },
         ];
+    }
+
+    /**
+     * D-1601, Stefan 30.11. «dann übernehme ich das Material … dann erscheint das da in der Position und dann kann ich sagen,
+     * reservieren oder umbuchen»: the places of the material just taken, under the line of its position — each with
+     * «Reservieren» and «Umbuchen», another project's box with «Umbuchen» only. Places the line already offers are left out.
+     *
+     * @param list<array{thing: int, needed: float, box: float, reserved: float, missing: float, sources: list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int}>}> $lines
+     * @param array<int, list<array{position: int, thing: int}>> $demand
+     * @param array{0?: int, 1?: int} $take
+     * @return array<int, list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int}>> line's material → sources
+     */
+    private function taken(BuildOrder $order, array $demand, array $lines, array $take): array
+    {
+        [$position, $thing] = [(int) ($take[0] ?? 0), (int) ($take[1] ?? 0)];
+
+        if ($thing === 0 || ! $this->service->canPick()) {
+            return [];
+        }
+
+        $base = 0;
+
+        foreach ($demand as $rows) {
+            foreach ($rows as $row) {
+                $base = $row['position'] === $position ? $row['thing'] : $base;
+            }
+        }
+
+        $target = null;
+
+        foreach ($lines as $line) {
+            if ($line['thing'] === ($base ?: $thing)) {
+                $target = $line;
+            }
+        }
+
+        if ($target === null) {
+            return [];
+        }
+
+        $shown   = array_map(static fn (array $s): string => $s['thing'] . ':' . (int) $s['place'], $target['sources']);
+        $foreign = $this->service->foreignBoxes($order->box);
+        $out     = [];
+
+        foreach ($this->service->placesOf([$thing], (int) $order->box)[$thing] ?? [] as $place => $there) {
+            if (! in_array($thing . ':' . $place, $shown, true)) {
+                $out[$target['thing']][] = ['kind' => in_array($place, $foreign, true) ? 'foreign' : 'free', 'thing' => $thing, 'place' => $place,
+                    'there' => $there, 'quantity' => min(max($target['missing'], 0.0), $there), 'line' => 0, 'position' => $position];
+            }
+        }
+
+        return $out;
     }
 
     /**
