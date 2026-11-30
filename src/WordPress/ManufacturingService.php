@@ -1699,7 +1699,7 @@ final class ManufacturingService
     }
 
     /**
-     * D-1599, his choice 30.11. «A: Knopf an der Revision»: the assembled or kit material of a revision made from its record,
+     * D-1600, his choice 30.11. «A: Knopf an der Revision»: the assembled or kit material of a revision made from its record,
      * without an order — the same {@see materialFor()} the first finished piece uses, so name, art and «Review nötig» are the
      * same; no lot, no booking. A sale can then be given its material. One act (D-1407), undone in one step.
      *

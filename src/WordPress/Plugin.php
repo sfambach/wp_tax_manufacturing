@@ -69,7 +69,7 @@ final class Plugin
 
         // D-1572: «Platinenmaterial erzeugen» at a board revision.
         Admin\BareBoardPage::boot();
-        // D-1599: «Fertigmaterial / Kit-Material erzeugen» at a board revision.
+        // D-1600: «Fertigmaterial / Kit-Material erzeugen» at a board revision.
         Admin\MadeMaterialPage::boot();
 
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.

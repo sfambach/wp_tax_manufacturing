@@ -7,7 +7,7 @@ use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
 /**
- * D-1599, his choice 30.11. «A: Knopf an der Revision»: two buttons at a board revision's record — «Fertigmaterial erzeugen»
+ * D-1600, his choice 30.11. «A: Knopf an der Revision»: two buttons at a board revision's record — «Fertigmaterial erzeugen»
  * and «Kit-Material erzeugen» — a small page that asks for the Sparte once, and the act that makes (or finds) the material
  * and opens it in the stock. Same way as {@see BareBoardPage} (D-1572).
  *

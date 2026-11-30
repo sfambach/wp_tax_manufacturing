@@ -1,6 +1,6 @@
 <?php declare(strict_types=1);
 /**
- * D-1599: a board revision's record offers «Fertigmaterial erzeugen» (and «Kit-Material erzeugen» where the model knows the art),
+ * D-1600: a board revision's record offers «Fertigmaterial erzeugen» (and «Kit-Material erzeugen» where the model knows the art),
  * only to who may manufacture, and the material made is the one the first finished piece would get.
  *
  *     php scripts/dev/made-material-check.php [path/to/wordpress]
