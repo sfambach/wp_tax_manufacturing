@@ -456,6 +456,8 @@ final class StagingSection
             'except'    => $project > 0 ? 0 : (int) $order->box,
             'within'    => $project,
             'quantity'  => max($missing, 0.0),
+            // D-1601: the picker hands over the material only; the position then offers «Reservieren» or «Umbuchen».
+            'material_only' => true,
         ]);
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-assign">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
