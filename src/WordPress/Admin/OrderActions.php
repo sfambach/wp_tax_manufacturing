@@ -634,9 +634,13 @@ final class OrderActions
 
     private function saveHead(int $order, BuildOrder $built, int $revision, bool $sameRevision, string $today): void
     {
-        if (! $built->isClosed() && isset($_POST['count'])) {
+        // Stefan 30.11. 20:04: count and box are set while planning only; later the head sends the due date alone.
+        $planned = $built->step === 'order_planned';
+
+        if (! $built->isClosed() && (isset($_POST['count']) || isset($_POST['due']))) {
             $due      = isset($_POST['due']) ? sanitize_text_field(wp_unslash((string) $_POST['due'])) : null;
-            $this->service->setHead($order, sanitize_text_field(wp_unslash((string) $_POST['count'])), $revision > 0 ? $revision : null, $due);
+            $count    = $planned && isset($_POST['count']) ? sanitize_text_field(wp_unslash((string) $_POST['count'])) : (string) $built->count;
+            $this->service->setHead($order, $count, $revision > 0 ? $revision : null, $due);
             $after = $this->service->order($order);
 
             // D-1300: a smaller count gives what it no longer needs free; the box keeps what was moved into it.
@@ -646,7 +650,7 @@ final class OrderActions
             }
         }
 
-        if (isset($_POST['box']) && absint($_POST['box']) !== (int) $built->box) {
+        if ($planned && isset($_POST['box']) && absint($_POST['box']) !== (int) $built->box) {
             $this->service->setBox($order, absint($_POST['box']));
         }
 
