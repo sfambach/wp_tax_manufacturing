@@ -113,13 +113,21 @@ final class DemandTest extends TestCase
     public function testCutLossAddsOnePerPiece(): void
     {
         $positions = [
-            ['id' => 1, 'thing' => 7, 'count' => 40.0, 'fitting' => '', 'ref' => 'J1, J2'],
-            ['id' => 2, 'thing' => 7, 'count' => 8.0, 'fitting' => '', 'ref' => ''],
-            ['id' => 3, 'thing' => 9, 'count' => 3.0, 'fitting' => '', 'ref' => 'R1 R2'],
+            ['id' => 1, 'thing' => 7, 'count' => 40.0, 'piece' => 20, 'fitting' => '', 'ref' => 'J1, J2'],
+            ['id' => 2, 'thing' => 7, 'count' => 8.0, 'piece' => 8, 'fitting' => '', 'ref' => ''],
+            ['id' => 3, 'thing' => 9, 'count' => 3.0, 'piece' => 0, 'fitting' => '', 'ref' => 'R1 R2'],
         ];
         $result = Demand::withCutLoss($positions, [7 => 1]);
 
         self::assertSame([42.0, 9.0, 3.0], array_column($result, 'count'));
+    }
+
+    /** His question 2026-11-30 «warum brauche ich 3 1x12 buchsenleisten?»: a part of the piece's length is not cut. */
+    public function testAPartOfThePiecesLengthLosesNothing(): void
+    {
+        $positions = [['id' => 1, 'thing' => 87, 'count' => 2.0, 'piece' => 0, 'fitting' => '', 'ref' => 'J1']];
+
+        self::assertSame([2.0], array_column(Demand::withCutLoss($positions, [87 => 1]), 'count'));
     }
 
     /**
