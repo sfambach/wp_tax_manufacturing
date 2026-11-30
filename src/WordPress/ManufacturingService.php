@@ -1698,6 +1698,46 @@ final class ManufacturingService
         return $answer;
     }
 
+    /**
+     * D-1599, his choice 30.11. «A: Knopf an der Revision»: the assembled or kit material of a revision made from its record,
+     * without an order — the same {@see materialFor()} the first finished piece uses, so name, art and «Review nötig» are the
+     * same; no lot, no booking. A sale can then be given its material. One act (D-1407), undone in one step.
+     *
+     * @return int the material's record id — the one there is, else the new one
+     */
+    public function makeMadeMaterial(int $revision, ?int $sparte, bool $kit): int
+    {
+        if (! $this->canReceive() || ($kit && ! $this->canKit())) {
+            throw ManufacturingError::notConfigured($kit ? 'assembled_art' : 'assembled_revision');
+        }
+
+        if (! $this->table('board_revision')->has($revision)) {
+            throw ManufacturingError::notARevision($revision);
+        }
+
+        $have = $this->existingMaterial($revision, $kit);
+
+        if ($have !== null) {
+            return $have;
+        }
+
+        $make = fn (): int => $this->materialFor($revision, $sparte, $kit);
+
+        if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
+            return $make();
+        }
+
+        return (int) (\Taxmod\WordPress\ModelDoor::inAct($make)['result'] ?? 0);
+    }
+
+    /** The stock page of a material showing its data; null while the stock module offers none. */
+    public function materialUrl(int $thing): ?string
+    {
+        $page = \TaxmodStock\WordPress\Admin\StockPage::class;
+
+        return class_exists($page) && method_exists($page, 'thingUrl') ? $page::thingUrl($thing, 'daten') : null;
+    }
+
     /** D-1428: the kit and the assembled board of a revision are told apart by their art; one without art is assembled. */
     public function existingMaterial(int $revision, bool $kit = false): ?int
     {

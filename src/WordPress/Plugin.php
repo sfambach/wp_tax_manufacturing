@@ -69,6 +69,8 @@ final class Plugin
 
         // D-1572: «Platinenmaterial erzeugen» at a board revision.
         Admin\BareBoardPage::boot();
+        // D-1599: «Fertigmaterial / Kit-Material erzeugen» at a board revision.
+        Admin\MadeMaterialPage::boot();
 
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.
         add_filter(self::REVISION_STATUS_FILTER, static fn (mixed $given, mixed $revisions): array => (new ManufacturingService())->revisionStatuses(array_values(array_filter(array_map('intval', (array) $revisions)))), 10, 2);
