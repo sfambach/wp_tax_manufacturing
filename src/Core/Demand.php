@@ -266,18 +266,19 @@ final class Demand
 
     /**
      * Adds the pins lost at cutting to each position's count (D-1178): one cut per piece, a piece per reference designator
-     * («J1, J2» are two pieces), at least one (INFERRED).
+     * («J1, J2» are two pieces), at least one (INFERRED). Only a position counted in pins is cut; a part that already has
+     * the piece's length counts in pieces and loses nothing (D-1566, D-1603: «1×12 Menge 2» needs 2, not 3).
      *
-     * @param list<array{id: int, thing: int, count: float, fitting: string, ref: string}> $positions
+     * @param list<array{id: int, thing: int, count: float, piece?: int, fitting: string, ref: string}> $positions
      * @param array<int, int> $loss thing → pins lost per cut
-     * @return list<array{id: int, thing: int, count: float, fitting: string, ref: string}>
+     * @return list<array{id: int, thing: int, count: float, piece?: int, fitting: string, ref: string}>
      */
     public static function withCutLoss(array $positions, array $loss): array
     {
         foreach ($positions as $i => $position) {
             $per = $loss[$position['thing']] ?? 0;
 
-            if ($per > 0) {
+            if ($per > 0 && ($position['piece'] ?? 0) > 0) {
                 $pieces                  = max(1, count(array_filter(preg_split('/[\s,;]+/', $position['ref']) ?: [], static fn (string $r): bool => $r !== '')));
                 $positions[$i]['count'] = $position['count'] + $pieces * $per;
             }
