@@ -85,6 +85,17 @@ final class BuildOrder
         return $this->isFinished() && $states !== [] && array_diff($states, ['passed', 'scrapped']) === [];
     }
 
+    /**
+     * Stefan 30.11. 20:07 «sollte ich doch abschließen gar nicht angeboten bekommen»: how many completed boards still keep the
+     * order in «Test» — neither passed nor scrapped (D-1419).
+     *
+     * @param list<string> $states as for {@see testsSettled()}
+     */
+    public function openTests(array $states): int
+    {
+        return count(array_diff($states, ['passed', 'scrapped']));
+    }
+
     public function isClosed(): bool
     {
         return in_array($this->step, ['order_done', 'order_failed', 'order_cancelled'], true);

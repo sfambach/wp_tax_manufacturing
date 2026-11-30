@@ -1288,6 +1288,24 @@ final class ManufacturingService
     /** @var array<int, bool> order → a board of it is in «Nacharbeit», as the last {@see derived()} read it */
     private array $rework = [];
 
+    /** @var array<int, list<string>> order → the state of each completed board, as the last {@see derived()} read it */
+    private array $states = [];
+
+    /**
+     * D-1419: whether «Abschließen» can go through now — every board passed or scrapped — from the read {@see derived()} made;
+     * null when it made none for the order.
+     */
+    public function testsSettledFor(BuildOrder $order): ?bool
+    {
+        return isset($this->states[$order->id]) ? $order->testsSettled($this->states[$order->id]) : null;
+    }
+
+    /** How many boards still keep the order in «Test», from the same read (0 when none was made). */
+    public function openTestsOf(BuildOrder $order): int
+    {
+        return $order->openTests($this->states[$order->id] ?? []);
+    }
+
     /** Prüftor 20.11. (3b): a board of the order is in «Nacharbeit»; known for the orders the last {@see derived()} read. */
     public function inRework(int $order): bool
     {
@@ -1338,6 +1356,7 @@ final class ManufacturingService
         // Prüftor 20.11. (3b): which orders have a board in «Nacharbeit», from the same read — a view, not a status.
         foreach ($lots as $order => $rows) {
             $this->rework[(int) $order] = array_filter($rows, static fn (array $row): bool => Positions::ofLot($row['state']) === Positions::REWORK) !== [];
+            $this->states[(int) $order] = array_values(array_column($rows, 'state'));
         }
 
         return array_map(static fn (BuildOrder $o): BuildOrder => Positions::derive($o, $lots[$o->id] ?? []), $orders);

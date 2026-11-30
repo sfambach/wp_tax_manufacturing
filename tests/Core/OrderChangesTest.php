@@ -181,6 +181,8 @@ final class OrderChangesTest extends TestCase
         self::assertTrue($order->testsSettled(['passed', 'scrapped', 'passed']));
         self::assertFalse($order->testsSettled(['passed', 'failed', 'passed']));
         self::assertFalse($order->testsSettled(['passed', 'untested']));
+        self::assertSame(2, $order->openTests(['passed', 'failed', 'untested', 'scrapped']));
+        self::assertSame(0, $order->openTests(['passed', 'scrapped']));
         self::assertFalse($order->testsSettled([]));
         self::assertFalse($this->order('41', [[[700 => 3], 2]])->testsSettled(['passed', 'passed']));
     }

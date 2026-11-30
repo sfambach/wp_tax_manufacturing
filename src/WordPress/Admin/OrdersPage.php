@@ -902,7 +902,15 @@ final class OrdersPage
                     . '</p><p><label>' . esc_html__('Grund', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'reason', '', ['required' => true, 'size' => 40]) . '</label>');
         }
 
-        if (! $order->isClosed() && $order->isFinished()) {
+        // Stefan 30.11. 20:07 «sollte ich doch abschließen gar nicht angeboten bekommen … das sollte doch ausgegraut sein»: in
+        // «Test» the button is greyed out with what still holds it, until every board passed or is scrapped (D-1419).
+        $settled = $order->step === 'order_test' ? $this->service->testsSettledFor($order) : true;
+
+        if (! $order->isClosed() && $order->isFinished() && $settled === false) {
+            $open     = $this->service->openTestsOf($order);
+            $buttons .= '<button type="button" class="button" disabled title="' . esc_attr(sprintf(_n('%d Stück hat den Test noch nicht bestanden und ist nicht verschrottet.', '%d Stück haben den Test noch nicht bestanden und sind nicht verschrottet.', $open, 'taxmod-manufacturing'), $open)) . '">'
+                . esc_html__('Abschließen', 'taxmod-manufacturing') . '</button>';
+        } elseif (! $order->isClosed() && $order->isFinished()) {
             $buttons .= $this->dialogForm('done', $order, __('Abschließen', 'taxmod-manufacturing'), __('Abschließen', 'taxmod-manufacturing'),
                 esc_html__('Alle Stücke aller Baugruppen sind fertig. Der Auftrag wird als fertig markiert; «Wieder aufnehmen» macht das rückgängig.', 'taxmod-manufacturing'));
         }
