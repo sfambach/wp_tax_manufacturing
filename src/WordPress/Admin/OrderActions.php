@@ -42,16 +42,11 @@ final class OrderActions
             return 'nothing_picked';
         }
 
-        // D-1601: only the material taken — the position then shows its places to reserve or book over; nothing is booked yet.
-        if ($place === 0 || $qty <= 0.0) {
-            $back['take'] = $position . ':' . $thing;
+        // Stefan 30.11. 19:34: the chosen stock (material and place) only joins the position as one more row, as if it had been
+        // found; «Reservieren» or «Umbuchen» follow on that row like on any other. Nothing is booked here.
+        $back['take'] = $position . ':' . $thing . ':' . $place . ':' . ($qty > 0.0 ? (string) $qty : '0');
 
-            return 'taken';
-        }
-
-        $this->service->reserve($order, [['thing' => $thing, 'from' => $place, 'qty' => $qty] + ($position > 0 ? ['position' => $position] : [])], $today);
-
-        return 'assigned';
+        return 'taken';
     }
 
     /**
