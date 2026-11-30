@@ -50,7 +50,7 @@ final class StagingSection
      * @param array<int, list<array<string, mixed>>> $plain revision → positions as the parts list has them
      * @param array<int, float> $box thing → pieces of the box left for this order
      * @param list<array{line: int, thing: int, quantity: float, places: array<int, float>, position: int}> $reservations
-     * @param array{0?: int, 1?: int} $take D-1601: position and material just taken in «Aus Bestand wählen», shown with its places
+     * @param array{0?: int, 1?: int, 2?: int, 3?: float} $take D-1601: position and material just taken in «Aus Bestand wählen», shown with its places
      * @param array<int, string> $labels
      * @param array<int, array<int, float>> $takers Stefan 22.11.: thing → older order of the same box → pieces it took
      */
@@ -350,17 +350,18 @@ final class StagingSection
 
     /**
      * D-1601, Stefan 30.11. «dann übernehme ich das Material … dann erscheint das da in der Position und dann kann ich sagen,
-     * reservieren oder umbuchen»: the places of the material just taken, under the line of its position — each with
+     * reservieren oder umbuchen», 19:34 «ein Bestand besteht ja aus Material, Ort»: the stock just taken (its place, or every
+     * place when only the material came) under the line of its position as ordinary rows, with the quantity chosen — each with
      * «Reservieren» and «Umbuchen», another project's box with «Umbuchen» only. Places the line already offers are left out.
      *
      * @param list<array{thing: int, needed: float, box: float, reserved: float, missing: float, sources: list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int}>}> $lines
      * @param array<int, list<array{position: int, thing: int}>> $demand
-     * @param array{0?: int, 1?: int} $take
+     * @param array{0?: int, 1?: int, 2?: int, 3?: float} $take
      * @return array<int, list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int}>> line's material → sources
      */
     private function taken(BuildOrder $order, array $demand, array $lines, array $take): array
     {
-        [$position, $thing] = [(int) ($take[0] ?? 0), (int) ($take[1] ?? 0)];
+        [$position, $thing, $chosen, $amount] = [(int) ($take[0] ?? 0), (int) ($take[1] ?? 0), (int) ($take[2] ?? 0), (float) ($take[3] ?? 0.0)];
 
         if ($thing === 0 || ! $this->service->canPick()) {
             return [];
@@ -391,9 +392,9 @@ final class StagingSection
         $out     = [];
 
         foreach ($this->service->placesOf([$thing], (int) $order->box)[$thing] ?? [] as $place => $there) {
-            if (! in_array($thing . ':' . $place, $shown, true)) {
+            if (($chosen === 0 || $place === $chosen) && ! in_array($thing . ':' . $place, $shown, true)) {
                 $out[$target['thing']][] = ['kind' => in_array($place, $foreign, true) ? 'foreign' : 'free', 'thing' => $thing, 'place' => $place,
-                    'there' => $there, 'quantity' => min(max($target['missing'], 0.0), $there), 'line' => 0, 'position' => $position];
+                    'there' => $there, 'quantity' => min($amount > 0.0 ? $amount : max($target['missing'], 0.0), $there), 'line' => 0, 'position' => $position];
             }
         }
 
@@ -462,13 +463,11 @@ final class StagingSection
             'except'    => $project > 0 ? 0 : (int) $order->box,
             'within'    => $project,
             'quantity'  => max($missing, 0.0),
-            // D-1601: the picker hands over the material only; the position then offers «Reservieren» or «Umbuchen».
-            'material_only' => true,
         ]);
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-assign">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
             . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'position' => (string) $position, 'tab' => $this->tab])
-            . ListPage::dialogAction($key . '-dialog', __('Aus Bestand wählen', 'taxmod-manufacturing'), sprintf(__('Aus Bestand wählen: %s', 'taxmod-manufacturing'), $labels[$wanted] ?? '#' . $wanted), $picker, 'do', 'assign', __('Zuweisen', 'taxmod-manufacturing'),
+            . ListPage::dialogAction($key . '-dialog', __('Aus Bestand wählen', 'taxmod-manufacturing'), sprintf(__('Aus Bestand wählen: %s', 'taxmod-manufacturing'), $labels[$wanted] ?? '#' . $wanted), $picker, 'do', 'assign', __('Übernehmen', 'taxmod-manufacturing'),
                 // D-1539, Stefan 20.11. 21:23 «der Dialog ist zu klein»: the modeller's wide dialog, from 0.2.192 on.
                 ...(version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.192', '>=') ? ['wide' => true] : []))
             . '</form>';

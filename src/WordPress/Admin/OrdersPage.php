@@ -1405,8 +1405,7 @@ final class OrdersPage
             'reserved'  => __('Abgehakte Teile für den Auftrag reserviert.', 'taxmod-manufacturing'),
             'changed'   => __('Reservierung geändert.', 'taxmod-manufacturing'),
             'released'  => __('Reservierung aufgehoben (Storno im Lager).', 'taxmod-manufacturing'),
-            'assigned'  => __('Der Position zugewiesen und für den Auftrag reserviert.', 'taxmod-manufacturing'),
-            'taken'     => __('Material übernommen: in der Position «Reservieren» oder «Umbuchen» wählen.', 'taxmod-manufacturing'),
+            'taken'     => __('Bestand in die Position übernommen: dort «Reservieren» oder «Umbuchen».', 'taxmod-manufacturing'),
             'rounded'   => __('Rundkontakt-Leisten für die fehlenden Positionen reserviert.', 'taxmod-manufacturing'),
             'no_round'  => __('Keine Rundkontakt-Leiste derselben Art in genug Menge am Lager.', 'taxmod-manufacturing'),
             'cleared'   => __('Gebinde leer geräumt, alles zurück an seinen Platz.', 'taxmod-manufacturing'),
@@ -1550,15 +1549,15 @@ final class OrdersPage
 
     /** @param array<string, string|int> $args */
     /**
-     * D-1601: «position:material» just taken in «Aus Bestand wählen», from the address the act returned to.
+     * D-1601: «position:material[:place:quantity]» just taken in «Aus Bestand wählen», from the address the act returned to.
      *
-     * @return array{0?: int, 1?: int}
+     * @return array{0?: int, 1?: int, 2?: int, 3?: float}
      */
     private static function take(): array
     {
         $text = sanitize_text_field(wp_unslash((string) ($_GET['take'] ?? '')));
 
-        return preg_match('/^(\d+):(\d+)$/', $text, $m) === 1 ? [(int) $m[1], (int) $m[2]] : [];
+        return preg_match('/^(\d+):(\d+)(?::(\d+):([\d.]+))?$/', $text, $m) === 1 ? [(int) $m[1], (int) $m[2], (int) ($m[3] ?? 0), (float) ($m[4] ?? 0)] : [];
     }
 
     public function url(array $args): string
