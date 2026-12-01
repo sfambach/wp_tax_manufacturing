@@ -774,7 +774,13 @@ final class OrderActions
         $refused = [];
 
         foreach ($this->service->orders() as $order) {
-            if (! in_array($order->id, $selected, true) || $order->step !== $from || $order->kit) {
+            if (! in_array($order->id, $selected, true) || $order->step !== $from) {
+                continue;
+            }
+
+            // D-1611: a kit's way back waits for INF-134; it is named, not skipped in silence.
+            if ($order->kit) {
+                $refused[] = $order->id;
                 continue;
             }
 

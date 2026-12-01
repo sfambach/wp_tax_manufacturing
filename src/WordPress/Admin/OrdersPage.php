@@ -319,6 +319,8 @@ final class OrdersPage
         // back to «Angelegt» gives the order's reservations free (D-1384: picking belongs to «Bereitstellung»); the box keeps its parts.
         $back = match (true) {
             // D-1433 D, architecture 18.11.: the finished boards go back onto «Test», untested; before the completion only the undo.
+            // D-1611, Prüftor 01.12.: a kit's way back waits for INF-134 — refused with its reason, not hidden.
+            $order->kit && $order->step === 'order_done'          => self::refused('← ' . $name['order_building'], __('Kit: Rückweg folgt mit INF-134.', 'taxmod-manufacturing')),
             $counts[Positions::DONE] > 0 && in_array($order->step, ['order_test', 'order_done'], true) => $this->dialogForm('back_test', $order, '← ' . __('Zurück in Test', 'taxmod-manufacturing'), __('Zurück in Test', 'taxmod-manufacturing'),
                 esc_html(sprintf(_n('%d fertiges Stück geht zurück auf «Test», ungetestet. Ein Vorgang, zurücknehmen über die Änderungsnummer.', '%d fertige Stück gehen zurück auf «Test», ungetestet. Ein Vorgang, zurücknehmen über die Änderungsnummer.', $counts[Positions::DONE], 'taxmod-manufacturing'), $counts[Positions::DONE])),
                 tooltip: __('Fertige Stücke zurück auf «Test», ungetestet.', 'taxmod-manufacturing')),
@@ -329,7 +331,7 @@ final class OrdersPage
                     esc_html(sprintf(_n('Die Fertigmeldung wird zurückgenommen: %d Stück geht aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Danach neu abschließen, mit Zeit und Preis. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'Die Fertigmeldung wird zurückgenommen: %d Stück gehen aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Danach neu abschließen, mit Zeit und Preis. Ein Vorgang, zurücknehmen über die Änderungsnummer.', $counts[Positions::TEST], 'taxmod-manufacturing'), $counts[Positions::TEST])),
                     tooltip: __('Fertigmeldung zurücknehmen: Stücke aus dem Bestand, Teile zurück ins Gebinde.', 'taxmod-manufacturing')),
             // D-1611: a way back that cannot go now is refused with its reason, not hidden.
-            $order->step === 'order_building' && $fitted          => self::refused('← ' . $name[$staging ? 'order_staging' : 'order_planned'], __('Zurück geht nur, solange nichts bestückt ist: erst die bestückten Positionen markieren → «Bestückt auf 0».', 'taxmod-manufacturing')),
+            $order->step === 'order_building' && $fitted          => self::refused('← ' . $name[$staging ? 'order_staging' : 'order_planned'], __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing')),
             // His report 18.11.: «Zurück» led to the list, so it says so.
             $previous === ''                                       => ListPage::stepButton(__('Übersicht', 'taxmod-manufacturing'), false, $list),
             // Stefan 30.11. 20:04: «wenn der auf in Planung zurückklickt, dann soll irgendwie ein Hinweisdialog kommen, alle
@@ -952,7 +954,7 @@ final class OrdersPage
         if ($order->step === 'order_building') {
             $to       = $name[$this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned'];
             $buttons .= self::isFitted($order)
-                ? self::refused('← ' . $to, __('Zurück geht nur, solange nichts bestückt ist: erst die bestückten Positionen markieren → «Bestückt auf 0».', 'taxmod-manufacturing'))
+                ? self::refused('← ' . $to, __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing'))
                 : $this->dialogForm('back', $order, '← ' . $to, sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $to),
                     esc_html__('Der Auftrag geht einen Schritt zurück; Reservierungen und Gebinde bleiben.', 'taxmod-manufacturing'), tooltip: sprintf(__('Zurück nach «%s».', 'taxmod-manufacturing'), $to));
         }
@@ -1000,7 +1002,11 @@ final class OrdersPage
 
         if ($order->step === 'order_done') {
             // The list does not read the boards (CD-7): the action itself refuses an order without finished boards.
-            return $buttons . (! $order->kit && $this->service->structure()->hasValue('order_test')
+            if ($order->kit) {
+                return $buttons . self::refused('← ' . $name['order_building'], __('Kit: Rückweg folgt mit INF-134.', 'taxmod-manufacturing'));
+            }
+
+            return $buttons . ($this->service->structure()->hasValue('order_test')
                 ? $this->dialogForm('back_test', $order, '← ' . __('Zurück in Test', 'taxmod-manufacturing'), __('Zurück in Test', 'taxmod-manufacturing'),
                     esc_html__('Die fertigen Stücke gehen zurück auf «Test», ungetestet. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing'),
                     tooltip: __('Fertige Stücke zurück auf «Test», ungetestet.', 'taxmod-manufacturing'))
@@ -1639,7 +1645,7 @@ final class OrdersPage
             'head_fixed'               => __('Ein abgeschlossener Auftrag behält seine Stückzahl.', 'taxmod-manufacturing'),
             'foreign_variant'          => __('Diese Variante gehört nicht zum Bauplan der Platine.', 'taxmod-manufacturing'),
             'readd_after_use'          => __('Von dieser Baugruppe ist schon etwas verbraucht; die Position kommt nur noch über eine Nachbuchung dazu.', 'taxmod-manufacturing'),
-            'no_step_back'             => __('Zurück geht nur, solange nichts bestückt ist: erst die bestückten Positionen markieren → «Bestückt auf 0».', 'taxmod-manufacturing'),
+            'no_step_back'             => __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing'),
             'model_refused'            => sprintf(__('Das Modell hat abgelehnt: %s', 'taxmod-manufacturing'), $error->detail),
             default                    => __('Unbekannte Aktion.', 'taxmod-manufacturing'),
         };
