@@ -50,6 +50,8 @@ $bulk = (new ReflectionMethod(\TaxmodManufacturing\WordPress\Admin\OrdersPage::c
 $html = implode('', array_map(static fn (array $ask): string => $ask[1], $bulk));
 $pruefe(count($bulk) === 1 && str_contains($html, 'value="' . \TaxmodManufacturing\WordPress\Admin\OrdersPage::BULK_FIT_FINISH . '"')
     && str_contains($html, 'form="taxmod-mf-bulk"'), 'the bulk choice «In Test →» sends the list form');
+// Live-Check 81: a required field on the list form, hidden in its shut dialog, stopped «Anwenden» before the dialog opened.
+$pruefe(! preg_match('/<input[^>]*name="minutes"[^>]*required/', $html) && ! preg_match('/<input[^>]*required[^>]*name="minutes"/', $html), 'its time field does not block «Anwenden»');
 
 // Refused without the time: nothing written.
 if ($service->canPrice() && $candidates !== []) {

@@ -952,6 +952,11 @@ final class OrderActions
         // D-1425: minutes per piece, a decimal with comma or point; empty where the stock does not price yet.
         $minutes = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['minutes'] ?? ''))));
         $minutes = $minutes === null ? null : (float) $minutes;
+
+        // D-1616: what is missing is asked before anything is written — the field is not «required» (Live-Check 81).
+        if ($this->service->canPrice() && ($minutes === null || $minutes < 0)) {
+            return 'fit_finish_no_time';
+        }
         $chosen  = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => in_array($o->id, $selected, true) && $o->step === 'order_building'));
         $refused = [];
 
