@@ -111,7 +111,7 @@ final class Stopwatch
     }
 
     /** Minutes between two «Y-m-d H:i:s» in UTC; a clock set back counts nothing. */
-    private static function between(string $since, string $now): float
+    public static function between(string $since, string $now): float
     {
         $from = strtotime($since . ' UTC');
         $to   = strtotime($now . ' UTC');

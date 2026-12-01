@@ -38,6 +38,8 @@ final class ManufacturingService
     private array|false|null $headStopwatch = false;
     /** @var array{field: int, units: array<string, float>}|false|null D-1625: false until read */
     private array|false|null $testStopwatch = false;
+
+    private ?\Taxmod\WordPress\TimeEntries $timeEntries = null;
     /** @var array<int, list<int>> D-1460: material made in this request → the systems taken over from its plan */
     private array $made = [];
     /** Review F1: the one stock service of this request, and the stock's write count it was made at. */
@@ -1281,7 +1283,9 @@ final class ManufacturingService
             }
 
             // D-1475: the stopwatch's time is booked onto these boards — back to nothing, in this act.
-            $reset = (new Stopwatch($this->structure(), $this->workedIsDuration()))->reset($built);
+            // D-1629: the entries are marked with this act instead, nothing is set to 0.
+            $reset = $this->timeEntries() !== null ? [] : (new Stopwatch($this->structure(), $this->workedIsDuration()))->reset($built);
+            $this->timeEntries()?->settle($built->id, null, 'build');
 
             if ($reset !== []) {
                 $this->model->write($reset);
@@ -1668,6 +1672,12 @@ final class ManufacturingService
     /** D-1625: the test time recorded so far in minutes, a running stretch included; null when none. */
     public function recordedTestMinutes(int $order): ?float
     {
+        if ($this->timeEntries() !== null) {
+            $minutes = $this->openMinutes($order, 'test');
+
+            return $minutes > 0 ? $minutes : null;
+        }
+
         if ($this->testStopwatch() === null) {
             return null;
         }
@@ -1692,6 +1702,13 @@ final class ManufacturingService
     /** D-1625: the test clock back to nothing, stopped — its time went onto the boards that passed. */
     private function resetTestClock(int $order): void
     {
+        // D-1629: the test entries are marked with the pass's act; nothing is set to 0.
+        if ($this->timeEntries() !== null) {
+            $this->timeEntries()->settle($order, null, 'test');
+
+            return;
+        }
+
         if ($this->testStopwatch() === null || ! $this->structure()->hasField('order_test_running')) {
             return;
         }
@@ -1726,10 +1743,119 @@ final class ManufacturingService
         }
     }
 
-    /** D-1475: the order's stopwatch exists once the model has its two fields. */
+    /** D-1475: the order's stopwatch exists once the model has its two fields; D-1629: or the modeller has time entries. */
     public function canTime(): bool
     {
-        return (new Stopwatch($this->structure(), $this->workedIsDuration()))->exists();
+        return $this->timeEntries() !== null || (new Stopwatch($this->structure(), $this->workedIsDuration()))->exists();
+    }
+
+    /**
+     * D-1629 (Stefan 01.12. 15:30 «ok» to «Zeit am Objekt, Art = Schritt»): the modeller's time entries at the order, once it has
+     * them; null before, and then the order's own fields stay (D-1612, D-1625).
+     */
+    public function timeEntries(): ?\Taxmod\WordPress\TimeEntries
+    {
+        if (! class_exists(\Taxmod\WordPress\TimeEntries::class) || ! \Taxmod\WordPress\TimeEntries::exists()) {
+            return null;
+        }
+
+        return $this->timeEntries ??= new \Taxmod\WordPress\TimeEntries();
+    }
+
+    /** D-1629: which time a step of an order takes — the build while staged and built (D-1475), the test in «Test» (D-1625). */
+    public static function timeKindOf(string $step): string
+    {
+        return match (true) {
+            in_array($step, Stopwatch::STEPS, true) => 'build',
+            $step === 'order_test'                  => 'test',
+            default                                 => '',
+        };
+    }
+
+    /** D-1629, filter `taxmod_record_status`: the kind of time a build order takes now; any other record keeps what was given. */
+    public function recordStatus(mixed $given, int $record): mixed
+    {
+        $order = $this->buildOrderOrNull($record);
+
+        return $order === null ? $given : self::timeKindOf($order->step);
+    }
+
+    /** D-1629, filter `taxmod_time_kinds`: the rows of the block «Zeiten» of a build order. */
+    public function timeKinds(mixed $given, int $record): mixed
+    {
+        return $this->buildOrderOrNull($record) === null ? $given : ['build' => __('Bauzeit', 'taxmod-manufacturing'), 'test' => __('Testzeit', 'taxmod-manufacturing')];
+    }
+
+    /** D-1629: the minutes of one kind not yet settled, a running entry up to now. */
+    public function openMinutes(int $order, string $kind): float
+    {
+        $times = $this->timeEntries();
+
+        return $times === null ? 0.0 : ($times->logsOf([$order])[$order]->totals(self::now(), true)[$kind] ?? 0.0) / 60;
+    }
+
+    /** D-1475/D-1629: the recorded build time for the completion dialog — from the entries once there, else the order's stopwatch. */
+    public function recordedMinutes(BuildOrder $order): float
+    {
+        return $this->timeEntries() !== null ? $this->openMinutes($order->id, 'build') : Stopwatch::minutes($order, self::now());
+    }
+
+    /** D-1629: set once the times of the order fields stand as entries (the migration below). */
+    public const TIMES_MOVED_OPTION = 'taxmod_mf_times_moved';
+
+    /**
+     * D-1629, the gate 01.12. «Übernahme … Pflicht»: «Erfasste Zeit» and «Testzeit» of every order become one entry each, a running
+     * clock counted up to now — per order one act. The order fields stay as they are until the migration check is green; taking
+     * them away is a step of its own. Runs once; a second run writes nothing.
+     *
+     * @return array<int, array{build: float, test: float}> order → the seconds moved per kind
+     */
+    public function moveTimesToEntries(): array
+    {
+        $times = $this->timeEntries();
+
+        if ($times === null || get_option(self::TIMES_MOVED_OPTION, '') !== '') {
+            return [];
+        }
+
+        $moved  = [];
+        $now    = self::now();
+        $orders = $this->orders();
+        // Read as the field stands, with or without its stopwatch: the moment beside it only where the model has one (CD-7).
+        $test   = $this->structure()->hasField('order_test_worked') ? $this->model->stopwatchesOf(array_map(static fn (BuildOrder $o): int => $o->id, $orders), $this->structure()->field('order_test_worked')) : [];
+
+        foreach ($orders as $order) {
+            $build  = $order->worked * 60 + ($order->runningSince === null ? 0.0 : Stopwatch::between($order->runningSince, $now) * 60);
+            $state  = $test[$order->id] ?? ['seconds' => 0.0, 'since' => null];
+            $tested = $state['seconds'] + ($state['since'] === null ? 0.0 : Stopwatch::between($state['since'], $now) * 60);
+
+            if ($build <= 0.0 && $tested <= 0.0) {
+                continue;
+            }
+
+            \Taxmod\WordPress\ModelDoor::inAct(static function () use ($times, $order, $build, $tested): void {
+                $times->add($order->id, 0, $build, 'build');
+                $times->add($order->id, 0, $tested, 'test');
+            });
+            $moved[$order->id] = ['build' => $build, 'test' => $tested];
+        }
+
+        update_option(self::TIMES_MOVED_OPTION, $now, false);
+
+        return $moved;
+    }
+
+    private function buildOrderOrNull(int $record): ?BuildOrder
+    {
+        if ($record <= 0) {
+            return null;
+        }
+
+        try {
+            return $this->derived([$this->order($record)])[0];
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** D-1475: «Y-m-d H:i:s» in UTC — the stopwatch counts on the server, never in the browser. */
