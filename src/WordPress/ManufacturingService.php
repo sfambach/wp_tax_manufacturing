@@ -1739,6 +1739,28 @@ final class ManufacturingService
     }
 
     /**
+     * D-1612, Stefan 01.12. 14:54 «sollte das nicht einfach ein event sein»: ▶/⏸ reach the modeller without this module's page, so the
+     * module still says when its clocks may run — «Erfasste Zeit» in staging and building, «Testzeit» in «Test».
+     * `mixed`: a filter passes on whatever the hook got before.
+     */
+    public function stopwatchAllowed(mixed $given, int $record, int $field): mixed
+    {
+        $head = $this->headStopwatch();
+        $test = $this->testStopwatch();
+        $step = match ($field) {
+            $head['field'] ?? -1 => Stopwatch::STEPS,
+            $test['field'] ?? -1 => ['order_test'],
+            default              => null,
+        };
+
+        if ($step === null || $given !== true) {
+            return $given;
+        }
+
+        return in_array($this->derived([$this->order($record)])[0]->step, $step, true) ? true : __('Die Uhr läuft nur im passenden Schritt des Auftrags; bitte die Seite neu laden.', 'taxmod-manufacturing');
+    }
+
+    /**
      * D-1475: start or stop the stopwatch of an order; each is one change, taken back by its number.
      *
      * @return ?int the change number
