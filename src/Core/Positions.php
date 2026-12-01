@@ -93,13 +93,29 @@ final class Positions
     /**
      * The order as its boards say it is.
      *
-     * @param array<int, array{state: string}> $lots
+     * «Fertig am» follows the step: the last test of a board when the boards finished the order without the step being
+     * written (Live-Check 85726, 01.12.), none while a board is open again.
+     *
+     * @param array<int, array{state: string, tested_on?: string}> $lots
      */
     public static function derive(BuildOrder $order, array $lots): BuildOrder
     {
-        $step = self::orderStep($order, $lots);
+        $step     = self::orderStep($order, $lots);
+        $finished = match (true) {
+            $step === 'order_done'                                 => $order->finished ?? self::lastTested($lots),
+            in_array($step, ['order_building', 'order_test'], true) => null,
+            default                                                => $order->finished,
+        };
 
-        return $step === $order->step ? $order : new BuildOrder($order->id, $order->label, $order->project, $order->count, $step, $order->box, $order->started,
-            $order->finished, $order->assemblies, $order->shortageReason, $order->due, $order->kit, $order->note, $order->worked, $order->runningSince);
+        return $step === $order->step && $finished === $order->finished ? $order : new BuildOrder($order->id, $order->label, $order->project, $order->count, $step, $order->box, $order->started,
+            $finished, $order->assemblies, $order->shortageReason, $order->due, $order->kit, $order->note, $order->worked, $order->runningSince);
+    }
+
+    /** @param array<int, array{tested_on?: string}> $lots */
+    private static function lastTested(array $lots): ?string
+    {
+        $days = array_filter(array_map(static fn (array $lot): string => (string) ($lot['tested_on'] ?? ''), $lots));
+
+        return $days === [] ? null : max($days);
     }
 }

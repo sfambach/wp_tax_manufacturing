@@ -1346,7 +1346,7 @@ final class ManufacturingService
      * cannot answer for several orders at once; the orders then keep their stored step.
      *
      * @param list<int> $orders
-     * @return array<int, array<int, array{state: string}>>
+     * @return array<int, array<int, array{state: string, tested_on: string}>>
      */
     public function testLotsOf(array $orders): array
     {
@@ -1366,7 +1366,8 @@ final class ManufacturingService
 
         foreach ($orders as $order) {
             foreach (is_array($answer[$order] ?? null) ? $answer[$order] : [] as $lot => $row) {
-                $out[$order][(int) $lot] = ['state' => (string) ((is_array($row) ? $row : [])['state'] ?? 'untested')];
+                $row                     = is_array($row) ? $row : [];
+                $out[$order][(int) $lot] = ['state' => (string) ($row['state'] ?? 'untested'), 'tested_on' => (string) ($row['tested_on'] ?? '')];
             }
         }
 

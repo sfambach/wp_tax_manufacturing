@@ -83,8 +83,8 @@ final class OrderActions
                 }
 
                 $back['msg'] = $action === OrdersPage::BULK_CANCEL ? 'cancelled' : 'reopened';
-            } elseif ($action === OrdersPage::BULK_BACK_TEST) {
-                $back['msg'] = $this->backToTestBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today);
+            } elseif ($action === OrdersPage::BULK_BACK_TEST || $action === OrdersPage::BULK_BACK_BUILD) {
+                $back['msg'] = $this->backBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif (in_array($action, OrdersPage::STEPPING, true)) {
                 $back['msg'] = $this->stepBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_PICK || $action === OrdersPage::BULK_RESERVE) {
@@ -728,9 +728,15 @@ final class OrderActions
     private function stepBulk(string $action, array $selected, string $today, array &$back): string
     {
         $all    = $this->service->orders();
-        $from   = $action === OrdersPage::BULK_BACK ? ['order_staging'] : ($action === OrdersPage::BULK_STAGING ? ['order_planned'] : ['order_planned', 'order_staging']);
+        $from   = $action === OrdersPage::BULK_BACK ? ['order_staging', 'order_building'] : ($action === OrdersPage::BULK_STAGING ? ['order_planned'] : ['order_planned', 'order_staging']);
         $chosen = array_values(array_filter($all, static fn (BuildOrder $o): bool => in_array($o->id, $selected, true) && in_array($o->step, $from, true)));
         $short  = [];
+
+        // D-1611: a fitted order does not go back out of «Bau»; it stays, named with its reason.
+        if ($action === OrdersPage::BULK_BACK) {
+            $short  = array_filter($chosen, static fn (BuildOrder $o): bool => $o->step === 'order_building' && OrdersPage::isFitted($o));
+            $chosen = array_values(array_filter($chosen, static fn (BuildOrder $o): bool => ! ($o->step === 'order_building' && OrdersPage::isFitted($o))));
+        }
 
         if ($action === OrdersPage::BULK_BUILDING) {
             $missing = $this->page->missingOf($chosen, $all);
@@ -752,23 +758,40 @@ final class OrderActions
 
         $back['short'] = implode(',', array_map(static fn (BuildOrder $o): int => $o->id, $short));
 
-        return 'stepped_short';
+        return $action === OrdersPage::BULK_BACK ? 'stepped_back_fitted' : 'stepped_short';
     }
 
     /**
-     * The selected finished orders back onto «Test» (D-1433 D), each in its own act; kits have no test.
+     * D-1611: the selected orders one step back — «Fertig» → «Test» (D-1433 D) or «Test» → «Bau» (D-1608) — each in its own
+     * act; kits have no test. An order whose way back is refused stays, named with a link to its page.
      *
      * @param list<int> $selected
+     * @param array<string, string|int> $back
      */
-    private function backToTestBulk(array $selected, string $today): string
+    private function backBulk(string $action, array $selected, string $today, array &$back): string
     {
+        $from    = $action === OrdersPage::BULK_BACK_TEST ? 'order_done' : 'order_test';
+        $refused = [];
+
         foreach ($this->service->orders() as $order) {
-            if (in_array($order->id, $selected, true) && $order->step === 'order_done' && ! $order->kit) {
-                $this->service->backToTest($order->id, $today);
+            if (! in_array($order->id, $selected, true) || $order->step !== $from || $order->kit) {
+                continue;
+            }
+
+            try {
+                $action === OrdersPage::BULK_BACK_TEST ? $this->service->backToTest($order->id, $today) : $this->service->backToBuild($order->id, $today);
+            } catch (ManufacturingError) {
+                $refused[] = $order->id;
             }
         }
 
-        return 'back_to_test';
+        if ($refused !== []) {
+            $back['short'] = implode(',', $refused);
+
+            return 'back_refused';
+        }
+
+        return $action === OrdersPage::BULK_BACK_TEST ? 'back_to_test' : 'back_to_build';
     }
 
     /** Back to «Planung»: the order's reservations are given free; the box keeps what was moved (D-1384). */
