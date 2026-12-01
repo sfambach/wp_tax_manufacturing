@@ -149,12 +149,12 @@ final class StagingSection
             }
 
             foreach ($stand[$line['thing']] ?? [] as $other => $there) {
-                $rows[] = $this->substituteRow($order, $other, (int) $order->box, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels);
+                $rows[] = $this->substituteRow($order, $other, (int) $order->box, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels, $this->service->deviationOf($line['thing'], $other));
             }
 
             foreach ($away[$line['thing']] ?? [] as $other => $at) {
                 foreach ($at as $place => $there) {
-                    $rows[] = $this->substituteRow($order, $other, (int) $place, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels);
+                    $rows[] = $this->substituteRow($order, $other, (int) $place, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels, $this->service->deviationOf($line['thing'], $other));
                 }
             }
 
@@ -416,14 +416,19 @@ final class StagingSection
      * @param array<int, string> $labels
      * @return list<string>
      */
-    private function substituteRow(BuildOrder $order, int $thing, int $place, float $there, float $missing, int $position, array $labels): array
+    /** @param array{have: string, want: string}|null $deviation D-1619 F2: how a near stand-in differs; null for the same key values */
+    private function substituteRow(BuildOrder $order, int $thing, int $place, float $there, float $missing, int $position, array $labels, ?array $deviation = null): array
     {
         $key   = $thing . ':' . $place;
         $where = $place === (int) $order->box ? esc_html__('im Gebinde', 'taxmod-manufacturing') : esc_html($labels[$place] ?? '#' . $place);
+        // D-1619 F2, Stefan 01.12. «Vorschlag ja … muss am Ende der Benutzer entscheiden»: a near stand-in says how it differs.
+        $mark  = $deviation === null || $deviation['have'] === '' ? esc_html__('(Ersatz)', 'taxmod-manufacturing')
+            /* translators: 1: the stand-in's value, 2: the missing material's value, e.g. «250 mA statt 200 mA» */
+            : esc_html(sprintf(__('(Ersatz: %1$s statt %2$s)', 'taxmod-manufacturing'), $deviation['have'], $deviation['want']));
 
         return [
             '',
-            '<span class="taxmod-mf-source">' . $this->part($thing, $labels, $order) . ' ' . esc_html__('(Ersatz)', 'taxmod-manufacturing') . '</span>',
+            '<span class="taxmod-mf-source">' . $this->part($thing, $labels, $order) . ' ' . $mark . '</span>',
             $where,
             '', '', '', '',
             esc_html($this->count($there)),

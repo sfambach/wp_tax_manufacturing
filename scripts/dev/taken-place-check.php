@@ -19,5 +19,19 @@ if (substr_count($staging, "defined(\\TaxmodStock\\WordPress\\Admin\\MaterialPic
     $fail[] = 'ein Bestandswähler zeichnet noch einen eigenen Dialog';
 }
 
+// D-1619 F2, Stefan 01.12. 13:47: a stand-in near the missing material (one key value «nearest») is offered with its deviation; the
+// rest of the group is no longer offered («ganz ohne macht keinen Sinn»).
+if (! str_contains($service, 'private function alikeOrNear(array $candidates): array') || substr_count($service, '$this->alikeOrNear(') !== 2) {
+    $fail[] = 'Gebinde und Lager fragen nicht beide nach nahem Ersatz';
+}
+
+if (! str_contains($staging, "__('(Ersatz: %1\$s statt %2\$s)', 'taxmod-manufacturing')") || substr_count($staging, '$this->service->deviationOf($line[\'thing\'], $other)') !== 2) {
+    $fail[] = 'ein naher Ersatz sagt nicht, worin er abweicht';
+}
+
+if (str_contains((string) file_get_contents(__DIR__ . '/../../src/Core/Staging.php'), '$group[$other] = $there;')) {
+    $fail[] = 'ohne passenden Ersatz wird wieder die ganze Gruppe angeboten';
+}
+
 echo $fail === [] ? "ok\n" : implode("\n", $fail) . "\n";
 exit($fail === [] ? 0 : 1);
