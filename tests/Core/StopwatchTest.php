@@ -42,19 +42,17 @@ final class StopwatchTest extends TestCase
         self::assertSame('0:00', Stopwatch::clock(0.0));
     }
 
-    public function testNotInTestAndNotTwice(): void
+    public function testNotInTest(): void
     {
-        foreach ([$this->order('order_test'), $this->order('order_building', 0.0, '2026-11-19 06:00:00')] as $order) {
-            try {
-                $this->watch()->start($order, '2026-11-19 07:00:00');
-                self::fail('started');
-            } catch (ManufacturingError) {
-                self::assertTrue(true);
-            }
-        }
-
         $this->expectException(ManufacturingError::class);
-        $this->watch()->stop($this->order(), '2026-11-19 07:00:00');
+        $this->watch()->start($this->order('order_test'), '2026-11-19 07:00:00');
+    }
+
+    /** D-1612 (3): a double click keeps the first moment; a second stop adds nothing — neither is an error. */
+    public function testSecondStartAndSecondStopChangeNothing(): void
+    {
+        self::assertSame([], $this->watch()->start($this->order('order_building', 0.0, '2026-11-19 06:00:00'), '2026-11-19 07:00:00'));
+        self::assertSame([], $this->watch()->stop($this->order(), '2026-11-19 07:00:00'));
     }
 
     public function testStagingMayStart(): void
