@@ -115,7 +115,7 @@ final class TestSection
         // D-1624: «Bestanden» asks the test time of all ticked boards; the price becomes final with it.
         $open    = array_keys(array_filter($lots, static fn (array $row): bool => in_array(Positions::ofLot($row['state']), Positions::OPEN, true)));
         $dialogs = [$form . '-passed' => [__('Bestanden …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-passed', __('Bestanden …', 'taxmod-manufacturing'), __('Bestanden: ausgewählte Stücke', 'taxmod-manufacturing'),
-            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true) . '<p class="description">' . esc_html__('Die Stücke sind fertig und gehen auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</p>',
+            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . '<p class="description">' . esc_html__('Die Stücke sind fertig und gehen auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</p>',
             'action', self::PASSED, __('Bestanden', 'taxmod-manufacturing'), $form)]] + $dialogs;
         $actions = ListPage::bulkBar($form, $this->nonce, [], '', '', false, $dialogs)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], $form);
@@ -181,7 +181,7 @@ final class TestSection
         $act    = static fn (string $id, string $opener, string $title, string $body, string $value, string $submit): string => ListPage::dialogAction($id . '-dialog', $opener, $title, $body, 'action', $value, $submit, $id);
         $inner  = match ($status) {
             Positions::TEST => $form($base, $act($base, __('Bestanden', 'taxmod-manufacturing'), sprintf(__('Bestanden: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $this->testTime($base, [$lot], $thing, false), self::PASSED, __('Bestanden', 'taxmod-manufacturing')))
+                    $this->testTime($base, [$lot], $thing, false, $order->id), self::PASSED, __('Bestanden', 'taxmod-manufacturing')))
                 . $form($base . '-failed', $act($base . '-failed', __('Nacharbeit …', 'taxmod-manufacturing'), sprintf(__('Nacharbeit: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
                     $text($base . '-failed', 'note', __('Befund', 'taxmod-manufacturing'), $note, __('Das Stück wartet auf Nacharbeit; danach zurück in den Test.', 'taxmod-manufacturing'), true, $findings), self::FAILED, __('Eintragen', 'taxmod-manufacturing'))),
             Positions::REWORK => $form($base . '-retest', $act($base . '-retest', __('Zurück in Test …', 'taxmod-manufacturing'), sprintf(__('Zurück in Test: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
@@ -207,19 +207,22 @@ final class TestSection
      *
      * @param list<int> $lots the boards it may pass
      */
-    public function testTime(string $form, array $lots, int $material, bool $several): string
+    public function testTime(string $form, array $lots, int $material, bool $several, int $order = 0): string
     {
         if (! $this->service->canRecalculate()) {
             return '';
         }
 
-        $last  = $this->service->lastTestMinutes($material);
-        $scope = SelectMarkup::of('time_for', [
+        // D-1625: the time on the order's test clock first — the time of all boards tested since; else the last per board.
+        $recorded = $order > 0 ? $this->service->recordedTestMinutes($order) : null;
+        $last     = $recorded ?? $this->service->lastTestMinutes($material);
+        $scope    = SelectMarkup::of('time_for', [
             'all' => $several ? __('alle ausgewählten Stücke (wird geteilt)', 'taxmod-manufacturing') : __('dieses Stück', 'taxmod-manufacturing'),
             'one' => __('je Stück', 'taxmod-manufacturing'),
-        ], $last === null ? 'all' : 'one', false, $form);
+        ], $recorded !== null || $last === null ? 'all' : 'one', false, $form);
         $html  = '<p><label>' . esc_html__('Testzeit', 'taxmod-manufacturing') . ' '
             . ListPage::field(InputKind::Decimal, 'test_minutes', $last === null ? '' : (string) round($last, 2), ['form' => $form, 'size' => 6]) . ' ' . esc_html__('Minuten', 'taxmod-manufacturing') . '</label></p>'
+            . ($recorded === null ? '' : '<p class="description">' . esc_html(sprintf(__('Aus der Testzeit des Auftrags: %s h. Wird auf 0 gesetzt, wenn das letzte offene Stück bestanden hat.', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\Stopwatch::clock($recorded))) . '</p>')
             . '<p><label>' . esc_html__('Zeit gilt für', 'taxmod-manufacturing') . ' ' . $scope . '</label></p>'
             . '<p class="description">' . esc_html__('Der Stückpreis wird endgültig: Teile zu heutigen Werten + Bereitstellung + Produktion + Test. Leer: ohne Testzeit.', 'taxmod-manufacturing') . '</p>';
         $missing = $this->service->missingPrices($lots);

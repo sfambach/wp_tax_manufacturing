@@ -36,6 +36,8 @@ final class ManufacturingService
 
     /** @var array{field: int, units: array<string, float>}|false|null D-1612: read once per request; false: not asked yet */
     private array|false|null $headStopwatch = false;
+    /** @var array{field: int, units: array<string, float>}|false|null D-1625: false until read */
+    private array|false|null $testStopwatch = false;
     /** @var array<int, list<int>> D-1460: material made in this request → the systems taken over from its plan */
     private array $made = [];
     /** Review F1: the one stock service of this request, and the stock's write count it was made at. */
@@ -1603,6 +1605,78 @@ final class ManufacturingService
         return $this->headStopwatch = $this->model->stopwatchPartner($field) === null ? null : ['field' => $field, 'units' => $this->model->durationUnits($field)];
     }
 
+    /**
+     * D-1625, Stefan 01.12. 12:47 «ein weiteres Feld und das ist dann offen bei Test»: «Testzeit» in the head with its
+     * stopwatch, in the step «Test» only — null while the model has no such field or no «läuft seit» set at it.
+     *
+     * @return array{field: int, units: array<string, float>}|null
+     */
+    public function testStopwatch(): ?array
+    {
+        if ($this->testStopwatch !== false) {
+            return $this->testStopwatch;
+        }
+
+        if (! $this->model->hasStopwatch() || ! $this->structure()->hasField('order_test_worked')) {
+            return $this->testStopwatch = null;
+        }
+
+        $field = $this->structure()->field('order_test_worked');
+
+        return $this->testStopwatch = $this->model->stopwatchPartner($field) === null ? null : ['field' => $field, 'units' => $this->model->durationUnits($field)];
+    }
+
+    /** @return array{seconds: float, since: ?string} D-1625: the test time recorded and since when it runs */
+    public function testStopwatchOf(int $order): array
+    {
+        $watch = $this->testStopwatch();
+
+        return $watch === null ? ['seconds' => 0.0, 'since' => null] : ($this->model->stopwatchesOf([$order], $watch['field'])[$order] ?? ['seconds' => 0.0, 'since' => null]);
+    }
+
+    /** D-1625: the test time recorded so far in minutes, a running stretch included; null when none. */
+    public function recordedTestMinutes(int $order): ?float
+    {
+        if ($this->testStopwatch() === null) {
+            return null;
+        }
+
+        $state   = $this->testStopwatchOf($order);
+        $running = $state['since'] === null ? 0 : max(0, (int) strtotime(self::now() . ' UTC') - (int) strtotime($state['since'] . ' UTC'));
+        $seconds = $state['seconds'] + $running;
+
+        return $seconds > 0 ? $seconds / 60 : null;
+    }
+
+    /** D-1625: the test time typed into the head, saved with its 💾 — in the act the head opens. */
+    public function putTestWorked(int $order, string $typed): void
+    {
+        $watch = $this->testStopwatch();
+
+        if ($watch !== null) {
+            $this->model->putDuration($order, $watch['field'], $typed);
+        }
+    }
+
+    /** D-1625: the test clock back to nothing, stopped — its time went onto the boards that passed. */
+    private function resetTestClock(int $order): void
+    {
+        if ($this->testStopwatch() === null || ! $this->structure()->hasField('order_test_running')) {
+            return;
+        }
+
+        $state = $this->testStopwatchOf($order);
+
+        if ($state['seconds'] <= 0.0 && $state['since'] === null) {
+            return;
+        }
+
+        $this->model->write([['op' => 'set_values', 'record' => (string) $order, 'values' => [
+            (string) $this->structure()->field('order_test_worked')  => '',
+            (string) $this->structure()->field('order_test_running') => '',
+        ]]]);
+    }
+
     /** @return array{seconds: float, since: ?string} D-1612: the recorded time and since when it runs */
     public function stopwatchOf(int $order): array
     {
@@ -1638,9 +1712,21 @@ final class ManufacturingService
      *
      * @return ?int the change number
      */
-    public function timer(int $order, bool $start): ?int
+    public function timer(int $order, bool $start, bool $test = false): ?int
     {
         $built = $this->derived([$this->order($order)])[0];
+
+        // D-1625: the test clock runs in «Test» only; «Erfasste Zeit» stays out of it (architecture 19.11.).
+        if ($test) {
+            $watch = $this->testStopwatch();
+
+            if ($watch === null || $built->step !== 'order_test') {
+                throw ManufacturingError::unknownStatus($start ? 'test_timer_start' : 'test_timer_stop');
+            }
+
+            return $this->model->stopwatch($built->id, $watch['field'], $start, self::now());
+        }
+
         $watch = new Stopwatch($this->structure(), $this->workedIsDuration());
         $now   = self::now();
 
@@ -1769,9 +1855,12 @@ final class ManufacturingService
         // the same act as the move, so one undo takes both back.
         return $this->inOneAct(function () use ($order, $own, $inbound, $today, $testMinutes): int {
             $act = $this->moveLots($order, $own, $inbound, 'passed', '', $today);
+            // D-1625 (Stefan 12:47 «wenn das in Retest geht oder nochmal bearbeitet wird»): «Fertig» always prices again.
+            $this->priceTest($order, $own, $testMinutes);
 
-            if ($testMinutes !== null) {
-                $this->priceTest($order, $own, $testMinutes);
+            // D-1625 (INFERRED): the test clock is booked onto the boards once the last open one has passed.
+            if ($this->unfinishedLots($order) === []) {
+                $this->resetTestClock($order);
             }
 
             return $act;
@@ -1784,7 +1873,7 @@ final class ManufacturingService
      *
      * @param list<int> $lots
      */
-    private function priceTest(int $order, array $lots, ?float $minutes): void
+    private function priceTest(int $order, array $lots, ?float $minutes, bool $clear = false): void
     {
         if (! $this->canRecalculate()) {
             return;
@@ -1795,11 +1884,12 @@ final class ManufacturingService
         foreach ($this->costOf($lots) as $lot => $cost) {
             $deal = (int) ($cost['deal'] ?? 0);
 
-            if ((int) ($cost['order'] ?? 0) !== $order || isset($done[$deal]) || ($minutes === null && ($cost['test']['minutes'] ?? null) === null)) {
+            if ((int) ($cost['order'] ?? 0) !== $order || isset($done[$deal]) || ($clear && ($cost['test']['minutes'] ?? null) === null)) {
                 continue;
             }
 
-            $answer = apply_filters(self::RECALCULATE_FILTER, null, ['lot' => $lot, 'test_minutes' => $minutes]);
+            // Without a time given the frozen test time stays (the key left out); cleared, it leaves (null).
+            $answer = apply_filters(self::RECALCULATE_FILTER, null, $clear || $minutes !== null ? ['lot' => $lot, 'test_minutes' => $clear ? null : $minutes] : ['lot' => $lot]);
 
             if (is_wp_error($answer) || ! is_array($answer)) {
                 throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat den Preis nicht neu berechnet.', 'taxmod-manufacturing'));
@@ -1898,7 +1988,7 @@ final class ManufacturingService
         // D-1611, D-1624: back in test the price is the one before the test — the test time leaves with the move, one act.
         return $this->inOneAct(function () use ($order, $done, $place, $today): int {
             $act = $this->moveLots($order, $done, $place, 'untested', __('Auftrag zurück in Bau', 'taxmod-manufacturing'), $today);
-            $this->priceTest($order, $done, null);
+            $this->priceTest($order, $done, null, true);
 
             return $act;
         });
