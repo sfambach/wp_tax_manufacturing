@@ -476,6 +476,39 @@ final class StagingSection
     }
 
     /**
+     * D-1615: «Bestand hinzufügen» in the fitting — the same material search as «Aus Bestand wählen», prefilled with the
+     * position's material, but what is chosen goes into the box at once (`do=add_stock`), the order as its Bezug.
+     *
+     * @param array<int, string> $labels
+     */
+    public function addStock(BuildOrder $order, int $thing, int $position, array $labels, float $missing): string
+    {
+        if (! has_filter('taxmod_stock_material_picker') || ! $this->service->canPick() || $order->box === null) {
+            return '';
+        }
+
+        $key     = 'taxmod-mf-addstock-' . $order->id . '-' . $position . '-' . $thing;
+        $project = $this->service->projectOfBox($order->box);
+        $picker  = (string) apply_filters('taxmod_stock_material_picker', '', [
+            'key'       => $key,
+            'name'      => 'assign',
+            'term'      => $labels[$thing] ?? '',
+            'preferred' => [$thing],
+            'except'    => (int) $order->box,
+            'within'    => $project,
+            'quantity'  => max($missing, 1.0),
+        ]);
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-addstock">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
+            . $this->hidden(['action' => $this->action, 'do' => 'add_stock', 'order' => (string) $order->id, 'position' => (string) $position, 'tab' => $this->tab])
+            . ListPage::dialogAction($key . '-dialog', __('Bestand hinzufügen …', 'taxmod-manufacturing'), sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$thing] ?? '#' . $thing),
+                $picker . '<p class="description">' . esc_html__('Der gewählte Bestand wird sofort ins Gebinde umgebucht, mit diesem Auftrag als Bezug.', 'taxmod-manufacturing') . '</p>',
+                'do', 'add_stock', __('Ins Gebinde umbuchen', 'taxmod-manufacturing'), '', ListPage::ICON_NEW,
+                version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.192', '>='), tooltip: __('Bestand hinzufügen: Material am Lager suchen und ins Gebinde umbuchen', 'taxmod-manufacturing'))
+            . '</form>';
+    }
+
+    /**
      * Per material: its reference designators, its first position (for «Aus Bestand wählen»), pins per piece (D-1398) and
      * the parts list's own material per position.
      *
