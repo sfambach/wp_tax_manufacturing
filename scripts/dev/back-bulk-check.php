@@ -5,8 +5,8 @@
  *
  *     php scripts/dev/back-bulk-check.php [path/to/wordpress]
  *
- * Needs the Taxonomy Modeller and this module active, and a project with a board revision (WP_ROOT, TAXMOD_ROOT override the
- * paths). Uses the modeller's no-write bracket: nothing survives the run.
+ * Needs the Taxonomy Modeller and this module active, and a project with a board revision — on a test WordPress run
+ * scripts/dev/seed-manufacturing.php once first (WP_ROOT, TAXMOD_ROOT override the paths). Uses the modeller's no-write bracket: nothing survives the run.
  */
 
 $wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
@@ -39,6 +39,9 @@ $orders  = [];
 // model ended here in a fatal («No node …»); without a project the run says so and stops, it is not counted as green.*
 try {
     $projects = array_keys($service->projects());
+    // The project scripts/dev/seed-manufacturing.php seeded comes first, found by its option, never by its name.
+    $fixture  = (int) (((array) get_option('taxmod_mf_check_fixture', []))['project'] ?? 0);
+    $projects = array_values(array_unique(in_array($fixture, $projects, true) ? [$fixture, ...$projects] : $projects));
 } catch (\Throwable $e) {
     echo 'back-bulk-check: übersprungen, kein Fertigungsmodell (' . $e->getMessage() . ")\n";
     exit(0);
@@ -88,7 +91,8 @@ $pruefe(is_int($back['act'] ?? null), 'the bulk is one act with a number');
 
 if (is_int($back['act'] ?? null)) {
     (new ModelDoor())->undo($back['act']);
-    $pruefe($service->order($free)->step === 'order_building', 'one undo takes it back');
+    // The undo goes past this service, whose reads are cached; a fresh one reads what the model now holds.
+    $pruefe((new ManufacturingService())->order($free)->step === 'order_building', 'one undo takes it back');
 }
 
 echo $bad === 0 ? "back-bulk-check: green\n" : "back-bulk-check: {$bad} failed\n";

@@ -102,6 +102,53 @@ final class ModelGateway
         return $records === [] || $fields === [] || ! method_exists($this->door, 'amountsOf') ? [] : $this->ask(fn (): array => $this->door->amountsOf($records, $fields));
     }
 
+    /** D-1612: the modeller draws and counts a duration with its stopwatch — from the release that brought `ModelDoor::startStopwatch`. */
+    public function hasStopwatch(): bool
+    {
+        return method_exists($this->door, 'startStopwatch');
+    }
+
+    /** @return array<string, float> D-1612: symbol → factor to seconds of the field's units */
+    public function durationUnits(int $field): array
+    {
+        return $this->ask(fn (): array => $this->door->durationUnits($field));
+    }
+
+    /** D-1612: the field that holds since when the stopwatch runs; null: the field has none. */
+    public function stopwatchPartner(int $field): ?int
+    {
+        return $this->ask(fn (): array => [$this->door->stopwatchPartner($field)])[0];
+    }
+
+    /**
+     * @param list<int> $records
+     * @return array<int, array{seconds: float, since: ?string}>
+     */
+    public function stopwatchesOf(array $records, int $field): array
+    {
+        return $this->ask(fn (): array => $this->door->stopwatchesOf($records, $field));
+    }
+
+    /** D-1612: start or stop, one change each; null when it ran already or was stopped already. */
+    public function stopwatch(int $record, int $field, bool $start, string $now): ?int
+    {
+        $this->tables = [];
+
+        return $this->ask(fn (): array => [$start ? $this->door->startStopwatch($record, $field, $now) : $this->door->stopStopwatch($record, $field, $now)])[0];
+    }
+
+    /** D-1612: a typed time into the duration field; refused when not understood, never read as 0. */
+    public function putDuration(int $record, int $field, string $typed): void
+    {
+        $this->tables = [];
+
+        try {
+            $this->ask(fn (): array => [$this->door->putDuration($record, $field, $typed)]);
+        } catch (\Taxmod\Core\Exception\NotADuration) {
+            throw ManufacturingError::notADuration($typed);
+        }
+    }
+
     /** D-1540: the modeller compares key values from 0.2.197 on; without it no stand-in is offered. */
     public function comparesKeyValues(): bool
     {

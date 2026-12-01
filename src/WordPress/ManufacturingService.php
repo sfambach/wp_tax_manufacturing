@@ -33,6 +33,9 @@ final class ManufacturingService
 
     private ?Structure $structure = null;
     private ?bool $workedIsDuration = null;
+
+    /** @var array{field: int, units: array<string, float>}|false|null D-1612: read once per request; false: not asked yet */
+    private array|false|null $headStopwatch = false;
     /** @var array<int, list<int>> D-1460: material made in this request → the systems taken over from its plan */
     private array $made = [];
     /** Review F1: the one stock service of this request, and the stock's write count it was made at. */
@@ -1177,6 +1180,51 @@ final class ManufacturingService
         return ['act' => $answer['act'], 'step' => $answer['result']];
     }
 
+    /**
+     * Stefan 01.12. 06:59 «wenn ich in der Übersicht dann auf in Test gehe … dann würden automatisch alle auf alle bestückt gehen
+     * … und da müssten fehlende Daten noch eingegeben werden»: every open board of every assembly fully fitted, then completed
+     * ({@see finishBuild()}) — one act, one undo. Refused as a whole when the box cannot give the parts.
+     *
+     * @param array<int, int> $categories assembly → Material-Kategorie
+     * @return array{act: ?int, step: string}
+     */
+    public function fitAllAndFinish(int $order, int $boards, string $today, array $categories, ?float $minutes = null): array
+    {
+        if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
+            throw ManufacturingError::noActBracket();
+        }
+
+        $built = $this->order($order);
+
+        if ($built->kit || $built->step !== 'order_building') {
+            throw ManufacturingError::unknownStatus('fit_finish');
+        }
+
+        // D-1616: what is missing is asked before anything is written.
+        if ($this->canPrice() && ($minutes === null || $minutes < 0)) {
+            throw ManufacturingError::notAnAmount('minutes', (string) $minutes);
+        }
+
+        $lists  = $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies));
+        $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $boards, $lists, $today, $categories, $minutes): array {
+            foreach ($built->assemblies as $part) {
+                $pieces = [];
+
+                foreach ($lists[$part->revision] ?? [] as $row) {
+                    if (! in_array((int) $row['id'], $part->leftOut(), true)) {
+                        $pieces[(int) $row['id']] = (float) $row['count'] * $built->count;
+                    }
+                }
+
+                $this->updateAssembly($built->id, $part->id, $pieces, $part->unused, null, null, null, $today);
+            }
+
+            return $this->finishBuild($built->id, $boards, $today, $categories, $minutes);
+        });
+
+        return ['act' => $answer['act'], 'step' => $answer['result']['step']];
+    }
+
     /** D-1425: the stock's filters of the price — the consumed lots' prices, and the frozen breakdown at a board's lot. */
     public const PRICES_FILTER = 'taxmod_stock_build_prices';
     public const COST_FILTER   = 'taxmod_stock_cost_breakdown';
@@ -1451,6 +1499,45 @@ final class ManufacturingService
         return array_map(static fn (BuildOrder $o): BuildOrder => Positions::derive($o, $lots[$o->id] ?? []), $orders);
     }
 
+    /**
+     * D-1612: «Erfasste Zeit» as a duration field of the head, with the stopwatch the modeller draws and counts — null while the
+     * modeller has none, the field is no duration or no «läuft seit» is set at it; then the toolbar's stopwatch (D-1475) stays.
+     *
+     * @return array{field: int, units: array<string, float>}|null
+     */
+    public function headStopwatch(): ?array
+    {
+        if ($this->headStopwatch !== false) {
+            return $this->headStopwatch;
+        }
+
+        if (! $this->model->hasStopwatch() || ! $this->workedIsDuration()) {
+            return $this->headStopwatch = null;
+        }
+
+        $field = $this->structure()->field('order_worked');
+
+        return $this->headStopwatch = $this->model->stopwatchPartner($field) === null ? null : ['field' => $field, 'units' => $this->model->durationUnits($field)];
+    }
+
+    /** @return array{seconds: float, since: ?string} D-1612: the recorded time and since when it runs */
+    public function stopwatchOf(int $order): array
+    {
+        $watch = $this->headStopwatch();
+
+        return $watch === null ? ['seconds' => 0.0, 'since' => null] : ($this->model->stopwatchesOf([$order], $watch['field'])[$order] ?? ['seconds' => 0.0, 'since' => null]);
+    }
+
+    /** D-1612: the time typed into the head, saved with its 💾 — in the act the head opens. */
+    public function putWorked(int $order, string $typed): void
+    {
+        $watch = $this->headStopwatch();
+
+        if ($watch !== null) {
+            $this->model->putDuration($order, $watch['field'], $typed);
+        }
+    }
+
     /** D-1475: the order's stopwatch exists once the model has its two fields. */
     public function canTime(): bool
     {
@@ -1473,6 +1560,15 @@ final class ManufacturingService
         $built = $this->derived([$this->order($order)])[0];
         $watch = new Stopwatch($this->structure(), $this->workedIsDuration());
         $now   = self::now();
+
+        // D-1612: the modeller's stopwatch at «Erfasste Zeit» counts and writes; the module only says when it may run.
+        if ($this->headStopwatch() !== null) {
+            if (! in_array($built->step, Stopwatch::STEPS, true)) {
+                throw ManufacturingError::unknownStatus($start ? 'timer_start' : 'timer_stop');
+            }
+
+            return $this->model->stopwatch($built->id, $this->structure()->field('order_worked'), $start, $now);
+        }
 
         $changes = $start ? $watch->start($built, $now) : $watch->stop($built, $now);
 
@@ -1903,6 +1999,40 @@ final class ManufacturingService
         }
 
         return $found === [] ? null : min($found);
+    }
+
+    /**
+     * D-1616 (CD-7): {@see existingMaterial()} for many revisions at once — one read of the referrers, one of their records.
+     *
+     * @param list<int> $revisions
+     * @return array<int, ?int> revision → its board material (not the kit), null when none exists yet
+     */
+    public function existingMaterials(array $revisions): array
+    {
+        $s     = $this->structure();
+        $out   = array_fill_keys($revisions, null);
+        $found = $revisions === [] ? [] : $this->model->referrers($revisions, $s->field('assembled_revision'));
+
+        if ($found === []) {
+            return $out;
+        }
+
+        $things = $this->model->records($found);
+        $kitArt = $s->hasField('assembled_art') && $s->hasValue('art_kit');
+
+        foreach ($found as $thing) {
+            if ($kitArt && (int) ($things->first($thing, $s->field('assembled_art')) ?? 0) === $s->value('art_kit')) {
+                continue;
+            }
+
+            $revision = (int) ($things->first($thing, $s->field('assembled_revision')) ?? 0);
+
+            if (array_key_exists($revision, $out)) {
+                $out[$revision] = $out[$revision] === null ? $thing : min($out[$revision], $thing);
+            }
+        }
+
+        return $out;
     }
 
     /** D-1428: whether this site's model knows the art «Kit» at order and material. */
