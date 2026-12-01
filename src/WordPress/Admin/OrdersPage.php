@@ -422,7 +422,7 @@ final class OrdersPage
 
         // D-1475: the stopwatch while the parts are staged and the boards built, one icon square in the toolbar.
         // D-1612: once the head holds the time with its stopwatch, the toolbar's stays away.
-        if (in_array($order->step, Stopwatch::STEPS, true) && $this->service->canTime() && $this->service->headStopwatch() === null) {
+        if (in_array($order->step, Stopwatch::STEPS, true) && $this->service->timeEntries() === null && $this->service->canTime() && $this->service->headStopwatch() === null) {
             $actions[] = $this->timerControl($order, $form);
         }
 
@@ -734,8 +734,16 @@ final class OrdersPage
             ['label' => __('Fertig am', 'taxmod-manufacturing'), 'control' => $text($order->finished ?? '—')],
         ];
 
+        // D-1629 (Stefan 01.12. 14:57 «Bauzeit, Testzeit … Gesamtzeit»): the block «Zeiten» of the modeller, one row per kind.
+        $entries = $this->service->timeEntries() !== null && ManufacturingService::timeKindOf($order->step) !== '';
+
+        if ($entries) {
+            $rows[] = ['label' => __('Zeiten', 'taxmod-manufacturing'), 'control' => \Taxmod\WordPress\TimeLogRest::block($order->id),
+                'hint' => __('▶ startet und ⏸ hält die Zeit des aktuellen Schritts an; eine Zeit lässt sich auch von Hand hinzufügen (1:30:00, 90 min). Abschließen bzw. «Bestanden» übernimmt sie auf die Stücke.', 'taxmod-manufacturing')];
+        }
+
         // D-1612 (Stefan 01.12. «als Feld des Kopfes»): the recorded time, typed or counted by its stopwatch, while it may run.
-        $watch = in_array($order->step, Stopwatch::STEPS, true) ? $this->service->headStopwatch() : null;
+        $watch = ! $entries && in_array($order->step, Stopwatch::STEPS, true) ? $this->service->headStopwatch() : null;
 
         if ($watch !== null) {
             $state  = $this->service->stopwatchOf($order->id);
@@ -746,7 +754,7 @@ final class OrdersPage
         }
 
         // D-1625, Stefan 01.12. 12:47 «ein weiteres Feld und das ist dann offen bei Test»: the test time with its stopwatch.
-        $testWatch = $order->step === 'order_test' ? $this->service->testStopwatch() : null;
+        $testWatch = ! $entries && $order->step === 'order_test' ? $this->service->testStopwatch() : null;
 
         if ($testWatch !== null) {
             $state  = $this->service->testStopwatchOf($order->id);
@@ -1329,7 +1337,7 @@ final class OrdersPage
             ? $this->listCategoryChooser($order, $a) : '', $order->assemblies));
         $minutes    = $this->service->canPrice()
             ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit aller Stücke (Minuten)', 'taxmod-manufacturing') . ' '
-                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? (string) round(Stopwatch::minutes($order, ManufacturingService::now()), 2) : '', ['required' => true, 'size' => 8]) . '</label></div>'
+                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? (string) round($this->service->recordedMinutes($order), 2) : '', ['required' => true, 'size' => 8]) . '</label></div>'
                 . '<input type="hidden" name="time_for" value="all">'
             : '';
         $body = '<div>' . esc_html(sprintf(_n('%d offenes Stück wird voll bestückt und abgeschlossen.', '%d offene Stücke werden voll bestückt und abgeschlossen.', $open, 'taxmod-manufacturing'), $open)) . '</div>'
@@ -1487,7 +1495,7 @@ final class OrdersPage
         $money    = static fn (float $n): string => ListPage::money($n, 'EUR');
         // D-1475: the stopwatch's time, the running stretch included, comes in as the time of all boards of this completion.
         $timed    = $this->service->canTime();
-        $recorded = $timed ? Stopwatch::minutes($order, ManufacturingService::now()) : 0.0;
+        $recorded = $timed ? $this->service->recordedMinutes($order) : 0.0;
         $forAll   = $recorded > 0.0;
         $value    = $forAll ? round($recorded, 2) : $last;
         $label    = match (true) {
