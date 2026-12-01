@@ -379,7 +379,8 @@ final class OrdersPage
         }
 
         // D-1475: the stopwatch while the parts are staged and the boards built, one icon square in the toolbar.
-        if (in_array($order->step, Stopwatch::STEPS, true) && $this->service->canTime()) {
+        // D-1612: once the head holds the time with its stopwatch, the toolbar's stays away.
+        if (in_array($order->step, Stopwatch::STEPS, true) && $this->service->canTime() && $this->service->headStopwatch() === null) {
             $actions[] = $this->timerControl($order, $form);
         }
 
@@ -643,6 +644,17 @@ final class OrdersPage
             ['label' => __('Begonnen', 'taxmod-manufacturing'), 'control' => $text($order->started ?? '—')],
             ['label' => __('Fertig am', 'taxmod-manufacturing'), 'control' => $text($order->finished ?? '—')],
         ];
+
+        // D-1612 (Stefan 01.12. «als Feld des Kopfes»): the recorded time, typed or counted by its stopwatch, while it may run.
+        $watch = in_array($order->step, Stopwatch::STEPS, true) ? $this->service->headStopwatch() : null;
+
+        if ($watch !== null) {
+            $state  = $this->service->stopwatchOf($order->id);
+            $rows[] = ['label' => __('Erfasste Zeit', 'taxmod-manufacturing'), 'for' => $id . '-worked', 'control' => ListPage::duration('worked', $state['seconds'], $watch['units'], [
+                'since' => $state['since'], 'name' => 'do', 'start' => 'timer_start', 'stop' => 'timer_stop', 'now' => ManufacturingService::now(), 'form' => 'taxmod-mf-step-' . $order->id,
+            ], ['id' => $id . '-worked']),
+                'hint' => __('Von Hand eintragen (1:30, 90 min, 1,5 h) oder mit ▶ starten und ⏸ anhalten. Wird beim Abschließen auf die Stücke verteilt.', 'taxmod-manufacturing')];
+        }
 
         if ($order->shortageReason !== '') {
             $rows[] = ['label' => __('Grund Fehlteile', 'taxmod-manufacturing'), 'control' => $text($order->shortageReason)];
@@ -1687,6 +1699,8 @@ final class OrdersPage
             'boards_out_of_range'      => __('Eine Stückzahl liegt außerhalb von 0 bis zur Stückzahl.', 'taxmod-manufacturing'),
             'done_beyond_fitted'       => __('Fertig können höchstens so viele Stücke sein, wie voll bestückt sind.', 'taxmod-manufacturing'),
             'sparte_needed'            => __('Für das erste fertige Stück dieser Revision bitte die Material-Kategorie wählen.', 'taxmod-manufacturing'),
+            /* translators: %s: what was typed */
+            'not_a_duration'           => sprintf(__('«%s» ist keine Zeit, die das Feld versteht. Beispiele: 1:30, 90 min, 1,5 h.', 'taxmod-manufacturing'), $error->detail),
             'not_an_amount'            => __('Die Produktionszeit je Stück fehlt oder ist keine Zahl ab 0 (Minuten, z. B. 12 oder 7,5).', 'taxmod-manufacturing'),
             'text_needed'              => $error->detail === 'reason' ? __('Bitte einen Grund für das Verschrotten angeben; nichts gebucht.', 'taxmod-manufacturing') : __('Bitte eintragen, was beim Test aufgefallen ist; nichts gebucht.', 'taxmod-manufacturing'),
             /* translators: %s: asked > ready */
