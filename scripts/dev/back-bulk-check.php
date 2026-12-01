@@ -1,0 +1,88 @@
+<?php declare(strict_types=1);
+/**
+ * D-1611 at the boundary (Prüftor 01.12.): the bulk way back out of «Bau» for two orders, one of them fitted — the other goes
+ * back, the fitted one is refused and named, both in one act that one undo takes back (PR-9).
+ *
+ *     php scripts/dev/back-bulk-check.php [path/to/wordpress]
+ *
+ * Needs the Taxonomy Modeller and this module active, and a project with a board revision (WP_ROOT, TAXMOD_ROOT override the
+ * paths). Uses the modeller's no-write bracket: nothing survives the run.
+ */
+
+$wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
+$modeller  = getenv('TAXMOD_ROOT') ?: '/home/user/wp-taxonomy-modeler';
+
+define('WP_USE_THEMES', false);
+
+require rtrim($wordpress, '/') . '/wp-load.php';
+require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
+require __DIR__ . '/../../vendor/autoload.php';
+
+use Taxmod\WordPress\ModelDoor;
+use TaxmodManufacturing\WordPress\Admin\OrderActions;
+use TaxmodManufacturing\WordPress\Admin\OrdersPage;
+use TaxmodManufacturing\WordPress\ManufacturingService;
+
+wp_set_current_user(1);
+
+$bad    = 0;
+$pruefe = static function (bool $ok, string $what) use (&$bad): void {
+    echo ($ok ? '  OK   ' : '  FAIL ') . $what . "\n";
+    $bad += $ok ? 0 : 1;
+};
+
+$service = new ManufacturingService();
+$today   = current_time('Y-m-d');
+$orders  = [];
+
+// Two orders of the first project that has a board revision.
+foreach (array_keys($service->projects()) as $project) {
+    try {
+        $orders = [$service->create($project, '1', null, '__back-bulk A'), $service->create($project, '1', null, '__back-bulk B')];
+        break;
+    } catch (\Throwable) {
+        continue;
+    }
+}
+
+$pruefe(count(array_filter($orders)) === 2, 'two check orders stand');
+
+if (count(array_filter($orders)) !== 2) {
+    exit(1);
+}
+
+[$fitted, $free] = $orders;
+
+foreach ($orders as $order) {
+    if ($service->structure()->hasValue('order_staging')) {
+        $service->setStep($order, 'order_staging', $today);
+    }
+
+    $service->setStep($order, 'order_building', $today);
+}
+
+// Fit one position of the first order.
+$part     = $service->order($fitted)->assemblies[0];
+$position = array_key_first(array_column($service->partsLists([$part->revision])[$part->revision] ?? [], 'count', 'id'));
+$pruefe($position !== null, 'the check order has a position to fit');
+$service->updateAssembly($fitted, $part->id, [(int) $position => 1.0], $part->unused, null, null, null, $today);
+$pruefe(OrdersPage::isFitted($service->order($fitted)), 'the first order counts as fitted');
+
+$back    = ['tab' => 'order_building'];
+$actions = new OrderActions(new OrdersPage($service), $service);
+$message = (new ReflectionMethod(OrderActions::class, 'stepBulk'))->invokeArgs($actions, [OrdersPage::BULK_BACK, $orders, $today, &$back]);
+$back    = (array) $back;
+
+$pruefe($message === 'stepped_back_fitted', 'the answer names a refusal: ' . $message);
+$pruefe(($back['short'] ?? '') === (string) $fitted, 'the fitted order is the one named');
+$pruefe($service->order($fitted)->step === 'order_building', 'the fitted order stays in «Bau»');
+$pruefe($service->order($free)->step !== 'order_building', 'the other order went back');
+$pruefe(is_int($back['act'] ?? null), 'the bulk is one act with a number');
+
+if (is_int($back['act'] ?? null)) {
+    (new ModelDoor())->undo($back['act']);
+    $pruefe($service->order($free)->step === 'order_building', 'one undo takes it back');
+}
+
+echo $bad === 0 ? "back-bulk-check: green\n" : "back-bulk-check: {$bad} failed\n";
+exit($bad === 0 ? 0 : 1);
