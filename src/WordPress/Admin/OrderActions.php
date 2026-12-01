@@ -85,6 +85,8 @@ final class OrderActions
                 $back['msg'] = $action === OrdersPage::BULK_CANCEL ? 'cancelled' : 'reopened';
             } elseif ($action === OrdersPage::BULK_BACK_TEST || $action === OrdersPage::BULK_BACK_BUILD) {
                 $back['msg'] = $this->backBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
+            } elseif ($action === OrdersPage::BULK_FIT_FINISH) {
+                $back['msg'] = $this->fitFinishBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif (in_array($action, OrdersPage::STEPPING, true)) {
                 $back['msg'] = $this->stepBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_PICK || $action === OrdersPage::BULK_RESERVE) {
@@ -823,6 +825,51 @@ final class OrderActions
         }
 
         return $action === OrdersPage::BULK_BACK_TEST ? 'back_to_test' : 'back_to_build';
+    }
+
+    /**
+     * D-1616 as a bulk action (Live-Check 80): every ticked order in «Bau» fitted fully and finished, in one act. An order that
+     * cannot (a missing part, a kit) rolls back only itself and is named; the others stand.
+     *
+     * @param list<int> $selected
+     * @param array<string, string|int> $back
+     */
+    private function fitFinishBulk(array $selected, string $today, array &$back): string
+    {
+        // D-1425: minutes per piece, a decimal with comma or point; empty where the stock does not price yet.
+        $minutes = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['minutes'] ?? ''))));
+        $minutes = $minutes === null ? null : (float) $minutes;
+        $chosen  = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => in_array($o->id, $selected, true) && $o->step === 'order_building'));
+        $refused = [];
+
+        $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($chosen, $today, $minutes, &$refused): void {
+            foreach ($chosen as $order) {
+                if ($order->kit) {
+                    $refused[] = $order->id;
+                    continue;
+                }
+
+                $boards = $order->count - min(array_map(static fn (Assembly $a): int => $a->done, $order->assemblies) ?: [0]);
+
+                try {
+                    $this->service->fitAllAndFinish($order->id, $boards, $today, [], $minutes);
+                } catch (ManufacturingError) {
+                    $refused[] = $order->id;
+                }
+            }
+        })['act'];
+
+        if ($act !== null) {
+            $back['act'] = $act;
+        }
+
+        if ($refused !== []) {
+            $back['short'] = implode(',', $refused);
+
+            return 'fit_finish_refused';
+        }
+
+        return 'fit_finished';
     }
 
     /** Back to «Planung»: the order's reservations are given free; the box keeps what was moved (D-1384). */
