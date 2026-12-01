@@ -1244,7 +1244,7 @@ final class ManufacturingService
         return is_array($answer) ? array_filter($answer, 'is_array') : [];
     }
 
-    /** Stefan 01.12. «Preis neu berechnen»: the stock prices a completion again (D-1425). */
+    /** D-1609, Stefan 01.12. «Preis neu berechnen»: the stock prices a completion again (D-1425). */
     public const RECALCULATE_FILTER = 'taxmod_stock_recalculate_cost';
 
     public function canRecalculate(): bool
@@ -1253,7 +1253,7 @@ final class ManufacturingService
     }
 
     /**
-     * Stefan 01.12. «Preis neu berechnen»: the frozen price of these boards of `$order`, priced again by the stock with today's
+     * D-1609, Stefan 01.12. «Preis neu berechnen»: the frozen price of these boards of `$order`, priced again by the stock with today's
      * value of the lots the build took — time, wage and set-up as frozen, nothing booked. Boards of one completion share
      * one calculation, so each completion is priced once.
      *

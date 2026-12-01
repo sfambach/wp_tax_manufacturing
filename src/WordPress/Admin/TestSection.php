@@ -30,7 +30,7 @@ final class TestSection
     public const FAILED = 'taxmod_manufacturing_test_failed';
     public const SCRAP  = 'taxmod_manufacturing_test_scrap';
     public const RETEST = 'taxmod_manufacturing_test_retest';
-    /** Stefan 01.12. «Preis neu berechnen»: an incomplete frozen price, priced again with today's values (D-1425). */
+    /** D-1609, Stefan 01.12. «Preis neu berechnen»: an incomplete frozen price, priced again with today's values (D-1425). */
     public const RECALCULATE = 'taxmod_manufacturing_recalculate_cost';
 
     public const ACTIONS = [self::PASSED, self::FAILED, self::SCRAP, self::RETEST, self::RECALCULATE];
@@ -207,7 +207,7 @@ final class TestSection
     }
 
     /**
-     * Stefan 01.12. «Preis neu berechnen» (D-1425): only beside a price marked «unvollständig»; one press, no dialog — the
+     * D-1609, Stefan 01.12. «Preis neu berechnen» (D-1425): only beside a price marked «unvollständig»; one press, no dialog — the
      * parts take today's value of the lots the build took, time and set-up stay, nothing is booked.
      *
      * @param array<string, mixed> $cost
