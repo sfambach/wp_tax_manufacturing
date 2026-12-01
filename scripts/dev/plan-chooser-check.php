@@ -1,0 +1,19 @@
+<?php declare(strict_types=1);
+
+// Stefan 01.12. «Kein Bauplan gewählt»: the plan choosers in the head are radio groups; one shared name made them one group, so the
+// empty chooser unchecked the chosen plan and the 💾 sent none. Each chooser keeps a name of its own.
+$orders = (string) file_get_contents(__DIR__ . '/../../src/WordPress/Admin/OrdersPage.php');
+$fail   = [];
+
+if (preg_match("/RecordPick::field\\('revisions\\[\\]'/", $orders) === 1) {
+    $fail[] = 'Bauplan-Wähler teilen sich den Namen revisions[]';
+}
+
+foreach (["'revisions[' . \$i . ']'", 'data-taxmod-follows="\' . esc_attr(implode(\' \', self::planNames('] as $needle) {
+    if (! str_contains($orders, $needle)) {
+        $fail[] = 'fehlt: ' . $needle;
+    }
+}
+
+echo $fail === [] ? "ok\n" : implode("\n", $fail) . "\n";
+exit($fail === [] ? 0 : 1);

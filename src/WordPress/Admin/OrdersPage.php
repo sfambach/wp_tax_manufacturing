@@ -422,7 +422,7 @@ final class OrdersPage
 
         // D-1475: the stopwatch while the parts are staged and the boards built, one icon square in the toolbar.
         // D-1612: once the head holds the time with its stopwatch, the toolbar's stays away.
-        if (in_array($order->step, Stopwatch::STEPS, true) && $this->service->canTime() && $this->service->headStopwatch() === null) {
+        if (in_array($order->step, Stopwatch::STEPS, true) && $this->service->timeEntries() === null && $this->service->canTime() && $this->service->headStopwatch() === null) {
             $actions[] = $this->timerControl($order, $form);
         }
 
@@ -456,7 +456,7 @@ final class OrdersPage
         if ($order->step === 'order_planned') {
             // D-1551: the positions follow the plans chosen in the head, fetched anew on `taxmod:chosen`, saved by its 💾.
             $sections[] = ['title' => sprintf(__('Positionen (%d)', 'taxmod-manufacturing'), $count), 'html' => '<div id="taxmod-mf-positions-' . esc_attr((string) $order->id)
-                . '" data-taxmod-follows="revisions[]" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
+                . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
         } elseif ($options !== '') {
             $sections[] = ['title' => sprintf(__('Positionen (%d)', 'taxmod-manufacturing'), $count), 'html' => $options];
         }
@@ -654,8 +654,10 @@ final class OrdersPage
         if ($planned) {
             $tree         = $this->service->planTree($order->project);
             $chosen       = $this->chosenPlans($order);
-            $boardControl = implode('', array_map(static fn (int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field('revisions[]', $tree, $rev) . '</div>', $chosen))
-                . '<div class="taxmod-mf-plan">' . RecordPick::field('revisions[]', $tree, null) . '</div>';
+            // Each chooser has a name of its own: under one shared `revisions[]` their radios were one group, so the empty chooser
+            // below unchecked the plan above and the 💾 sent no plan at all (Stefan 01.12. «Kein Bauplan gewählt»).
+            $names        = self::planNames(count($chosen) + 1);
+            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field($name, $tree, $rev) . '</div>', $names, [...$chosen, null]));
         } else {
             $boardControl = $text(implode(', ', array_map(static fn (Assembly $a): string => $board($a->revision), $order->assemblies)));
         }
@@ -734,8 +736,16 @@ final class OrdersPage
             ['label' => __('Fertig am', 'taxmod-manufacturing'), 'control' => $text($order->finished ?? '—')],
         ];
 
+        // D-1629 (Stefan 01.12. 14:57 «Bauzeit, Testzeit … Gesamtzeit»): the block «Zeiten» of the modeller, one row per kind.
+        $entries = $this->service->timeEntries() !== null && ManufacturingService::timeKindOf($order->step) !== '';
+
+        if ($entries) {
+            $rows[] = ['label' => __('Zeiten', 'taxmod-manufacturing'), 'control' => \Taxmod\WordPress\TimeLogRest::block($order->id),
+                'hint' => __('▶ startet und ⏸ hält die Zeit des aktuellen Schritts an; eine Zeit lässt sich auch von Hand hinzufügen (1:30:00, 90 min). Abschließen bzw. «Bestanden» übernimmt sie auf die Stücke.', 'taxmod-manufacturing')];
+        }
+
         // D-1612 (Stefan 01.12. «als Feld des Kopfes»): the recorded time, typed or counted by its stopwatch, while it may run.
-        $watch = in_array($order->step, Stopwatch::STEPS, true) ? $this->service->headStopwatch() : null;
+        $watch = ! $entries && in_array($order->step, Stopwatch::STEPS, true) ? $this->service->headStopwatch() : null;
 
         if ($watch !== null) {
             $state  = $this->service->stopwatchOf($order->id);
@@ -746,7 +756,7 @@ final class OrdersPage
         }
 
         // D-1625, Stefan 01.12. 12:47 «ein weiteres Feld und das ist dann offen bei Test»: the test time with its stopwatch.
-        $testWatch = $order->step === 'order_test' ? $this->service->testStopwatch() : null;
+        $testWatch = ! $entries && $order->step === 'order_test' ? $this->service->testStopwatch() : null;
 
         if ($testWatch !== null) {
             $state  = $this->service->testStopwatchOf($order->id);
@@ -808,13 +818,25 @@ final class OrdersPage
     {
         $sent = json_decode(wp_unslash((string) ($_GET['taxmod_chosen'] ?? '')), true);
 
-        if ($order->step !== 'order_planned' || ! is_array($sent) || ! array_key_exists('revisions[]', $sent)) {
+        $sent = is_array($sent) ? array_filter($sent, static fn (int|string $key): bool => preg_match('/^revisions\[\d+\]$/', (string) $key) === 1, ARRAY_FILTER_USE_KEY) : [];
+
+        if ($order->step !== 'order_planned' || $sent === []) {
             return array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies);
         }
 
         $allowed = array_merge([], ...array_map(static fn (array $row): array => array_keys($row['records']), $this->service->planTree($order->project)));
 
-        return array_values(array_intersect(array_map('absint', (array) $sent['revisions[]']), $allowed));
+        return array_values(array_unique(array_intersect(array_map('absint', array_merge([], ...array_map(static fn (string|array $value): array => (array) $value, array_values($sent)))), $allowed)));
+    }
+
+    /**
+     * The field names of the plan choosers in the head: one per chooser, so each keeps its own choice.
+     *
+     * @return list<string>
+     */
+    private static function planNames(int $count): array
+    {
+        return array_map(static fn (int $i): string => 'revisions[' . $i . ']', range(0, $count - 1));
     }
 
     private static function headFormId(BuildOrder $order): string
@@ -1329,7 +1351,7 @@ final class OrdersPage
             ? $this->listCategoryChooser($order, $a) : '', $order->assemblies));
         $minutes    = $this->service->canPrice()
             ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit aller Stücke (Minuten)', 'taxmod-manufacturing') . ' '
-                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? (string) round(Stopwatch::minutes($order, ManufacturingService::now()), 2) : '', ['required' => true, 'size' => 8]) . '</label></div>'
+                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? (string) round($this->service->recordedMinutes($order), 2) : '', ['required' => true, 'size' => 8]) . '</label></div>'
                 . '<input type="hidden" name="time_for" value="all">'
             : '';
         $body = '<div>' . esc_html(sprintf(_n('%d offenes Stück wird voll bestückt und abgeschlossen.', '%d offene Stücke werden voll bestückt und abgeschlossen.', $open, 'taxmod-manufacturing'), $open)) . '</div>'
@@ -1487,7 +1509,7 @@ final class OrdersPage
         $money    = static fn (float $n): string => ListPage::money($n, 'EUR');
         // D-1475: the stopwatch's time, the running stretch included, comes in as the time of all boards of this completion.
         $timed    = $this->service->canTime();
-        $recorded = $timed ? Stopwatch::minutes($order, ManufacturingService::now()) : 0.0;
+        $recorded = $timed ? $this->service->recordedMinutes($order) : 0.0;
         $forAll   = $recorded > 0.0;
         $value    = $forAll ? round($recorded, 2) : $last;
         $label    = match (true) {

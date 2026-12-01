@@ -76,6 +76,19 @@ final class Plugin
         Admin\BareBoardPage::boot();
         Admin\MadeMaterialPage::boot();
 
+        // D-1629: the order fields' times move to the modeller's time entries once, on the first admin page after both are there.
+        // ⚠️ *Only for somebody who may manufacture (CD-5): an anonymous admin-ajax heartbeat runs admin_init too, and wrote the acts without
+        // a user (Prüftor 01.12.).*
+        add_action('admin_init', static function (): void {
+            if (current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) && get_option(ManufacturingService::TIMES_MOVED_OPTION, '') === '' && class_exists(\Taxmod\WordPress\TimeEntries::class) && \Taxmod\WordPress\TimeEntries::exists()) {
+                (new ManufacturingService())->moveTimesToEntries();
+            }
+        });
+
+        // D-1629: the modeller's time entries ask the module which kind of time an order takes now, and which rows its block shows.
+        add_filter('taxmod_record_status', static fn (mixed $given, mixed $record): mixed => (new ManufacturingService())->recordStatus($given, (int) $record), 10, 2);
+        add_filter('taxmod_time_kinds', static fn (mixed $given, mixed $record): mixed => (new ManufacturingService())->timeKinds($given, (int) $record), 10, 2);
+
         // D-1612: the modeller's ▶/⏸ event asks the module whether its clock may run now.
         add_filter('taxmod_stopwatch_allowed', static fn (mixed $given, mixed $record, mixed $field): mixed => (new ManufacturingService())->stopwatchAllowed($given, (int) $record, (int) $field), 10, 3);
 
