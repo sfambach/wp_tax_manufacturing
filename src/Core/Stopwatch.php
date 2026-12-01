@@ -62,8 +62,13 @@ final class Stopwatch
     /** @return list<array<string, mixed>> */
     public function start(BuildOrder $order, string $now): array
     {
-        if (! $this->exists() || ! in_array($order->step, self::STEPS, true) || self::runs($order)) {
+        if (! $this->exists() || ! in_array($order->step, self::STEPS, true)) {
             throw ManufacturingError::unknownStatus('timer_start');
+        }
+
+        // D-1612 (3): a second «start» — a double click, a page left open — keeps the first moment instead of refusing.
+        if (self::runs($order)) {
+            return [];
         }
 
         return [['op' => 'set_values', 'record' => (string) $order->id, 'values' => [(string) $this->s->field('order_running') => $now]]];
@@ -72,8 +77,13 @@ final class Stopwatch
     /** @return list<array<string, mixed>> */
     public function stop(BuildOrder $order, string $now): array
     {
-        if (! $this->exists() || ! self::runs($order)) {
+        if (! $this->exists()) {
             throw ManufacturingError::unknownStatus('timer_stop');
+        }
+
+        // D-1612 (3): stopped already (a second click, another tab) — nothing more to add.
+        if (! self::runs($order)) {
+            return [];
         }
 
         // Feldkatalog 21.11.: a duration is written by the modeller (ModelDoor::putAmount, in the same act), not built here.
