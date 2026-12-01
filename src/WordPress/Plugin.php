@@ -25,6 +25,9 @@ final class Plugin
 
     public const STOCK_VERSION = '0.64.120';
 
+    /** The modeller this module boots on; below it nothing is registered (see bootWhenModellerIsThere). */
+    public const MODELLER_VERSION = '0.2.261';
+
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
 
@@ -32,7 +35,7 @@ final class Plugin
     {
         // The one door into the model (D-1186), its bracket for one act over several bookings (D-1419) and the shared page blocks button/iconButton/money (D-1500, 0.2.172). D-1501: fields through ListPage::field, 0.2.175.
         // Asked by version, not by loading the classes (D-1422). The opener tooltip of dialogAction came with 0.2.261.
-        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.261', '<')) {
+        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MODELLER_VERSION, '<')) {
             add_action('admin_notices', static function (): void {
                 echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Fertigung braucht den aktiven Taxonomy Modeller ab 0.2.261.', 'taxmod-manufacturing') . '</p></div>';
             });
