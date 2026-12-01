@@ -456,7 +456,7 @@ final class OrdersPage
         if ($order->step === 'order_planned') {
             // D-1551: the positions follow the plans chosen in the head, fetched anew on `taxmod:chosen`, saved by its 💾.
             $sections[] = ['title' => sprintf(__('Positionen (%d)', 'taxmod-manufacturing'), $count), 'html' => '<div id="taxmod-mf-positions-' . esc_attr((string) $order->id)
-                . '" data-taxmod-follows="revisions[]" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
+                . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
         } elseif ($options !== '') {
             $sections[] = ['title' => sprintf(__('Positionen (%d)', 'taxmod-manufacturing'), $count), 'html' => $options];
         }
@@ -654,8 +654,10 @@ final class OrdersPage
         if ($planned) {
             $tree         = $this->service->planTree($order->project);
             $chosen       = $this->chosenPlans($order);
-            $boardControl = implode('', array_map(static fn (int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field('revisions[]', $tree, $rev) . '</div>', $chosen))
-                . '<div class="taxmod-mf-plan">' . RecordPick::field('revisions[]', $tree, null) . '</div>';
+            // Each chooser has a name of its own: under one shared `revisions[]` their radios were one group, so the empty chooser
+            // below unchecked the plan above and the 💾 sent no plan at all (Stefan 01.12. «Kein Bauplan gewählt»).
+            $names        = self::planNames(count($chosen) + 1);
+            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field($name, $tree, $rev) . '</div>', $names, [...$chosen, null]));
         } else {
             $boardControl = $text(implode(', ', array_map(static fn (Assembly $a): string => $board($a->revision), $order->assemblies)));
         }
@@ -816,13 +818,25 @@ final class OrdersPage
     {
         $sent = json_decode(wp_unslash((string) ($_GET['taxmod_chosen'] ?? '')), true);
 
-        if ($order->step !== 'order_planned' || ! is_array($sent) || ! array_key_exists('revisions[]', $sent)) {
+        $sent = is_array($sent) ? array_filter($sent, static fn (int|string $key): bool => preg_match('/^revisions\[\d+\]$/', (string) $key) === 1, ARRAY_FILTER_USE_KEY) : [];
+
+        if ($order->step !== 'order_planned' || $sent === []) {
             return array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies);
         }
 
         $allowed = array_merge([], ...array_map(static fn (array $row): array => array_keys($row['records']), $this->service->planTree($order->project)));
 
-        return array_values(array_intersect(array_map('absint', (array) $sent['revisions[]']), $allowed));
+        return array_values(array_unique(array_intersect(array_map('absint', array_merge([], ...array_map(static fn (string|array $value): array => (array) $value, array_values($sent)))), $allowed)));
+    }
+
+    /**
+     * The field names of the plan choosers in the head: one per chooser, so each keeps its own choice.
+     *
+     * @return list<string>
+     */
+    private static function planNames(int $count): array
+    {
+        return array_map(static fn (int $i): string => 'revisions[' . $i . ']', range(0, $count - 1));
     }
 
     private static function headFormId(BuildOrder $order): string
