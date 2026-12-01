@@ -41,7 +41,7 @@ add_filter(ManufacturingService::COST_FILTER, static fn (mixed $previous, array 
 $html = $section->testTime('f-1', [], 4711, true);
 $pruefe(str_contains($html, 'name="test_minutes"') && str_contains($html, 'form="f-1"'), 'the dialog asks the test time, in the act\'s form');
 $pruefe(str_contains($html, 'name="time_for"') && str_contains($html, 'value="all"') && str_contains($html, 'value="one"'), 'for all boards or for one, like the build time');
-$pruefe(str_contains($html, 'value="6"'), 'preset with the last test time per board');
+$pruefe(str_contains($html, 'value="0:06:00"'), 'preset with the last test time per board, as h:mm:ss');
 $pruefe(! str_contains($html, 'notice-warning'), 'no boards, no missing prices');
 
 remove_all_filters(ManufacturingService::RECALCULATE_FILTER);

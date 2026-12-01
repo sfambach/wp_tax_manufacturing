@@ -2,7 +2,6 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
-use Taxmod\Core\Renderer\DecimalText;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
@@ -368,9 +367,9 @@ final class OrderActions
      */
     private function testMinutes(int $boards): ?float
     {
-        $minutes = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['test_minutes'] ?? ''))));
+        $minutes = TimeText::typed('test_minutes');
 
-        return $minutes === null ? null : Stopwatch::perBoard((float) $minutes, sanitize_key((string) ($_POST['time_for'] ?? 'all')) === 'all', $boards);
+        return $minutes === null ? null : Stopwatch::perBoard($minutes, sanitize_key((string) ($_POST['time_for'] ?? 'all')) === 'all', $boards);
     }
 
     /**
@@ -402,14 +401,14 @@ final class OrderActions
             $categories[absint($assembly)] = absint($category);
         }
 
-        // D-1425: minutes per board, a decimal with comma or point; empty when the stock does not price yet.
-        $minutes = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['minutes'] ?? ''))));
+        // D-1425: the time, a clock «1:30:00» or minutes (7,5); empty when the stock does not price yet.
+        $minutes = TimeText::typed('minutes');
         $place   = absint($_POST['place'] ?? 0);
         $built   = $fitAll ? $this->service->order($order) : null;
         // From the list every open board goes (Stefan 01.12. 06:59); the dialog asks no count.
         $boards  = $built !== null ? $built->count - min(array_map(static fn (Assembly $a): int => $a->done, $built->assemblies) ?: [0]) : absint($_POST['boards'] ?? 0);
         // D-1475: the time given was that of all boards of this completion — divided by them — or of one.
-        $minutes = $minutes !== null ? Stopwatch::perBoard((float) $minutes, sanitize_key((string) ($_POST['time_for'] ?? '')) === 'all', $boards) : null;
+        $minutes = $minutes !== null ? Stopwatch::perBoard($minutes, sanitize_key((string) ($_POST['time_for'] ?? '')) === 'all', $boards) : null;
         $done    = $fitAll
             ? $this->service->fitAllAndFinish($order, $boards, $today, $categories, $minutes)
             : $this->service->finishBuild($order, $boards, $today, $categories, $minutes, $place > 0 ? $place : null);
@@ -980,9 +979,12 @@ final class OrderActions
      */
     private function fitFinishBulk(array $selected, string $today, array &$back): string
     {
-        // D-1425: minutes per piece, a decimal with comma or point; empty where the stock does not price yet.
-        $minutes = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['minutes'] ?? ''))));
-        $minutes = $minutes === null ? null : (float) $minutes;
+        // D-1425: the time per piece, a clock «0:07:30» or minutes (7,5); empty where the stock does not price yet.
+        try {
+            $minutes = TimeText::typed('minutes');
+        } catch (ManufacturingError) {
+            return 'fit_finish_no_time';
+        }
 
         // D-1616: what is missing is asked before anything is written — the field is not «required» (Live-Check 81).
         if ($this->service->canPrice() && ($minutes === null || $minutes < 0)) {

@@ -219,10 +219,10 @@ final class TestSection
         $scope    = SelectMarkup::of('time_for', [
             'all' => $several ? __('alle ausgewählten Stücke (wird geteilt)', 'taxmod-manufacturing') : __('dieses Stück', 'taxmod-manufacturing'),
             'one' => __('je Stück', 'taxmod-manufacturing'),
-        ], $recorded !== null || $last === null ? 'all' : 'one', false, $form);
+        ], 'all', false, $form);
         $html  = '<p><label>' . esc_html__('Testzeit', 'taxmod-manufacturing') . ' '
-            . ListPage::field(InputKind::Decimal, 'test_minutes', $last === null ? '' : (string) round($last, 2), ['form' => $form, 'size' => 6]) . ' ' . esc_html__('Minuten', 'taxmod-manufacturing') . '</label></p>'
-            . ($recorded === null ? '' : '<p class="description">' . esc_html(sprintf(__('Aus der Testzeit des Auftrags: %s h. Wird auf 0 gesetzt, wenn das letzte offene Stück bestanden hat.', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\Stopwatch::clock($recorded))) . '</p>')
+            . ListPage::field(InputKind::Line, 'test_minutes', $last === null ? '' : TimeText::clock($last), ['form' => $form, 'size' => 8, 'placeholder' => '0:30:00']) . '</label></p>'
+            . ($recorded === null ? '' : '<p class="description">' . esc_html(sprintf(__('Aus den Zeiteinträgen des Auftrags: %s. Wird abgerechnet, wenn das letzte offene Stück bestanden hat.', 'taxmod-manufacturing'), TimeText::clock($recorded))) . '</p>')
             . '<p><label>' . esc_html__('Zeit gilt für', 'taxmod-manufacturing') . ' ' . $scope . '</label></p>'
             . '<p class="description">' . esc_html__('Der Stückpreis wird endgültig: Teile zu heutigen Werten + Bereitstellung + Produktion + Test. Leer: ohne Testzeit.', 'taxmod-manufacturing') . '</p>';
         $missing = $this->service->missingPrices($lots);
