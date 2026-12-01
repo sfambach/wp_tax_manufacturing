@@ -14,7 +14,8 @@
     "check_step": 149000110485,
     "bare_board": 149000110408,
     "systems": 149000110516,
-    "variant": 149000111170
+    "variant": 149000111170,
+    "packing_position": 149000111203
   },
   "fields": {
     "label": 149000103839,
@@ -65,7 +66,11 @@
     "variant_name": 149000110621,
     "revision_variants": 149000110622,
     "position_variant": 149000110623,
-    "assembly_variant": 149000110624
+    "assembly_variant": 149000110624,
+    "revision_packing": 149000110649,
+    "packing_part": 149000110645,
+    "packing_count": 149000110646,
+    "packing_art": 149000110648
   },
   "values": {
     "order_planned": 149000110324,

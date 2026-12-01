@@ -24,6 +24,7 @@ final class Assembly
         // D-1572: the bare board as a material of its own («Platinen» → «für Revision»); 0 while the revision has none.
         public readonly int $bareBoard = 0,
         // D-1598: positions of another variant than the one this assembly builds; derived, never stored as «unused».
+        // D-1618: also the packaging lines meant for another art of order.
         public readonly array $variantOut = [],
         // D-1598: the variant this assembly builds (the chosen one or the revision's default); 0 when the revision names none.
         public readonly int $variant = 0,
