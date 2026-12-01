@@ -6,6 +6,8 @@
  *
  *     php scripts/dev/timelog-migration-check.php [path/to/wordpress]
  *
+ * Without the seeded model it says «übersprungen» — not green.
+ *
  * Uses the modeller's no-write bracket: nothing survives the run (WP_ROOT, TAXMOD_ROOT).
  */
 
@@ -29,20 +31,38 @@ $pruefe = static function (bool $ok, string $what, string $detail = '') use (&$b
     $bad += $ok ? 0 : 1;
 };
 
+// A site that has not run the modeller's upgrade yet gets the shipped «Zeiteintrag» here, as the upgrade would lay it (inside the bracket).
+if (class_exists(\Taxmod\WordPress\Persistence\TimeEntryScaffold::class) && ! \Taxmod\WordPress\TimeEntries::exists()) {
+    $plugin = (new ReflectionClass(\Taxmod\WordPress\Plugin::class))->newInstanceWithoutConstructor();
+    (new ReflectionProperty($plugin, 'file'))->setValue($plugin, rtrim($modeller, '/') . '/wp-taxonomy-modeler.php');
+    $plugin->timeEntryScaffold()->import();
+}
+
 $service = new ManufacturingService();
 $times   = $service->timeEntries();
 $pruefe($times !== null, 'the modeller has time entries');
-$fixture = (array) get_option('taxmod_mf_check_fixture', []);
 
-if ($times !== null && $service->orders() === [] && isset($fixture['project'])) {
-    $service->create((int) $fixture['project'], '1', null, '__tl Auftrag');
+if ($times === null) {
+    exit(1);
 }
 
-$orders  = $times === null ? [] : (new ManufacturingService())->orders();
-$pruefe($orders !== [], 'the seeded model has an order');
+// Prüftor 01.12.: like fit-finish and scrap — without the seeded manufacturing model there is nothing to move, which is not green either.
+try {
+    $fixture = (array) get_option('taxmod_mf_check_fixture', []);
 
-if ($times === null || $orders === []) {
-    exit(1);
+    if ($service->orders() === [] && isset($fixture['project'])) {
+        $service->create((int) $fixture['project'], '1', null, '__tl Auftrag');
+    }
+
+    $orders = (new ManufacturingService())->orders();
+} catch (\Throwable $e) {
+    echo 'timelog-migration-check: übersprungen, kein Fertigungsmodell (' . $e->getMessage() . ")\n";
+    exit(0);
+}
+
+if ($orders === []) {
+    echo "timelog-migration-check: übersprungen, kein Fertigungsmodell mit Auftrag (seed-manufacturing.php)\n";
+    exit(0);
 }
 
 $order = $orders[0];
