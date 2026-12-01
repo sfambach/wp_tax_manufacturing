@@ -83,6 +83,8 @@ final class OrderActions
                 }
 
                 $back['msg'] = $action === OrdersPage::BULK_CANCEL ? 'cancelled' : 'reopened';
+            } elseif ($action === OrdersPage::BULK_BACK_TEST) {
+                $back['msg'] = $this->backToTestBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today);
             } elseif (in_array($action, OrdersPage::STEPPING, true)) {
                 $back['msg'] = $this->stepBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_PICK || $action === OrdersPage::BULK_RESERVE) {
@@ -751,6 +753,22 @@ final class OrderActions
         $back['short'] = implode(',', array_map(static fn (BuildOrder $o): int => $o->id, $short));
 
         return 'stepped_short';
+    }
+
+    /**
+     * The selected finished orders back onto «Test» (D-1433 D), each in its own act; kits have no test.
+     *
+     * @param list<int> $selected
+     */
+    private function backToTestBulk(array $selected, string $today): string
+    {
+        foreach ($this->service->orders() as $order) {
+            if (in_array($order->id, $selected, true) && $order->step === 'order_done' && ! $order->kit) {
+                $this->service->backToTest($order->id, $today);
+            }
+        }
+
+        return 'back_to_test';
     }
 
     /** Back to «Planung»: the order's reservations are given free; the box keeps what was moved (D-1384). */
