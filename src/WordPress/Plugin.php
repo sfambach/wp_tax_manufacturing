@@ -80,7 +80,7 @@ final class Plugin
         // ⚠️ *Only for somebody who may manufacture (CD-5): an anonymous admin-ajax heartbeat runs admin_init too, and wrote the acts without
         // a user (Prüftor 01.12.).*
         add_action('admin_init', static function (): void {
-            if (current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) && get_option(ManufacturingService::TIMES_MOVED_OPTION, '') === '' && class_exists(\Taxmod\WordPress\TimeEntries::class) && \Taxmod\WordPress\TimeEntries::exists()) {
+            if (current_user_can(ManufacturingRights::MANUFACTURE) && get_option(ManufacturingService::TIMES_MOVED_OPTION, '') === '' && class_exists(\Taxmod\WordPress\TimeEntries::class) && \Taxmod\WordPress\TimeEntries::exists()) {
                 (new ManufacturingService())->moveTimesToEntries();
             }
         });
