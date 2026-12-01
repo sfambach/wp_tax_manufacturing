@@ -76,7 +76,8 @@ foreach ($candidates as $order) {
 
     if (is_int($done['act'])) {
         (new ModelDoor())->undo($done['act']);
-        $pruefe($state($service->order($order->id)) === $before, 'one undo takes all of it back');
+        // The undo goes past this service, whose reads are cached; a fresh one reads what the model now holds.
+        $pruefe($state((new ManufacturingService())->order($order->id)) === $before, 'one undo takes all of it back');
     }
 
     echo $bad === 0 ? "fit-finish-check: green\n" : "fit-finish-check: {$bad} failed\n";
