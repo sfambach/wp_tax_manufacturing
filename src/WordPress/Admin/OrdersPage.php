@@ -80,6 +80,8 @@ final class OrdersPage
     public const BULK_BUILDING = 'taxmod_manufacturing_to_building';
 
     public const BULK_BACK = 'taxmod_manufacturing_back';
+    /** Stefan 01.12. 06:40 «Es gibt keinen Weg, um zurück nach Tests zu gehen. Weder als Mehrfachaktion noch als Button.» */
+    public const BULK_BACK_TEST = 'taxmod_manufacturing_back_test';
 
     public const STEPPING = [self::BULK_STAGING, self::BULK_BUILDING, self::BULK_BACK];
 
@@ -100,7 +102,7 @@ final class OrdersPage
 
     public const FITTING = [self::BULK_FIT_FULL, self::BULK_FIT_NONE, self::BULK_UNUSE, self::BULK_USE];
 
-    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, self::BULK_BACK_TEST, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -900,7 +902,7 @@ final class OrdersPage
         return match ($tab) {
             'order_planned' => [...($this->service->structure()->hasValue('order_staging') ? [self::BULK_STAGING => $name['order_staging'] . ' →'] : []), self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
             'order_staging' => [self::BULK_BACK => '← ' . $name['order_planned'], self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
-            'done', 'order_done' => [],
+            'done', 'order_done' => $this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => '← ' . __('Zurück in Test', 'taxmod-manufacturing')] : [],
             'cancelled', 'order_failed' => [self::BULK_REOPEN => __('Wieder aufnehmen', 'taxmod-manufacturing')],
             default => [...$cancel, self::BULK_REOPEN => __('Wieder aufnehmen', 'taxmod-manufacturing')],
         };
@@ -975,7 +977,12 @@ final class OrdersPage
         }
 
         if ($order->step === 'order_done') {
-            return $buttons;
+            // The list does not read the boards (CD-7): the action itself refuses an order without finished boards.
+            return $buttons . (! $order->kit && $this->service->structure()->hasValue('order_test')
+                ? $this->dialogForm('back_test', $order, '← ' . __('Zurück in Test', 'taxmod-manufacturing'), __('Zurück in Test', 'taxmod-manufacturing'),
+                    esc_html__('Die fertigen Stücke gehen zurück auf «Test», ungetestet. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing'),
+                    tooltip: __('Fertige Stücke zurück auf «Test», ungetestet.', 'taxmod-manufacturing'))
+                : '');
         }
 
         if ($order->isClosed()) {
