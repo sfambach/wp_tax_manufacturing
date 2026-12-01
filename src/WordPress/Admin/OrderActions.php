@@ -112,6 +112,7 @@ final class OrderActions
                     'clear'    => $this->clear($order, $today, $back),
                     'building' => $this->toBuilding($order, $today, $back),
                     'finish'   => $this->finish($order, $today, $back),
+                    'fit_finish' => $this->finish($order, $today, $back, true),
                     'done'     => $this->step($order, 'order_done', $today, $back),
                     'finish_all' => $this->positions($order, $back, fn (): int => $this->service->finishAll($order, $today), 'finished_all'),
                     'back_test'  => $this->positions($order, $back, fn (): int => $this->service->backToTest($order, $today), 'back_to_test'),
@@ -282,7 +283,7 @@ final class OrderActions
      *
      * @param array<string, string|int> $back
      */
-    private function finish(int $order, string $today, array &$back): string
+    private function finish(int $order, string $today, array &$back, bool $fitAll = false): string
     {
         $back['auftrag'] = $order;
         $categories      = [];
@@ -294,10 +295,14 @@ final class OrderActions
         // D-1425: minutes per board, a decimal with comma or point; empty when the stock does not price yet.
         $minutes = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['minutes'] ?? ''))));
         $place   = absint($_POST['place'] ?? 0);
-        $boards  = absint($_POST['boards'] ?? 0);
+        $built   = $fitAll ? $this->service->order($order) : null;
+        // From the list every open board goes (Stefan 01.12. 06:59); the dialog asks no count.
+        $boards  = $built !== null ? $built->count - min(array_map(static fn (Assembly $a): int => $a->done, $built->assemblies) ?: [0]) : absint($_POST['boards'] ?? 0);
         // D-1475: the time given was that of all boards of this completion — divided by them — or of one.
         $minutes = $minutes !== null ? Stopwatch::perBoard((float) $minutes, sanitize_key((string) ($_POST['time_for'] ?? '')) === 'all', $boards) : null;
-        $done    = $this->service->finishBuild($order, $boards, $today, $categories, $minutes, $place > 0 ? $place : null);
+        $done    = $fitAll
+            ? $this->service->fitAllAndFinish($order, $boards, $today, $categories, $minutes)
+            : $this->service->finishBuild($order, $boards, $today, $categories, $minutes, $place > 0 ? $place : null);
 
         if ($done['act'] !== null) {
             $back['act'] = $done['act'];

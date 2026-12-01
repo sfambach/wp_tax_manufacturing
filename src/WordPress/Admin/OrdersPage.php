@@ -82,6 +82,10 @@ final class OrdersPage
     public const BULK_BACK = 'taxmod_manufacturing_back';
     /** Stefan 01.12. 06:40 «Es gibt keinen Weg, um zurück nach Tests zu gehen. Weder als Mehrfachaktion noch als Button.» */
     public const BULK_BACK_TEST = 'taxmod_manufacturing_back_test';
+    /** Stefan 01.12. 06:59: the row's steps as icons — dashicons, each with its tooltip. */
+    private const ICON_BACK    = 'arrow-left-alt';
+    private const ICON_FORWARD = 'arrow-right-alt';
+    private const ICON_CANCEL  = 'dismiss';
     /** D-1611: every step has its way back, as a button and as a bulk action — here «Test» → «Bau». */
     public const BULK_BACK_BUILD = 'taxmod_manufacturing_back_build';
 
@@ -953,10 +957,12 @@ final class OrdersPage
         // D-1611: back out of «Bau» while nothing is fitted; once fitted, refused with its reason.
         if ($order->step === 'order_building') {
             $to       = $name[$this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned'];
+            // Stefan 01.12. 06:59 «Buttons verwenden, Pfeil nach links, Pfeil nach rechts … Kreuz für Abbrechen»: icons, each with its tooltip.
             $buttons .= self::isFitted($order)
-                ? self::refused('← ' . $to, __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing'))
+                ? ListPage::iconButton(self::ICON_BACK, '← ' . $to, disabled: __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing'))
                 : $this->dialogForm('back', $order, '← ' . $to, sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $to),
-                    esc_html__('Der Auftrag geht einen Schritt zurück; Reservierungen und Gebinde bleiben.', 'taxmod-manufacturing'), tooltip: sprintf(__('Zurück nach «%s».', 'taxmod-manufacturing'), $to));
+                    esc_html__('Der Auftrag geht einen Schritt zurück; Reservierungen und Gebinde bleiben.', 'taxmod-manufacturing'), self::ICON_BACK, tooltip: sprintf(__('Zurück nach «%s».', 'taxmod-manufacturing'), $to));
+            $buttons .= $order->kit ? '' : $this->fitFinishDialog($order);
         }
 
         // D-1608, D-1611: «Test» → «Bau» from the list too; the action itself refuses once a board is tested (CD-7: the list reads no boards).
@@ -1018,8 +1024,8 @@ final class OrdersPage
                 esc_html__('Der Auftrag kommt zurück in «Offen», mit dem Stand seiner Stücke.', 'taxmod-manufacturing'), tooltip: __('Abgebrochenen oder fehlgeschlagenen Auftrag zurückholen, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'));
         }
 
-        // Prüftor 21.11. (a): «Abbrechen» asks first, opened by the standard delete icon.
-        return $buttons . $this->cancelDialog($order, ListPage::ICON_DELETE);
+        // Prüftor 21.11. (a): «Abbrechen» asks first. Stefan 01.12. 06:59 «Kreuz oder so für Abbrechen»: nothing is deleted, so no bin.
+        return $buttons . $this->cancelDialog($order, self::ICON_CANCEL);
     }
 
     /**
@@ -1117,6 +1123,32 @@ final class OrdersPage
         ]);
 
         return is_string($chooser) ? $chooser : '';
+    }
+
+    /**
+     * Stefan 01.12. 06:59: «→ In Test» from the list — every open board fully fitted and completed in one act; the dialog asks
+     * what is still missing: the time, and the Material-Kategorie of a board material not made yet.
+     */
+    private function fitFinishDialog(BuildOrder $order): string
+    {
+        $open       = $order->count - min(array_map(static fn (Assembly $a): int => $a->done, $order->assemblies) ?: [0]);
+        $categories = implode('', array_map(fn (Assembly $a): string => $this->categoryChooser($order, $a), $order->assemblies));
+        $minutes    = $this->service->canPrice()
+            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit aller Stücke (Minuten)', 'taxmod-manufacturing') . ' '
+                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? (string) round(Stopwatch::minutes($order, ManufacturingService::now()), 2) : '', ['required' => true, 'size' => 8]) . '</label></div>'
+                . '<input type="hidden" name="time_for" value="all">'
+            : '';
+        $body = '<div>' . esc_html(sprintf(_n('%d offenes Stück wird voll bestückt und abgeschlossen.', '%d offene Stücke werden voll bestückt und abgeschlossen.', $open, 'taxmod-manufacturing'), $open)) . '</div>'
+            . $minutes
+            . ($categories === '' ? '' : '<div class="taxmod-mf-field">' . esc_html__('Material-Kategorie', 'taxmod-manufacturing') . ' ' . $categories . '</div>')
+            . '<div class="description">' . esc_html__('Bucht den Verbrauch aus dem Gebinde und legt die Stücke ungeprüft auf «Test». Fehlt im Gebinde etwas, geschieht nichts und der Grund wird genannt. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
+
+        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+            . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => ''])
+            . ListPage::dialogAction('taxmod-mf-fitfinish-' . $order->id, __('In Test', 'taxmod-manufacturing') . ' →', sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), __('Alles bestücken und in Test', 'taxmod-manufacturing'), $order->label),
+                $body, 'do', 'fit_finish', __('Bestücken und abschließen', 'taxmod-manufacturing'), '', self::ICON_FORWARD,
+                tooltip: __('Alle Stücke voll bestücken, abschließen und auf «Test» legen.', 'taxmod-manufacturing'))
+            . '</form>';
     }
 
     private static function finishFormId(BuildOrder $order): string
