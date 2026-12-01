@@ -19,7 +19,7 @@ require __DIR__ . '/lib/seed.php';
 
 try {
     $written = taxmod_mf_seed();
-} catch (ManufacturingSeedRefused $e) {
+} catch (SeedRefused $e) {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(2);
 }

@@ -16,6 +16,8 @@ $modeller  = getenv('TAXMOD_ROOT') ?: '/home/user/wp-taxonomy-modeler';
 define('WP_USE_THEMES', false);
 
 require rtrim($wordpress, '/') . '/wp-load.php';
+// The page is drawn outside wp-admin, where WordPress loads its form helpers (get_submit_button) only for admin requests.
+require_once ABSPATH . 'wp-admin/includes/template.php';
 require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
 require __DIR__ . '/../../vendor/autoload.php';
 
