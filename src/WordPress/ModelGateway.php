@@ -175,6 +175,32 @@ final class ModelGateway
     }
 
     /**
+     * D-1619 F2: stand-ins that differ in one key value whose rule is «nearest», nearest first, each with the deviation in the
+     * screen's words; a modeller without the rules answers nothing.
+     *
+     * @param array<int, list<int>> $candidates record → candidates
+     * @return array<int, array<int, array{have: string, want: string}>> record → candidate → the differing value of each
+     */
+    public function nearKeyValuesOf(array $candidates): array
+    {
+        if ($candidates === [] || ! method_exists($this->door, 'nearKeyValuesOf')) {
+            return [];
+        }
+
+        $answer = $this->ask(fn (): array => $this->door->nearKeyValuesOf($candidates));
+        $out    = [];
+
+        // mixed: the door answers a plain array; a foreign value is dropped rather than trusted.
+        foreach ($answer as $record => $others) {
+            foreach (is_array($others) ? $others : [] as $other => $words) {
+                $out[(int) $record][(int) $other] = ['have' => (string) ($words['have'] ?? ''), 'want' => (string) ($words['want'] ?? '')];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * «Review nötig» on records made with only what could be derived (D-1255); a modeller before 0.2.44 has no such mark.
      *
      * @param list<int> $records

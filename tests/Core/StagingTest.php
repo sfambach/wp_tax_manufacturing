@@ -64,7 +64,7 @@ final class StagingTest extends TestCase
         self::assertSame([45559 => [60843 => 5.0]], Staging::substitutes([45559 => 1.0, 45842 => 0.0], $nodes, $box, [45559, 45842, 43907], $alike));
     }
 
-    /** D-1540, Stefan 21.11.: a stand-in with the same key values of its category comes first; D-1619: without one, the same group. */
+    /** D-1540, Stefan 21.11.: only a stand-in with the same key values of its category — D-1619 F2: or one the model finds near (Stefan 01.12. 13:47). */
     public function testOnlyCandidatesWithTheSameKeyValuesStandIn(): void
     {
         $nodes = [45559 => 7, 60843 => 7, 60844 => 7];
@@ -72,8 +72,9 @@ final class StagingTest extends TestCase
         $free  = [7 => [60843 => 5.0, 60844 => 8.0]];
 
         self::assertSame([45559 => [60844 => 8.0]], Staging::substitutes([45559 => 1.0], $nodes, $box, [45559], [45559 => [60844]]));
-        // D-1619: none with the same key values — then the same group, the most first (was: nothing, D-1540).
-        self::assertSame([45559 => [60844 => 8.0, 60843 => 5.0]], Staging::substitutes([45559 => 1.0], $nodes, $box, [45559], []));
+        // D-1619 F2, Stefan 01.12. «ganz ohne macht keinen Sinn. Dann haben wir eine riesenlange Liste»: none alike and none near —
+        // nothing (was, D-1619 INFERRED: the whole group). What is near reaches this as `$alike` from the model.
+        self::assertSame([], Staging::substitutes([45559 => 1.0], $nodes, $box, [45559], []));
         self::assertSame([], Staging::substitutes([45559 => 1.0], [45559 => 7, 60843 => 9], [60843 => 5.0], [45559], []));
         self::assertSame([45559 => [60843]], Staging::standIns([45559 => 1.0], [45559 => 7], $free, [45559], [45559 => [60843]]));
     }

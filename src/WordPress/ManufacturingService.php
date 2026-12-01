@@ -363,9 +363,41 @@ final class ManufacturingService
         }
 
         $nodes = array_map('intval', $this->model->nodesOf(array_values(array_unique([...array_keys($missing), ...array_keys($content)]))));
-        $alike = $this->model->sameKeyValuesOf(Staging::candidates($missing, $nodes, $content, $needed));
 
-        return Staging::substitutes($missing, $nodes, $content, $needed, $alike);
+        return Staging::substitutes($missing, $nodes, $content, $needed, $this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed)));
+    }
+
+    /** @var array<int, array<int, array{have: string, want: string}>> missing thing → near stand-in → its deviation (D-1619 F2) */
+    private array $deviations = [];
+
+    /**
+     * D-1540 with D-1619 F2: the candidates with the same key values; for a material none has, those the model finds near,
+     * nearest first — their deviation is kept for {@see self::deviationOf()}.
+     *
+     * @param array<int, list<int>> $candidates missing thing → candidates
+     * @return array<int, list<int>>
+     */
+    private function alikeOrNear(array $candidates): array
+    {
+        $alike = $this->model->sameKeyValuesOf($candidates);
+        $near  = $this->model->nearKeyValuesOf(array_diff_key($candidates, $alike));
+
+        foreach ($near as $thing => $others) {
+            $alike[$thing] = array_keys($others);
+            $this->deviations[$thing] = $others + ($this->deviations[$thing] ?? []);
+        }
+
+        return $alike;
+    }
+
+    /**
+     * D-1619 F2: how a near stand-in differs from the missing material, in the screen's words; null for one with the same key values.
+     *
+     * @return array{have: string, want: string}|null
+     */
+    public function deviationOf(int $thing, int $other): ?array
+    {
+        return $this->deviations[$thing][$other] ?? null;
     }
 
     public const THINGS_IN_STOCK_FILTER = 'taxmod_stock_things_in_stock';
@@ -433,8 +465,7 @@ final class ManufacturingService
             }
         }
 
-        $alike    = $this->model->sameKeyValuesOf(Staging::candidates($missing, $owner, $pool, $needed));
-        $standIns = Staging::standIns($missing, $nodes, $free, $needed, $alike);
+        $standIns = Staging::standIns($missing, $nodes, $free, $needed, $this->alikeOrNear(Staging::candidates($missing, $owner, $pool, $needed)));
         $places   = $standIns === [] ? [] : $this->placesOf(array_values(array_unique(array_merge(...array_values($standIns)))), (int) $box);
         $out      = [];
 
