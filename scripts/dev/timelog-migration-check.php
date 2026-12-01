@@ -94,6 +94,15 @@ if ($s->hasField('order_test_worked')) {
 
 delete_option(ManufacturingService::TIMES_MOVED_OPTION);
 $before = $times->logsOf([$order->id])[$order->id]->totals(ManufacturingService::now());
+
+echo "== 0. Anonymous writes nothing (CD-5) ==\n";
+// Prüftor 01.12.: an anonymous admin-ajax heartbeat runs admin_init too — the move must wait for somebody who may manufacture.
+wp_set_current_user(0);
+do_action('admin_init');
+$pruefe(get_option(ManufacturingService::TIMES_MOVED_OPTION, '') === '', 'an anonymous admin_init does not move the times');
+$pruefe($times->logsOf([$order->id])[$order->id]->totals(ManufacturingService::now()) == $before, '… and writes no entry');
+wp_set_current_user(1);
+
 $moved  = $service->moveTimesToEntries();
 $after  = $times->logsOf([$order->id])[$order->id]->totals(ManufacturingService::now());
 
