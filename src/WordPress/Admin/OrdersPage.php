@@ -1315,14 +1315,14 @@ final class OrdersPage
         $this->projects ??= $this->service->projects();
         $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
         $revisions = $this->service->revisionsOfProjects(array_keys($this->projects));
-        $node      = $this->service->structure()->node('board_revision');
         $rows      = '';
 
         foreach (ProjectOverview::rows($this->projects, $boxes) as $row) {
             $project = $row['project'];
             $open    = array_filter($orders, static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed());
-            $orderLinks = implode(', ', array_map(fn (BuildOrder $o): string => '<a href="' . esc_url($this->url(['auftrag' => $o->id])) . '">' . esc_html($o->label) . '</a>', $open));
-            $revisionLinks = implode(', ', array_map(static fn (array $r): string => '<a href="' . esc_url(BareBoardPage::recordUrl($node, $r['revision'])) . '">'
+            // Stefan 01.12.: one entry per line, and a revision opens in the module's own «Revisionen», not in the model.
+            $orderLinks = implode('<br>', array_map(fn (BuildOrder $o): string => '<a href="' . esc_url($this->url(['auftrag' => $o->id])) . '">' . esc_html($o->label) . '</a>', $open));
+            $revisionLinks = implode('<br>', array_map(fn (array $r): string => '<a href="' . esc_url($this->url(['tab' => 'revisions', 'revision' => $r['revision']])) . '">'
                 . esc_html($r['board_label'] . ' · ' . $r['revision_label']) . '</a>', $revisions[$project] ?? []));
             $rows .= ListPage::row('taxmod-mf-projects', (string) $project, [
                 esc_html($row['label']),
@@ -1359,21 +1359,26 @@ final class OrdersPage
         $canMake   = $this->service->canMakeBareBoard();
         $revNode   = $structure->node('board_revision');
         $boardNode = $structure->node('board');
-        $bareNode  = $structure->hasNode('bare_board') ? $structure->node('bare_board') : 0;
+        $only      = absint($_GET['revision'] ?? 0);
         $rows      = '';
         $count     = 0;
 
         foreach ($revisions as $project => $list) {
             foreach ($list as $r) {
+                if ($only > 0 && $r['revision'] !== $only) {
+                    continue;
+                }
+
                 $made  = $bare[$r['revision']] ?? 0;
+                $open  = $made > 0 ? $this->service->materialUrl($made) : null;
                 ++$count;
                 $rows .= ListPage::row('taxmod-mf-revisions', (string) $r['revision'], [
                     esc_html($this->projects[$project] ?? '#' . $project),
                     '<a href="' . esc_url(BareBoardPage::recordUrl($boardNode, $r['board'])) . '">' . esc_html($r['board_label']) . '</a>',
                     '<a href="' . esc_url(BareBoardPage::recordUrl($revNode, $r['revision'])) . '">' . esc_html($r['revision_label']) . '</a>',
-                    $made > 0 && $bareNode > 0
-                        ? '<a href="' . esc_url(BareBoardPage::recordUrl($bareNode, $made)) . '">' . esc_html__('ja', 'taxmod-manufacturing') . '</a>'
-                        : esc_html__('nein', 'taxmod-manufacturing'),
+                    // Stefan 29.11.: a material opens in the Lager module, never in the model.
+                    $made === 0 ? esc_html__('nein', 'taxmod-manufacturing')
+                        : ($open === null ? esc_html__('ja', 'taxmod-manufacturing') : '<a href="' . esc_url($open) . '">' . esc_html__('ja', 'taxmod-manufacturing') . '</a>'),
                 ], $made === 0 && $canMake ? ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision'])) : '', '');
             }
         }
@@ -1382,7 +1387,9 @@ final class OrdersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('Keine Revisionen. Eine Revision entsteht am Bauplan eines Projekts.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return ListPage::listBar(sprintf(_n('%d Revision', '%d Revisionen', $count, 'taxmod-manufacturing'), $count))
+        $all = $only > 0 ? '<div class="alignleft actions">' . ListPage::button(__('Alle Revisionen', 'taxmod-manufacturing'), $this->url(['tab' => 'revisions'])) . '</div>' : '';
+
+        return ListPage::listBar(sprintf(_n('%d Revision', '%d Revisionen', $count, 'taxmod-manufacturing'), $count), $all)
             . ListPage::table([
             [__('Projekt', 'taxmod-manufacturing')],
             [__('Bauplan', 'taxmod-manufacturing')],
