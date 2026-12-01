@@ -395,7 +395,10 @@ final class StagingSection
 
         // Stefan 01.12. 08:36: the picker offers the project's places too (`within`, D-1582); the taken row reads the same source,
         // or a stock chosen there finds no place and the row stays empty.
-        foreach ($this->service->placesOf([$thing], (int) $order->box, $this->service->projectOfBox($order->box))[$thing] ?? [] as $place => $there) {
+        // D-1582: like the picker, an order of a project may take what lies in its own box too.
+        $project = $this->service->projectOfBox($order->box);
+
+        foreach ($this->service->placesOf([$thing], $project > 0 ? 0 : (int) $order->box, $project)[$thing] ?? [] as $place => $there) {
             if (($chosen === 0 || $place === $chosen) && ! in_array($thing . ':' . $place, $shown, true)) {
                 $out[$target['thing']][] = ['kind' => in_array($place, $foreign, true) ? 'foreign' : 'free', 'thing' => $thing, 'place' => $place,
                     'there' => $there, 'quantity' => min($amount > 0.0 ? $amount : max($target['missing'], 0.0), $there), 'line' => 0, 'position' => $position];
@@ -467,10 +470,21 @@ final class StagingSection
             'except'    => $project > 0 ? 0 : (int) $order->box,
             'within'    => $project,
             'quantity'  => max($missing, 0.0),
+            'label'     => __('Bestand hinzufügen', 'taxmod-manufacturing'),
+            /* translators: %s: the position's material */
+            'title'     => sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$wanted] ?? '#' . $wanted),
         ]);
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-assign">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
-            . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'position' => (string) $position, 'tab' => $this->tab])
+        $form = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-assign">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
+            . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'position' => (string) $position, 'tab' => $this->tab]);
+
+        // D-1619, Stefan 01.12. «überall immer nur diesen einen Dialog … auch beim Bestand hinzufügen»: the stock's picker opens the
+        // modeller's tree dialog itself; a chosen stock is taken at once (assign.js), as before with «Übernehmen».
+        if (defined(\TaxmodStock\WordPress\Admin\MaterialPicker::class . '::OPENS_TREE')) {
+            return $form . $picker . '</form>';
+        }
+
+        return $form
             . ListPage::dialogAction($key . '-dialog', __('Bestand hinzufügen', 'taxmod-manufacturing'), sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$wanted] ?? '#' . $wanted), $picker, 'do', 'assign', __('Übernehmen', 'taxmod-manufacturing'),
                 // D-1539, Stefan 20.11. 21:23 «der Dialog ist zu klein»: the modeller's wide dialog, from 0.2.192 on.
                 ...(version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.192', '>=') ? ['wide' => true] : []))
@@ -499,10 +513,21 @@ final class StagingSection
             'except'    => (int) $order->box,
             'within'    => $project,
             'quantity'  => max($missing, 1.0),
+            'label'     => __('Bestand hinzufügen …', 'taxmod-manufacturing'),
+            /* translators: %s: the position's material */
+            'title'     => sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$thing] ?? '#' . $thing),
+            // D-1615: this one books, so the tree dialog asks with its own button before the form goes.
+            'ok'        => __('Ins Gebinde umbuchen', 'taxmod-manufacturing'),
         ]);
+        $form    = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-addstock">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
+            . $this->hidden(['action' => $this->action, 'do' => 'add_stock', 'order' => (string) $order->id, 'position' => (string) $position, 'tab' => $this->tab]);
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-addstock">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
-            . $this->hidden(['action' => $this->action, 'do' => 'add_stock', 'order' => (string) $order->id, 'position' => (string) $position, 'tab' => $this->tab])
+        // D-1619: the one tree dialog, no dialog of its own around it.
+        if (defined(\TaxmodStock\WordPress\Admin\MaterialPicker::class . '::OPENS_TREE')) {
+            return $form . $picker . '</form>';
+        }
+
+        return $form
             . ListPage::dialogAction($key . '-dialog', __('Bestand hinzufügen …', 'taxmod-manufacturing'), sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$thing] ?? '#' . $thing),
                 $picker . '<p class="description">' . esc_html__('Der gewählte Bestand wird sofort ins Gebinde umgebucht, mit diesem Auftrag als Bezug.', 'taxmod-manufacturing') . '</p>',
                 'do', 'add_stock', __('Ins Gebinde umbuchen', 'taxmod-manufacturing'), '', ListPage::ICON_NEW,
