@@ -2058,6 +2058,21 @@ final class ManufacturingService
         return array_combine($places, array_map(static fn (int $place): string => $names[$place] ?? '#' . $place, $places));
     }
 
+    /** The path of the Sparte a made material lies in, below Hardware («Erweiterungskarten › Sonstiges»); null outside it. */
+    public function sparteOf(int $material): ?string
+    {
+        $root  = $this->structure()->node('hardware');
+        $node  = $this->model->nodesOf([$material])[$material] ?? null;
+        $tree  = $node === null ? [] : $this->model->tree($root);
+        $names = [];
+
+        for ($at = $node; $at !== null && $at !== $root && isset($tree[$at]); $at = $tree[$at]['parent']) {
+            array_unshift($names, $tree[$at]['name']);
+        }
+
+        return $names === [] ? null : implode(' › ', $names);
+    }
+
     /**
      * The Sparte to suggest for a revision without its material yet: where another revision of the same board lies (D-1261).
      */

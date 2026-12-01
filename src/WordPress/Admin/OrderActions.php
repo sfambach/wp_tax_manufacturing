@@ -680,6 +680,27 @@ final class OrderActions
         }
 
         $this->saveFittings($order, $today);
+        $this->saveCategories($built);
+    }
+
+    /**
+     * Stefan 01.12. «die Materialkategorie speichert nicht»: the chooser stands in the master data, so its 💾 makes the
+     * material in the chosen Sparte (D-1261, the same as D-1600 «Fertigmaterial erzeugen») — the Sparte is where the record
+     * lies, nothing else stores it. In the head's act, so one undo takes it back.
+     */
+    private function saveCategories(BuildOrder $built): void
+    {
+        if ($built->step !== 'order_building' || ! $this->service->canReceive()) {
+            return;
+        }
+
+        $chosen = array_filter(array_map('absint', (array) ($_POST['category'] ?? [])));
+
+        foreach ($built->assemblies as $assembly) {
+            if (isset($chosen[$assembly->id]) && $this->service->existingMaterial($assembly->revision, $built->kit) === null) {
+                $this->service->materialFor($assembly->revision, $chosen[$assembly->id], $built->kit);
+            }
+        }
     }
 
     /**
