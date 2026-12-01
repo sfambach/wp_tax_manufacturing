@@ -1143,7 +1143,7 @@ final class OrdersPage
 
             if ($functions) {
                 $name    = $row['position'] === 0 ? __('Platine', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '') . ' · ' . ($labels[$row['thing']] ?? '#' . $row['thing']);
-                $cells[] = '<span class="taxmod-mf-nowrap">'
+                $cells[] = '<span class="taxmod-mf-functions">'
                     . ($scrap && ! $row['unused'] ? $this->scrapRow($order, $assembly, (int) $row['position'], $name, array_sum($outside[$row['thing']] ?? [])) : '')
                     . ($staging !== null && ! $row['unused'] ? $staging->addStock($order, (int) $row['thing'], (int) $row['position'], $labels, (float) $row['missing']) : '')
                     . '</span>';
