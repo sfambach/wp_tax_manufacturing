@@ -45,6 +45,12 @@ try {
     exit(0);
 }
 
+// D-1611 (Live-Check 80): «In Test →» is a bulk action of «Bau» too, sent with the list's form.
+$bulk = (new ReflectionMethod(\TaxmodManufacturing\WordPress\Admin\OrdersPage::class, 'fitFinishBulk'))->invoke(new \TaxmodManufacturing\WordPress\Admin\OrdersPage());
+$html = implode('', array_map(static fn (array $ask): string => $ask[1], $bulk));
+$pruefe(count($bulk) === 1 && str_contains($html, 'value="' . \TaxmodManufacturing\WordPress\Admin\OrdersPage::BULK_FIT_FINISH . '"')
+    && str_contains($html, 'form="taxmod-mf-bulk"'), 'the bulk choice «In Test →» sends the list form');
+
 // Refused without the time: nothing written.
 if ($service->canPrice() && $candidates !== []) {
     $before = $state($service->order($candidates[0]->id));

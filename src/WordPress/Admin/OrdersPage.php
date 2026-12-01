@@ -88,6 +88,8 @@ final class OrdersPage
     private const ICON_CANCEL  = 'dismiss';
     /** D-1611: every step has its way back, as a button and as a bulk action — here «Test» → «Bau». */
     public const BULK_BACK_BUILD = 'taxmod_manufacturing_back_build';
+    /** D-1616 with D-1611 (Live-Check 80): «In Test →» as a button and as a bulk action — every open piece fitted, then finished. */
+    public const BULK_FIT_FINISH = 'taxmod_manufacturing_fit_finish';
 
     public const STEPPING = [self::BULK_STAGING, self::BULK_BUILDING, self::BULK_BACK];
 
@@ -113,7 +115,7 @@ final class OrdersPage
 
     public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
 
-    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP];
+    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -221,7 +223,7 @@ final class OrdersPage
             . ListPage::bulkBar(self::FORM, self::NONCE, $this->bulkChoices($tab),
                 sprintf(_n('%d Auftrag', '%d Aufträge', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
                 // Live check 21.11. C3: the rows no longer open (Stefan 21.11. 10:32 «aufklappen weg»), so «Expand all» went with them (D-1183).
-                false);
+                false, $tab === 'order_building' ? $this->fitFinishBulk() : []);
 
         if ($tab === 'boxes') {
             return $html . $this->projectList($orders, $boxes);
@@ -1299,6 +1301,26 @@ final class OrdersPage
             . '</form>';
     }
 
+    /**
+     * D-1616 as a bulk action (Live-Check 80): the ticked orders in «Bau» fitted fully and finished, each with the same time per
+     * piece. No category is asked: that is chosen per revision, at the row's «In Test →».
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function fitFinishBulk(): array
+    {
+        $switch  = 'taxmod-mf-bulk-fitfinish';
+        $minutes = $this->service->canPrice()
+            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit je Stück (Minuten)', 'taxmod-manufacturing') . ' '
+                . ListPage::field(InputKind::Line, 'minutes', '', ['required' => true, 'size' => 8, 'form' => self::FORM]) . '</label></div>'
+            : '';
+        $body = $minutes . '<div class="description">' . esc_html__('Jeder markierte Auftrag wird voll bestückt, der Verbrauch aus seinem Gebinde gebucht und seine Stücke ungeprüft auf «Test» gelegt. Fehlt bei einem etwas, braucht er die Kategorie für ein neues Material, oder ist es ein Kit, bleibt er in Bau und wird genannt. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
+        $label = __('In Test', 'taxmod-manufacturing') . ' →';
+
+        return [$switch => [$label, ListPage::dialogAction($switch, $label, __('Alles bestücken und in Test: markierte Aufträge', 'taxmod-manufacturing'),
+            $body, 'action', self::BULK_FIT_FINISH, __('Bestücken und abschließen', 'taxmod-manufacturing'), self::FORM)]];
+    }
+
     private function listCategoryChooser(BuildOrder $order, Assembly $assembly): string
     {
         $chooser = apply_filters(\Taxmod\WordPress\Plugin::NODE_CHOOSER_FILTER, '', [
@@ -1742,6 +1764,8 @@ final class OrdersPage
             'stepped'      => __('Die gewählten Aufträge sind weitergestellt.', 'taxmod-manufacturing'),
             'stepped_back_fitted' => __('Schon bestückt, nicht zurückgestellt; erst die Bestückung auf 0 setzen:', 'taxmod-manufacturing'),
             'back_refused'  => __('Nicht zurückgestellt, bitte einzeln öffnen, der Grund steht am Knopf:', 'taxmod-manufacturing'),
+            'fit_finish_refused' => __('Nicht in Test gelegt (Fehlteil im Gebinde, Kategorie für ein neues Material fehlt, oder Kit), bitte einzeln öffnen:', 'taxmod-manufacturing'),
+            'fit_finished'  => __('Die markierten Aufträge sind voll bestückt und liegen ungeprüft auf «Test».', 'taxmod-manufacturing'),
             'stepped_short' => __('Mit Fehlteilen nicht in Bau gegangen, bitte einzeln mit Grund in Bau geben:', 'taxmod-manufacturing'),
             'reordered' => __('Fehlendes als Bedarf im Einkauf angelegt.', 'taxmod-manufacturing'),
             'nothing_missing' => __('Es fehlt nichts, was nirgends am Lager liegt.', 'taxmod-manufacturing'),
