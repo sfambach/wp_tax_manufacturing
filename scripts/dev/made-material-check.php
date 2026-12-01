@@ -1,7 +1,7 @@
 <?php declare(strict_types=1);
 /**
- * D-1600: a board revision's record offers «Fertigmaterial erzeugen» (and «Kit-Material erzeugen» where the model knows the art),
- * only to who may manufacture, and the material made is the one the first finished piece would get.
+ * D-1600: a board revision's page in Fertigung offers «Fertigmaterial erzeugen» (and «Kit-Material erzeugen» where the model knows
+ * the art), only to who may manufacture, and the material made is the one the first finished piece would get.
  *
  *     php scripts/dev/made-material-check.php [path/to/wordpress]
  *
@@ -36,15 +36,15 @@ if (! $service->canReceive() || ! $service->structure()->hasNode('board_revision
     exit(0);
 }
 
-$node    = $service->structure()->node('board_revision');
-$labels  = array_column(MadeMaterialPage::action([], $node, 1), 'label');
+$labels  = array_column(MadeMaterialPage::actions(1), 'label');
 $pruefe(in_array('Fertigmaterial erzeugen', $labels, true), 'a revision offers «Fertigmaterial erzeugen»');
 $pruefe(in_array('Kit-Material erzeugen', $labels, true) === $service->canKit(), '«Kit-Material erzeugen» only where the model knows the art «Kit»');
-$pruefe(MadeMaterialPage::action([], $node + 1, 1) === [], 'no button at another node');
+// Stefan 01.12.: process buttons live in the Logistik module, never at the record in the model.
+$pruefe(apply_filters('taxmod_record_actions', [], $service->structure()->node('board_revision'), 1) === [], 'no button at the record in the model');
 
 Rights::ensureRoles();
 wp_set_current_user((int) wp_insert_user(['user_login' => '__mm_stock', 'user_pass' => wp_generate_password(), 'role' => 'taxmod_stock']));
-$pruefe(MadeMaterialPage::action([], $node, 1) === [], 'no button for who may not manufacture');
+$pruefe(MadeMaterialPage::actions(1) === [], 'no button for who may not manufacture');
 wp_set_current_user(1);
 
 try {

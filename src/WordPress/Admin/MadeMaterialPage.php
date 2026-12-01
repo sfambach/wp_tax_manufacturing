@@ -7,8 +7,8 @@ use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
 /**
- * D-1600, his choice 30.11. «A: Knopf an der Revision»: two buttons at a board revision's record — «Fertigmaterial erzeugen»
- * and «Kit-Material erzeugen» — a small page that asks for the Sparte once, and the act that makes (or finds) the material
+ * D-1600, his choice 30.11. «A: Knopf an der Revision»: two buttons at a board revision — on its page in Fertigung since
+ * Stefan 01.12., no longer at the record in the model — «Fertigmaterial erzeugen» and «Kit-Material erzeugen» — a small page that asks for the Sparte once, and the act that makes (or finds) the material
  * and opens it in the stock. Same way as {@see BareBoardPage} (D-1572).
  *
  * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/fertigung/konzept.md
@@ -21,33 +21,33 @@ final class MadeMaterialPage
 
     public static function boot(): void
     {
-        add_filter('taxmod_record_actions', [self::class, 'action'], 10, 3);
         add_action('admin_menu', [self::class, 'register'], 20);
         add_action('admin_post_' . self::ACTION, [self::class, 'handle']);
     }
 
     /**
-     * @param array<int, array<string, mixed>> $actions
-     * @return array<int, array<string, mixed>>
+     * The buttons on the revision's page in Fertigung (Stefan 01.12.: process buttons live in the module, not at the record).
+     *
+     * @return list<array{label: string, url: string, title: string}>
      */
-    public static function action(array $actions, int $nodeId, int $recordId): array
+    public static function actions(int $revision): array
     {
         $service = new ManufacturingService();
 
-        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) || ! $service->canReceive() || $nodeId !== $service->structure()->node('board_revision')) {
-            return $actions;
+        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) || ! $service->canReceive()) {
+            return [];
         }
 
-        $actions[] = [
+        $actions = [[
             'label' => self::title(false),
-            'url'   => self::pageUrl($recordId, false),
+            'url'   => self::pageUrl($revision, false),
             'title' => __('Legt die bestückte Platine als Material an, mit Verweis auf diese Revision — ohne Bestand', 'taxmod-manufacturing'),
-        ];
+        ]];
 
         if ($service->canKit()) {
             $actions[] = [
                 'label' => self::title(true),
-                'url'   => self::pageUrl($recordId, true),
+                'url'   => self::pageUrl($revision, true),
                 'title' => __('Legt das Kit als Material an, mit Verweis auf diese Revision — ohne Bestand', 'taxmod-manufacturing'),
             ];
         }
@@ -60,7 +60,7 @@ final class MadeMaterialPage
         return add_query_arg(['page' => self::PAGE, 'revision' => $revision, 'kit' => $kit ? 1 : 0], admin_url('admin.php'));
     }
 
-    /** A page without a menu entry: it is reached from the record's buttons only. */
+    /** A page without a menu entry: it is reached from the revision page's buttons only. */
     public static function register(): void
     {
         add_submenu_page('taxmod', self::title(false), '', \Taxmod\WordPress\Rights::MANUFACTURE, self::PAGE, static function (): void {
@@ -78,7 +78,7 @@ final class MadeMaterialPage
 
         $service = new ManufacturingService();
         $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
-        $back    = BareBoardPage::recordUrl($service->structure()->node('board_revision'), $revision);
+        $back    = ProjectPages::revisionUrl($revision);
         $failed  = sanitize_text_field(wp_unslash((string) ($_GET['fehler'] ?? '')));
         $html    = ListPage::recordHead(__('Revision', 'taxmod-manufacturing'), $name, $back, __('Zurück zur Revision', 'taxmod-manufacturing'));
 

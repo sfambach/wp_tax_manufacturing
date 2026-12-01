@@ -174,8 +174,37 @@ final class OrdersPage
                 . ' <a href="' . esc_url($this->url(['tab' => 'boxes'])) . '">' . esc_html__('Zu den Projekten', 'taxmod-manufacturing') . '</a></p></div>';
         }
 
+        // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: a project and a revision open on the module's own page.
+        $revision = $this->tab() === 'revisions' ? absint($_GET['revision'] ?? 0) : 0;
+        $project  = $this->tab() === 'boxes' ? absint($_GET['projekt'] ?? 0) : 0;
+
+        if ($revision > 0) {
+            $board = $this->service->boardsOfRevisions([$revision])[$revision] ?? 0;
+
+            return $html . ($board > 0 ? $this->pages()->revision($revision, $this->createFor($this->service->projectOfBoard($board)))
+                : '<div class="notice notice-error"><p>' . esc_html(sprintf(__('#%s ist keine Revision eines Bauplans.', 'taxmod-manufacturing'), $revision)) . '</p></div>' . $this->revisionList());
+        }
+
         if ($this->tab() === 'revisions') {
             return $html . $this->revisionList();
+        }
+
+        if ($project > 0) {
+            $this->projects ??= $this->service->projects();
+
+            if (! isset($this->projects[$project])) {
+                return $html . '<div class="notice notice-error"><p>' . esc_html(sprintf(__('#%s ist kein Projekt.', 'taxmod-manufacturing'), $project)) . '</p></div>';
+            }
+
+            try {
+                $open = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
+            } catch (ManufacturingError $error) {
+                return $html . '<div class="notice notice-error"><p>' . esc_html($this->message($error)) . '</p></div>';
+            }
+
+            $orders = $open === [] ? '<p>—</p>' : '<ul>' . implode('', array_map(fn (BuildOrder $o): string => '<li><a href="' . esc_url($this->url(['auftrag' => $o->id])) . '">' . esc_html($o->label) . '</a></li>', $open)) . '</ul>';
+
+            return $html . $this->pages()->project($project, $this->createFor($project), $this->revisionList($project), $orders);
         }
 
         try {
@@ -1504,12 +1533,12 @@ final class OrdersPage
             $revisionLinks = implode('<br>', array_map(fn (array $r): string => '<a href="' . esc_url($this->url(['tab' => 'revisions', 'revision' => $r['revision']])) . '">'
                 . esc_html($r['board_label'] . ' · ' . $r['revision_label']) . '</a>', $revisions[$project] ?? []));
             $rows .= ListPage::row('taxmod-mf-projects', (string) $project, [
-                esc_html($row['label']),
+                '<a href="' . esc_url(ProjectPages::projectUrl($project)) . '">' . esc_html($row['label']) . '</a>',
                 $row['boxes'] === [] ? '—' : esc_html(implode(', ', $row['boxes'])),
                 esc_html($row['pieces'] === null ? '—' : ListPage::number($row['pieces'], 2)),
                 $revisionLinks === '' ? '—' : $revisionLinks,
                 $orderLinks === '' ? '—' : $orderLinks,
-            ], isset($this->boards[$project]) ? $this->createAction($project, ProjectOverview::onlyBox($row)) : '', '');
+            ], ListPage::openButton(ProjectPages::projectUrl($project)) . (isset($this->boards[$project]) ? ' ' . $this->createAction($project, ProjectOverview::onlyBox($row)) : ''), '');
         }
 
         if ($rows === '') {
@@ -1529,36 +1558,30 @@ final class OrdersPage
      * Stefan 26.11. «A»: every revision of every plan in one list — its project, plan, whether its bare board is a material,
      * and «Platinenmaterial erzeugen» (D-1572) where it is not yet.
      */
-    private function revisionList(): string
+    private function revisionList(int $onlyProject = 0): string
     {
         $this->projects ??= $this->service->projects();
-        $structure = $this->service->structure();
-        $revisions = $this->service->revisionsOfProjects(array_keys($this->projects));
+        $revisions = $this->service->revisionsOfProjects($onlyProject > 0 ? [$onlyProject] : array_keys($this->projects));
         $bare      = $this->service->bareBoards();
         $canMake   = $this->service->canMakeBareBoard();
-        $revNode   = $structure->node('board_revision');
-        $boardNode = $structure->node('board');
-        $only      = absint($_GET['revision'] ?? 0);
         $rows      = '';
         $count     = 0;
 
         foreach ($revisions as $project => $list) {
             foreach ($list as $r) {
-                if ($only > 0 && $r['revision'] !== $only) {
-                    continue;
-                }
-
                 $made  = $bare[$r['revision']] ?? 0;
                 $open  = $made > 0 ? $this->service->materialUrl($made) : null;
+                $page  = ProjectPages::revisionUrl($r['revision']);
                 ++$count;
+                // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: project and revision open here, never in the model.
                 $rows .= ListPage::row('taxmod-mf-revisions', (string) $r['revision'], [
-                    esc_html($this->projects[$project] ?? '#' . $project),
-                    '<a href="' . esc_url(BareBoardPage::recordUrl($boardNode, $r['board'])) . '">' . esc_html($r['board_label']) . '</a>',
-                    '<a href="' . esc_url(BareBoardPage::recordUrl($revNode, $r['revision'])) . '">' . esc_html($r['revision_label']) . '</a>',
+                    '<a href="' . esc_url(ProjectPages::projectUrl($project)) . '">' . esc_html($this->projects[$project] ?? '#' . $project) . '</a>',
+                    esc_html($r['board_label']),
+                    '<a href="' . esc_url($page) . '">' . esc_html($r['revision_label']) . '</a>',
                     // Stefan 29.11.: a material opens in the Lager module, never in the model.
                     $made === 0 ? esc_html__('nein', 'taxmod-manufacturing')
                         : ($open === null ? esc_html__('ja', 'taxmod-manufacturing') : '<a href="' . esc_url($open) . '">' . esc_html__('ja', 'taxmod-manufacturing') . '</a>'),
-                ], $made === 0 && $canMake ? ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision'])) : '', '');
+                ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision'])) : ''), '');
             }
         }
 
@@ -1566,15 +1589,31 @@ final class OrdersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('Keine Revisionen. Eine Revision entsteht am Bauplan eines Projekts.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        $all = $only > 0 ? '<div class="alignleft actions">' . ListPage::button(__('Alle Revisionen', 'taxmod-manufacturing'), $this->url(['tab' => 'revisions'])) . '</div>' : '';
-
-        return ListPage::listBar(sprintf(_n('%d Revision', '%d Revisionen', $count, 'taxmod-manufacturing'), $count), $all)
+        return ListPage::listBar(sprintf(_n('%d Revision', '%d Revisionen', $count, 'taxmod-manufacturing'), $count))
             . ListPage::table([
             [__('Projekt', 'taxmod-manufacturing')],
             [__('Bauplan', 'taxmod-manufacturing')],
             [__('Revision', 'taxmod-manufacturing')],
             [__('Platine', 'taxmod-manufacturing'), '6em'],
         ], $rows);
+    }
+
+    private function pages(): ProjectPages
+    {
+        return new ProjectPages($this->service, $this);
+    }
+
+    /** «+ Auftrag» for one project, its box filled in when it has exactly one (D-1325); nothing for a project without a plan. */
+    private function createFor(int $project): string
+    {
+        if ($project <= 0) {
+            return '';
+        }
+
+        $this->boards ??= $this->service->boardsOfProjects(array_keys($this->projects ??= $this->service->projects()));
+        $boxes        = $this->service->boxesOf($project);
+
+        return isset($this->boards[$project]) ? $this->createAction($project, count($boxes) === 1 ? (int) array_key_first($boxes) : 0) : '';
     }
 
     /** «+ Auftrag»; from a project box (D-1325) with its project and the box filled in. */

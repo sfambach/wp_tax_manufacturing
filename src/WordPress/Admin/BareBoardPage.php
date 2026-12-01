@@ -20,30 +20,22 @@ final class BareBoardPage
 
     public static function boot(): void
     {
-        add_filter('taxmod_record_actions', [self::class, 'action'], 10, 3);
         add_action('admin_menu', [self::class, 'register'], 20);
         add_action('admin_post_' . self::ACTION, [self::class, 'handle']);
     }
 
     /**
-     * @param array<int, array<string, mixed>> $actions
-     * @return array<int, array<string, mixed>>
+     * The button on the revision's page in Fertigung (Stefan 01.12.: process buttons live in the module, not at the record).
+     *
+     * @return array{label: string, url: string, title: string}
      */
-    public static function action(array $actions, int $nodeId, int $recordId): array
+    public static function action(int $revision): array
     {
-        $service = new ManufacturingService();
-
-        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) || ! $service->canMakeBareBoard() || $nodeId !== $service->structure()->node('board_revision')) {
-            return $actions;
-        }
-
-        $actions[] = [
+        return [
             'label' => __('Platinenmaterial erzeugen', 'taxmod-manufacturing'),
-            'url'   => self::pageUrl($recordId),
+            'url'   => self::pageUrl($revision),
             'title' => __('Legt die nackte Platine als Material an, mit Verweis auf diese Revision', 'taxmod-manufacturing'),
         ];
-
-        return $actions;
     }
 
     /** The page that asks once before the board material of a revision is made. */
@@ -52,7 +44,7 @@ final class BareBoardPage
         return admin_url('admin.php?page=' . self::PAGE . '&revision=' . $revision);
     }
 
-    /** A page without a menu entry: it is reached from the buttons only (record, Fertigung › «Revisionen»). */
+    /** A page without a menu entry: it is reached from the buttons only (Fertigung › «Revisionen» and a revision's page). */
     public static function register(): void
     {
         add_submenu_page('taxmod', __('Platinenmaterial erzeugen', 'taxmod-manufacturing'), '', \Taxmod\WordPress\Rights::MANUFACTURE, self::PAGE, static function (): void {
@@ -72,7 +64,7 @@ final class BareBoardPage
         $service = new ManufacturingService();
         $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
         $failed  = sanitize_text_field(wp_unslash((string) ($_GET['fehler'] ?? '')));
-        $html    = ListPage::recordHead(__('Revision', 'taxmod-manufacturing'), $name, self::recordUrl($service->structure()->node('board_revision'), $revision), __('Zurück zur Revision', 'taxmod-manufacturing'));
+        $html    = ListPage::recordHead(__('Revision', 'taxmod-manufacturing'), $name, ProjectPages::revisionUrl($revision), __('Zurück zur Revision', 'taxmod-manufacturing'));
 
         if ($failed !== '') {
             $html .= '<div class="notice notice-error inline"><p>' . esc_html($failed) . '</p></div>';
@@ -82,7 +74,7 @@ final class BareBoardPage
 
         if ($have > 0) {
             return self::framed($html . '<p>' . esc_html__('Zu dieser Revision gibt es schon eine Platine.', 'taxmod-manufacturing') . '</p>'
-                . ListPage::toolbar([ListPage::button(__('Platine öffnen', 'taxmod-manufacturing'), self::recordUrl($service->structure()->node('bare_board'), $have), true)]));
+                . ListPage::toolbar([ListPage::button(__('Platine öffnen', 'taxmod-manufacturing'), $service->materialUrl($have) ?? self::recordUrl($service->structure()->node('bare_board'), $have), true)]));
         }
 
         return self::framed($html
@@ -91,7 +83,7 @@ final class BareBoardPage
             . '<p>' . esc_html__('Legt unter «Platinen» ein Material an: gleicher Name, die Bilder der Revision, «für Revision» zeigt hierher. Rückgängig über Undo.', 'taxmod-manufacturing') . '</p>'
             . ListPage::toolbar([
                 ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), '', true),
-                ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), self::recordUrl($service->structure()->node('board_revision'), $revision)),
+                ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), ProjectPages::revisionUrl($revision)),
             ])
             . '</form>');
     }
@@ -114,7 +106,8 @@ final class BareBoardPage
             self::back($revision, (new OrdersPage())->message($error));
         }
 
-        wp_safe_redirect(self::recordUrl($service->structure()->node('bare_board'), $board));
+        // Stefan 29.11.: a material opens in the Lager module, never in the model.
+        wp_safe_redirect($service->materialUrl($board) ?? self::recordUrl($service->structure()->node('bare_board'), $board));
         exit;
     }
 
