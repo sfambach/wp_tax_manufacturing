@@ -1350,8 +1350,8 @@ final class OrdersPage
         $categories = implode('', array_map(fn (Assembly $a): string => array_key_exists($a->revision, $this->materials) && $this->materials[$a->revision] === null
             ? $this->listCategoryChooser($order, $a) : '', $order->assemblies));
         $minutes    = $this->service->canPrice()
-            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit aller Stücke (Minuten)', 'taxmod-manufacturing') . ' '
-                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? (string) round($this->service->recordedMinutes($order), 2) : '', ['required' => true, 'size' => 8]) . '</label></div>'
+            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit aller Stücke', 'taxmod-manufacturing') . ' '
+                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? TimeText::clock($this->service->recordedMinutes($order)) : '', ['required' => true, 'size' => 8, 'placeholder' => '1:30:00']) . '</label></div>'
                 . '<input type="hidden" name="time_for" value="all">'
             : '';
         $body = '<div>' . esc_html(sprintf(_n('%d offenes Stück wird voll bestückt und abgeschlossen.', '%d offene Stücke werden voll bestückt und abgeschlossen.', $open, 'taxmod-manufacturing'), $open)) . '</div>'
@@ -1377,10 +1377,10 @@ final class OrdersPage
     {
         $switch  = 'taxmod-mf-bulk-fitfinish';
         $minutes = $this->service->canPrice()
-            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit je Stück (Minuten)', 'taxmod-manufacturing') . ' '
+            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit je Stück', 'taxmod-manufacturing') . ' '
                 // Live-Check 81: not «required» — the field hangs on the list form while its dialog is shut, and a required hidden
                 // field stops «Anwenden» before the dialog opens. The server refuses an empty time instead.
-                . ListPage::field(InputKind::Line, 'minutes', '', ['size' => 8, 'form' => self::FORM]) . '</label></div>'
+                . ListPage::field(InputKind::Line, 'minutes', '', ['size' => 8, 'form' => self::FORM, 'placeholder' => '0:07:30']) . '</label></div>'
             : '';
         $body = $minutes . '<div class="description">' . esc_html__('Jeder markierte Auftrag wird voll bestückt, der Verbrauch aus seinem Gebinde gebucht und seine Stücke ungeprüft auf «Test» gelegt. Fehlt bei einem etwas, braucht er die Kategorie für ein neues Material, oder ist es ein Kit, bleibt er in Bau und wird genannt. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
         $label = __('In Test', 'taxmod-manufacturing') . ' →';
@@ -1511,19 +1511,21 @@ final class OrdersPage
         $timed    = $this->service->canTime();
         $recorded = $timed ? $this->service->recordedMinutes($order) : 0.0;
         $forAll   = $recorded > 0.0;
-        $value    = $forAll ? round($recorded, 2) : $last;
+        $value    = $forAll ? $recorded : $last;
         $label    = match (true) {
-            $timed      => $order->kit ? __('Packzeit', 'taxmod-manufacturing') : __('Produktionszeit', 'taxmod-manufacturing'),
+            $forAll     => $order->kit ? __('Packzeit aller Kits', 'taxmod-manufacturing') : __('Produktionszeit aller Stücke', 'taxmod-manufacturing'),
             $order->kit => __('Packzeit je Kit', 'taxmod-manufacturing'),
             default     => __('Produktionszeit je Stück', 'taxmod-manufacturing'),
         };
-        $scope    = $timed ? '<div class="taxmod-mf-field"><label>' . esc_html__('Zeit gilt für', 'taxmod-manufacturing') . ' ' . SelectMarkup::of('time_for', [
+        // Stefan 01.12. 18:04: «alle Stücke» is the preset; with recorded time the time is that of all boards of this completion, no choice.
+        $scope    = ! $timed ? '' : ($forAll
+            ? '<input type="hidden" name="time_for" value="all"><div>' . esc_html(sprintf(__('Aus den Zeiteinträgen: %s, wird auf die abgeschlossenen Stücke geteilt und mit dem Abschluss abgerechnet.', 'taxmod-manufacturing'), TimeText::clock($recorded))) . '</div>'
+            : '<div class="taxmod-mf-field"><label>' . esc_html__('Zeit gilt für', 'taxmod-manufacturing') . ' ' . SelectMarkup::of('time_for', [
                 'all' => $order->kit ? __('alle Kits dieses Abschlusses (wird geteilt)', 'taxmod-manufacturing') : __('alle Stücke dieses Abschlusses (wird geteilt)', 'taxmod-manufacturing'),
                 'one' => $order->kit ? __('ein Kit', 'taxmod-manufacturing') : __('ein Stück', 'taxmod-manufacturing'),
-            ], $forAll ? 'all' : 'one', false) . '</label></div>'
-            . ($forAll ? '<div>' . esc_html(sprintf(__('Erfasst mit der Zeitmessung: %s h. Wird mit dem Abschluss auf 0 gesetzt.', 'taxmod-manufacturing'), Stopwatch::clock($recorded))) . '</div>' : '') : '';
+            ], 'all', false) . '</label></div>');
 
-        return '<div class="taxmod-mf-field"><label>' . esc_html($label) . ' ' . ListPage::field(InputKind::Decimal, 'minutes', $value === null ? '' : (string) round($value, 2), ['required' => true, 'size' => 6]) . ' ' . esc_html__('Minuten', 'taxmod-manufacturing') . '</label></div>'
+        return '<div class="taxmod-mf-field"><label>' . esc_html($label) . ' ' . ListPage::field(InputKind::Line, 'minutes', $value === null ? '' : TimeText::clock($value), ['required' => true, 'size' => 8, 'placeholder' => '1:30:00']) . '</label></div>'
             . $scope
             /* translators: 1: wage per hour, 2: set-up hours per order */
             . '<div class="description">' . esc_html(sprintf($order->kit
@@ -1942,7 +1944,7 @@ final class OrdersPage
             'sparte_needed'            => __('Für das erste fertige Stück dieser Revision bitte die Material-Kategorie wählen.', 'taxmod-manufacturing'),
             /* translators: %s: what was typed */
             'not_a_duration'           => sprintf(__('«%s» ist keine Zeit, die das Feld versteht. Beispiele: 1:30, 90 min, 1,5 h.', 'taxmod-manufacturing'), $error->detail),
-            'not_an_amount'            => __('Die Produktionszeit je Stück fehlt oder ist keine Zahl ab 0 (Minuten, z. B. 12 oder 7,5).', 'taxmod-manufacturing'),
+            'not_an_amount'            => __('Die Produktionszeit fehlt oder ist keine Zeit ab 0 (z. B. 1:30:00, 90 min oder 7,5 für Minuten).', 'taxmod-manufacturing'),
             'text_needed'              => $error->detail === 'reason' ? __('Bitte einen Grund für das Verschrotten angeben; nichts gebucht.', 'taxmod-manufacturing') : __('Bitte eintragen, was beim Test aufgefallen ist; nichts gebucht.', 'taxmod-manufacturing'),
             /* translators: %s: asked > ready */
             'not_ready_to_finish'      => sprintf(__('So viele Stücke sind nicht voll bestückt und offen (%s).', 'taxmod-manufacturing'), $error->detail),
