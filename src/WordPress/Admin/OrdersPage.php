@@ -658,7 +658,9 @@ final class OrdersPage
 
             if ($category !== '') {
                 $rows[] = ['label' => __('Material-Kategorie', 'taxmod-manufacturing') . $name, 'control' => $category,
-                    'hint' => __('Wo das fertige Stück im Katalog angelegt wird. Gilt beim ersten «Fertigung abschließen».', 'taxmod-manufacturing')];
+                    'hint' => __('Wo das fertige Stück im Katalog angelegt wird. 💾 legt das Material dort an, ohne Bestand.', 'taxmod-manufacturing')];
+            } elseif (($made = $this->madeIn($order, $assembly)) !== '') {
+                $rows[] = ['label' => __('Material-Kategorie', 'taxmod-manufacturing') . $name, 'control' => $made];
             }
 
             if ($this->service->structure()->hasField('assembly_note')) {
@@ -1113,10 +1115,25 @@ final class OrdersPage
             'name'        => 'category[' . $assembly->id . ']',
             'root'        => $this->service->structure()->node('hardware'),
             'preselected' => $this->service->suggestedSparte($assembly->revision) ?? 0,
-            'form'        => self::finishFormId($order),
+            'form'        => self::headFormId($order),
         ]);
 
         return is_string($chooser) ? $chooser : '';
+    }
+
+    /** Once the material is made, the Material-Kategorie it lies in, shown with a link to the material — changed there. */
+    private function madeIn(BuildOrder $order, Assembly $assembly): string
+    {
+        $material = $this->service->canReceive() ? $this->service->existingMaterial($assembly->revision, $order->kit) : null;
+        $sparte   = $material === null ? null : $this->service->sparteOf($material);
+
+        if ($sparte === null) {
+            return '';
+        }
+
+        $open = $this->service->materialUrl($material);
+
+        return esc_html($sparte) . ($open === null ? '' : ' · <a href="' . esc_url($open) . '">' . esc_html__('Material öffnen', 'taxmod-manufacturing') . '</a>');
     }
 
     private static function finishFormId(BuildOrder $order): string
@@ -1152,7 +1169,7 @@ final class OrdersPage
         $body = $order->kit ? $this->kitBody($order, $max, $done, $categories, $labels) : '<div>' . esc_html(sprintf(__('Voll bestückt und offen: %1$d. Abgeschlossen sind %2$d von %3$d.', 'taxmod-manufacturing'), $max, $done, $order->count)) . '</div>'
             . '<div class="taxmod-mf-field"><label>' . esc_html__('Stücke abschließen', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
             . $this->minutesField($order)
-            . ($categories === [] ? '' : '<div>' . esc_html__('Die Material-Kategorie des Stücks steht in den Stammdaten.', 'taxmod-manufacturing') . '</div>')
+            . ($categories === [] ? '' : '<div>' . esc_html__('Die Material-Kategorie des Stücks fehlt noch: oben in den Stammdaten wählen und 💾.', 'taxmod-manufacturing') . '</div>')
             . $this->systemsLines($categories, $labels)
             . '<div class="description">' . esc_html__('Bucht den Verbrauch ihrer Teile aus dem Gebinde und legt die Stücke ungeprüft auf den Platz «Test». Weniger als alle: der Rest bleibt in Bau, Gebinde und Reservierungen bleiben. Alle: der Auftrag geht in «Test». Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
 
@@ -1201,7 +1218,7 @@ final class OrdersPage
             . '<div class="taxmod-mf-field"><label>' . esc_html__('Kits abschließen', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
             . '<div class="taxmod-mf-field"><label>' . esc_html__('Lagerplatz der Kits', 'taxmod-manufacturing') . ' ' . SelectMarkup::of('place', $places, null, false, '', ['required' => 'required']) . '</label></div>'
             . $this->minutesField($order)
-            . ($categories !== [] ? '<div>' . esc_html__('Die Material-Kategorie des Kits steht in den Stammdaten.', 'taxmod-manufacturing') . '</div>' : '')
+            . ($categories !== [] ? '<div>' . esc_html__('Die Material-Kategorie des Kits fehlt noch: oben in den Stammdaten wählen und 💾.', 'taxmod-manufacturing') . '</div>' : '')
             // D-1460 for kits too (his word 19.11. 07:01).
             . $this->systemsLines($categories, $labels)
             . '<div class="description">' . esc_html__('Bucht den Verbrauch von Platine und Teilen aus dem Gebinde und legt die Kits auf den gewählten Platz. Weniger als alle: der Rest bleibt in Bau. Alle: der Auftrag ist fertiggestellt. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
