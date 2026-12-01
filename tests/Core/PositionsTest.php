@@ -45,4 +45,16 @@ final class PositionsTest extends TestCase
     {
         self::assertSame('order_failed', Positions::orderStep($this->order('order_failed', 1, 1), [1 => ['state' => 'passed']]));
     }
+
+    public function testFinishedFollowsTheDerivedStep(): void
+    {
+        $tested = [1 => ['state' => 'passed', 'tested_on' => '2026-11-29'], 2 => ['state' => 'passed', 'tested_on' => '2026-11-30']];
+
+        self::assertSame('2026-11-30', Positions::derive($this->order('order_test', 2, 2), $tested)->finished);
+        self::assertNull(Positions::derive($this->order('order_test', 2, 2), [1 => ['state' => 'passed'], 2 => ['state' => 'passed']])->finished);
+
+        $stored = new BuildOrder(500, 'A', 100, 2, 'order_done', 900, '2026-11-18', '2026-11-20', [new Assembly(600, 305, [], [], 0, 2)]);
+        self::assertSame('2026-11-20', Positions::derive($stored, $tested)->finished);
+        self::assertNull(Positions::derive($stored, [1 => ['state' => 'untested'], 2 => ['state' => 'passed']])->finished);
+    }
 }
