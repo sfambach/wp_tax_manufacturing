@@ -26,7 +26,8 @@
 
     document.addEventListener('submit', function (event) {
         var form = event.target;
-        if (!form.classList || !form.classList.contains('taxmod-mf-assign')) {
+        // D-1615: «Bestand hinzufügen» in the fitting books, so it waits for its button — but takes what is marked the same way.
+        if (!form.classList || !(form.classList.contains('taxmod-mf-assign') || form.classList.contains('taxmod-mf-addstock'))) {
             return;
         }
         var thing = form.querySelector('.taxmod-material-search-out[data-part=thing]');

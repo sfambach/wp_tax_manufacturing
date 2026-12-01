@@ -93,6 +93,10 @@ final class OrderActions
                 $back['msg'] = $this->pick(absint($_POST['order'] ?? 0), $today, $back, $action === OrdersPage::BULK_RESERVE);
             } elseif (in_array($action, OrdersPage::FITTING, true)) {
                 $back['msg'] = $this->fitBulk(absint($_POST['order'] ?? 0), $action, $today, $back);
+            } elseif ($action === OrdersPage::BULK_SCRAP) {
+                $back['msg'] = $this->scrap(absint($_POST['order'] ?? 0), $today, $back);
+            } elseif ($action === OrdersPage::CANCEL_SCRAP) {
+                $back['msg'] = $this->cancelScrap(absint($_POST['order'] ?? 0), $back);
             } elseif (in_array($action, TestSection::ACTIONS, true)) {
                 $back['msg'] = $this->test(absint($_POST['order'] ?? 0), $action, $today, $back);
             } elseif ($action === StagingSection::CHANGE || $action === StagingSection::RELEASE) {
@@ -108,6 +112,7 @@ final class OrderActions
                     'readd'    => $this->readd($order, $today, $back),
                     'back'     => $this->stepBack($order, $back),
                     'assign'   => $this->assign($order, $today, $back),
+                    'add_stock' => $this->addStock($order, $today, $back),
                     'reorder'  => $this->reorder($order, $back),
                     'round'    => $this->round($order, $today, $back),
                     'staging'  => $this->step($order, 'order_staging', $today, $back),
@@ -179,8 +184,8 @@ final class OrderActions
 
     /**
      * The fitting of every board of the order, sent with the master data by its one 💾 (his report 17.11. «button chaos»: one
-     * save). Fields are named per assembly: `fitted[assembly][position]`, `unused[assembly][]`, `scrap[assembly][position]`,
-     * `note[assembly]`, `scrap_reason[assembly]`.
+     * save). Fields are named per assembly: `fitted[assembly][position]`, `unused[assembly][]`, `note[assembly]`. Scrap is a
+     * dialog of its own per position (D-1615).
      */
     private function saveFittings(int $order, string $today): void
     {
@@ -191,23 +196,110 @@ final class OrderActions
         foreach (array_unique([...array_keys($sent), ...array_keys($notes)]) as $assembly) {
             $assembly = absint($assembly);
             $fitted   = [];
-            $scrap    = [];
 
             foreach ((array) ($sent[$assembly] ?? []) as $position => $pieces) {
                 $fitted[absint($position)] = $decimal($pieces);
-            }
-
-            foreach ((array) ($_POST['scrap'][$assembly] ?? []) as $position => $pieces) {
-                $scrap[absint($position)] = $decimal($pieces);
             }
 
             $unused = array_values(array_filter(array_map('absint', (array) ($_POST['unused'][$assembly] ?? []))));
             $note   = isset($notes[$assembly]) ? sanitize_text_field(wp_unslash((string) $notes[$assembly])) : null;
 
             $this->service->updateAssembly($order, $assembly, $fitted, $unused, null, null, $note, $today);
-            // After the counts, which check themselves before booking anything: scrap is its own booking (D-1302).
-            $this->service->bookScrap($order, $assembly, $scrap, sanitize_text_field(wp_unslash((string) ($_POST['scrap_reason'][$assembly] ?? ''))), $today);
         }
+    }
+
+    /**
+     * D-1615: the dialog «Ausschuss» of one position (or of the ticked positions of a board): per line pieces and reason,
+     * `scrap_qty[]` / `scrap_reason[]`, and `replace` for the replacement from stock. One act; its number comes back.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function scrap(int $order, string $today, array &$back): string
+    {
+        $back['auftrag'] = $order;
+        $decimal         = static fn (mixed $v): float => max(0.0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) $v))));
+        $reasons         = [];
+        $texts           = (array) ($_POST['scrap_reason'] ?? []);
+
+        foreach ((array) ($_POST['scrap_qty'] ?? []) as $i => $pieces) {
+            $reasons[] = [$decimal($pieces), sanitize_text_field(wp_unslash((string) ($texts[$i] ?? '')))];
+        }
+
+        $row       = sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? '')));
+        $positions = $row !== '' ? [absint($row)] : array_values(array_unique(array_map('absint', (array) ($_POST['selected'] ?? []))));
+        $short     = 0.0;
+        $act       = null;
+
+        if ($positions === []) {
+            return 'nothing_picked';
+        }
+
+        // Several ticked positions: the same pieces and reasons for each — one act all the same (D-1605).
+        $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($order, $positions, $reasons, $today, &$short): void {
+            foreach ($positions as $position) {
+                $short += $this->service->scrapPosition($order, absint($_POST['assembly'] ?? 0), $position, $reasons, isset($_POST['replace']), $today)['short'];
+            }
+        });
+        $act = $answer['act'] ?? null;
+
+        if ($act !== null) {
+            $back['act'] = (int) $act;
+        }
+
+        if ($short > 0.0) {
+            $back['ohne'] = (string) $short;
+
+            return 'scrapped_short';
+        }
+
+        return isset($_POST['replace']) ? 'scrapped_replaced' : 'scrapped_parts';
+    }
+
+    /**
+     * D-1615, D-1611: «Stornieren» on the head's scrap lines — one (`row`) or the ticked ones — with their replacement, one act.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function cancelScrap(int $order, array &$back): string
+    {
+        $back['auftrag'] = $order;
+        $row             = absint($_GET['row'] ?? 0);
+        $deals           = $row > 0 ? [$row] : array_values(array_filter(array_map('absint', (array) ($_POST['scrap_deal'] ?? []))));
+
+        if ($deals === []) {
+            return 'nothing_picked';
+        }
+
+        $act = $this->service->cancelScraps($order, $deals);
+
+        if ($act !== null) {
+            $back['act'] = $act;
+        }
+
+        return 'scrap_cancelled';
+    }
+
+    /**
+     * D-1615: «Bestand hinzufügen» in the fitting — the stock chosen in the material search goes into the box at once, the
+     * order as its Bezug, like «Umbuchen» in the staging (D-1601).
+     *
+     * @param array<string, string|int> $back
+     */
+    private function addStock(int $order, string $today, array &$back): string
+    {
+        $chosen          = (array) ($_POST['assign'] ?? []);
+        $thing           = absint($chosen['thing'] ?? 0);
+        $place           = absint($chosen['place'] ?? 0);
+        $qty             = (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($chosen['quantity'] ?? '0'))));
+        $back['auftrag'] = $order;
+
+        if ($thing === 0 || $place === 0 || $qty <= 0.0) {
+            return 'nothing_picked';
+        }
+
+        $this->service->bookPick($order, [['thing' => $thing, 'from' => $place, 'qty' => $qty]], $today);
+
+        return 'picked';
     }
 
     /**
@@ -682,6 +774,27 @@ final class OrderActions
         }
 
         $this->saveFittings($order, $today);
+        $this->saveCategories($built);
+    }
+
+    /**
+     * Stefan 01.12. «die Materialkategorie speichert nicht»: the chooser stands in the master data, so its 💾 makes the
+     * material in the chosen Sparte (D-1261, the same as D-1600 «Fertigmaterial erzeugen») — the Sparte is where the record
+     * lies, nothing else stores it. In the head's act, so one undo takes it back.
+     */
+    private function saveCategories(BuildOrder $built): void
+    {
+        if ($built->step !== 'order_building' || ! $this->service->canReceive()) {
+            return;
+        }
+
+        $chosen = array_filter(array_map('absint', (array) ($_POST['category'] ?? [])));
+
+        foreach ($built->assemblies as $assembly) {
+            if (isset($chosen[$assembly->id]) && $this->service->existingMaterial($assembly->revision, $built->kit) === null) {
+                $this->service->materialFor($assembly->revision, $chosen[$assembly->id], $built->kit);
+            }
+        }
     }
 
     /**

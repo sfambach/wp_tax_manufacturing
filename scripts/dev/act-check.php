@@ -16,6 +16,10 @@ if ($root === '' || ! is_readable($root . '/wp-load.php')) {
 
 define('WP_USE_THEMES', false);
 require $root . '/wp-load.php';
+require __DIR__ . '/../../vendor/autoload.php';
+require __DIR__ . '/lib/booted.php';
+
+taxmod_mf_require_booted('act-check');
 
 use Taxmod\WordPress\Admin\ListPage;
 

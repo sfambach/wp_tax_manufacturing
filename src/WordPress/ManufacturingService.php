@@ -275,9 +275,10 @@ final class ManufacturingService
 
     /**
      * Stefan 30.11. 20:31: what the order booked in the stock — consumptions and receipts, each with its date and per material
-     * what it moved; empty while the stock does not say.
+     * what it moved; empty while the stock does not say. D-1615: also its scraps, with reason, whether taken back, and the
+     * replacements picked for them (the stock names a replacement by the scrap as its Bezug).
      *
-     * @return list<array{date: string, kind: string, title: string, lines: array<int, float>}>
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
      */
     public function bookingsOf(int $order): array
     {
@@ -287,11 +288,14 @@ final class ManufacturingService
 
         $answer = apply_filters(self::BOOKINGS_FILTER, null, ['reference' => $order]);
         $out    = [];
+        $lines  = static fn (mixed $sent): array => array_map('floatval', is_array($sent) ? $sent : []);
 
         foreach (is_array($answer) ? $answer : [] as $deal) {
-            if (is_array($deal) && in_array($deal['kind'] ?? '', ['consumption', 'receipt'], true)) {
-                $out[] = ['date' => (string) ($deal['date'] ?? ''), 'kind' => (string) $deal['kind'], 'title' => (string) ($deal['title'] ?? ''),
-                    'lines' => array_map('floatval', is_array($deal['lines'] ?? null) ? $deal['lines'] : [])];
+            if (is_array($deal) && in_array($deal['kind'] ?? '', ['consumption', 'receipt', 'scrap'], true)) {
+                $out[] = ['deal' => (int) ($deal['deal'] ?? 0), 'date' => (string) ($deal['date'] ?? ''), 'kind' => (string) $deal['kind'], 'title' => (string) ($deal['title'] ?? ''),
+                    'lines' => $lines($deal['lines'] ?? null), 'reason' => (string) ($deal['reason'] ?? ''), 'cancelled' => (bool) ($deal['cancelled'] ?? false),
+                    'replacements' => array_values(array_map(static fn (array $r): array => ['deal' => (int) ($r['deal'] ?? 0), 'lines' => $lines($r['lines'] ?? null), 'cancelled' => (bool) ($r['cancelled'] ?? false)],
+                        array_filter(is_array($deal['replacements'] ?? null) ? $deal['replacements'] : [], 'is_array')))];
             }
         }
 
@@ -780,18 +784,30 @@ final class ManufacturingService
         return has_filter(self::SCRAP_FILTER);
     }
 
-    /**
-     * Books scrapped parts of one assembly out of the order's box (D-1302). The reason is «Ausschuss Fertigung» plus the
-     * optional extra reason.
-     *
-     * @param array<int, float> $pieces position → scrapped pieces; position 0 is the bare board
-     */
-    public function bookScrap(int $order, int $assembly, array $pieces, string $extra, string $today): bool
-    {
-        $pieces = array_filter($pieces, static fn (float $n): bool => $n > 0.0);
+    /** D-1615: the stock takes back a scrap and the replacement picked for it, each by its own Storno. */
+    public const CANCEL_LOSS_FILTER     = 'taxmod_stock_cancel_loss';
+    public const CANCEL_TRANSFER_FILTER = 'taxmod_stock_cancel_transfer';
 
-        if ($pieces === []) {
-            return false;
+    public function canCancelScrap(): bool
+    {
+        return has_filter(self::CANCEL_LOSS_FILTER) && has_filter(self::CANCEL_TRANSFER_FILTER) && has_filter(self::BOOKINGS_FILTER);
+    }
+
+    /**
+     * D-1615: scrap of one position, per reason one Vorgang «Defekt/Ausschuss» out of the order's box naming the order; with
+     * `$replace` the same pieces are picked into the box from the stock outside it — the most first, other projects' boxes last
+     * (D-1601) — naming the scrap as their Bezug, so its Storno finds them. All of it is one act (D-1605): it books whole or not
+     * at all. «Bestückt» stays (Stefan 01.12. 07:02): a scrapped part was never fitted.
+     *
+     * @param list<array{0: float, 1: string}> $reasons pieces and reason, per line of the dialog
+     * @return array{act: int|null, short: float} the act's number, and the pieces no stock was found for
+     */
+    public function scrapPosition(int $order, int $assembly, int $position, array $reasons, bool $replace, string $today): array
+    {
+        $reasons = array_values(array_filter($reasons, static fn (array $r): bool => $r[0] > 0.0));
+
+        if ($reasons === []) {
+            throw ManufacturingError::nothingSelected();
         }
 
         $built = $this->order($order);
@@ -807,26 +823,92 @@ final class ManufacturingService
 
         $things = array_column($this->assignedLists($built, $this->partsLists([$part->revision]))[$part->revision] ?? [], 'thing', 'id');
         $things[0] = $part->boardThing();
-        $lines  = [];
+        $thing  = (int) ($things[$position] ?? 0);
 
-        foreach ($pieces as $position => $n) {
-            if (isset($things[$position]) && $things[$position] > 0) {
-                $lines[$things[$position]] = ($lines[$things[$position]] ?? 0.0) + $n;
-            }
+        if ($thing <= 0) {
+            throw ManufacturingError::nothingSelected();
         }
 
-        $reason = __('Ausschuss Fertigung', 'taxmod-manufacturing') . ($extra === '' ? '' : ': ' . $extra);
-        $answer = apply_filters(self::SCRAP_FILTER, null, ['reference' => $order, 'place' => $built->box, 'lines' => $lines, 'reason' => $reason, 'title' => $built->label, 'date' => $today]);
+        $short  = 0.0;
+        $act    = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $thing, $reasons, $replace, $today, &$short): void {
+            $places = $replace ? ($this->placesOf([$thing], (int) $built->box)[$thing] ?? []) : [];
+            $foreign = $replace ? $this->foreignBoxes($built->box) : [];
 
+            foreach ($reasons as [$pieces, $extra]) {
+                $reason = __('Ausschuss Fertigung', 'taxmod-manufacturing') . ($extra === '' ? '' : ': ' . $extra);
+                $deal   = $this->stockAnswer(apply_filters(self::SCRAP_FILTER, null, ['reference' => $built->id, 'place' => $built->box, 'lines' => [$thing => $pieces], 'reason' => $reason, 'title' => $built->label, 'date' => $today]));
+
+                if (! $replace) {
+                    continue;
+                }
+
+                $lines = [];
+
+                foreach (Staging::spread($pieces, $places, null, $foreign) as $place => [, $take]) {
+                    if ($place > 0 && $take > 0.0) {
+                        $lines[]         = ['thing' => $thing, 'from' => $place, 'qty' => $take];
+                        $places[$place] -= $take;
+                        $pieces         -= $take;
+                    }
+                }
+
+                $places = array_filter($places, static fn (float $left): bool => $left > 1e-9);
+                $short += max(0.0, $pieces);
+
+                if ($lines !== []) {
+                    $this->stockAnswer(apply_filters(self::PICK_FILTER, null, ['reference' => $deal, 'place' => $built->box, 'lines' => $lines, 'title' => sprintf(__('Ersatz Ausschuss · %s', 'taxmod-manufacturing'), $built->label), 'date' => $today]));
+                }
+            }
+        })['act'];
+
+        return ['act' => $act, 'short' => $short];
+    }
+
+    /**
+     * D-1615, D-1611: takes the chosen scraps of the order back, each with the replacement picked for it, in one act — the
+     * replacement first, so a replacement already built in refuses the whole act with the stock's reason, nothing half done.
+     *
+     * @param list<int> $deals
+     */
+    public function cancelScraps(int $order, array $deals): ?int
+    {
+        if (! $this->canCancelScrap()) {
+            throw ManufacturingError::stockRefused(__('Das Lager bietet das Stornieren von Ausschuss noch nicht an.', 'taxmod-manufacturing'));
+        }
+
+        $own = array_filter($this->bookingsOf($order), static fn (array $b): bool => $b['kind'] === 'scrap' && ! $b['cancelled'] && in_array($b['deal'], $deals, true));
+
+        if ($own === []) {
+            throw ManufacturingError::nothingSelected();
+        }
+
+        $who = wp_get_current_user()->display_name;
+
+        return \Taxmod\WordPress\ModelDoor::inAct(function () use ($own, $who): void {
+            foreach ($own as $scrap) {
+                foreach ($scrap['replacements'] as $replacement) {
+                    if (! $replacement['cancelled']) {
+                        $this->stockAnswer(apply_filters(self::CANCEL_TRANSFER_FILTER, null, ['deal' => $replacement['deal'], 'who' => $who]));
+                    }
+                }
+
+                $this->stockAnswer(apply_filters(self::CANCEL_LOSS_FILTER, null, ['deal' => $scrap['deal'], 'who' => $who]));
+            }
+        })['act'];
+    }
+
+    /** The stock's answer to a booking: its Vorgang's id, else the refusal as the order's error. */
+    private function stockAnswer(mixed $answer): int // mixed: whatever the stock's filter answers, checked here
+    {
         if (is_wp_error($answer)) {
             throw ManufacturingError::stockRefused($answer->get_error_message());
         }
 
-        if ($answer === null) {
+        if (! is_int($answer)) {
             throw ManufacturingError::stockRefused(__('Das Lager hat nicht geantwortet.', 'taxmod-manufacturing'));
         }
 
-        return true;
+        return $answer;
     }
 
     public function canCut(): bool
@@ -2056,6 +2138,21 @@ final class ManufacturingService
         $names   = $places === [] ? [] : $this->labelsOf($places);
 
         return array_combine($places, array_map(static fn (int $place): string => $names[$place] ?? '#' . $place, $places));
+    }
+
+    /** The path of the Sparte a made material lies in, below Hardware («Erweiterungskarten › Sonstiges»); null outside it. */
+    public function sparteOf(int $material): ?string
+    {
+        $root  = $this->structure()->node('hardware');
+        $node  = $this->model->nodesOf([$material])[$material] ?? null;
+        $tree  = $node === null ? [] : $this->model->tree($root);
+        $names = [];
+
+        for ($at = $node; $at !== null && $at !== $root && isset($tree[$at]); $at = $tree[$at]['parent']) {
+            array_unshift($names, $tree[$at]['name']);
+        }
+
+        return $names === [] ? null : implode(' › ', $names);
     }
 
     /**

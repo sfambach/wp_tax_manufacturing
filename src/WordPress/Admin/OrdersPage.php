@@ -110,7 +110,12 @@ final class OrdersPage
 
     public const FITTING = [self::BULK_FIT_FULL, self::BULK_FIT_NONE, self::BULK_UNUSE, self::BULK_USE];
 
-    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS];
+    /** D-1615: scrap of positions in a dialog, and its Storno with the replacement from the head's «Gebucht». */
+    public const BULK_SCRAP = 'taxmod_manufacturing_scrap_parts';
+
+    public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
+
+    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -141,6 +146,8 @@ final class OrdersPage
         $version = (string) TAXMOD_MANUFACTURING_VERSION;
         wp_enqueue_style('taxmod-mf-page', plugins_url('assets/manufacturing.css', $base), [], $version);
         wp_enqueue_script('taxmod-mf-page', plugins_url('assets/manufacturing.js', $base), [], $version, true);
+        // D-1615: «Bestand hinzufügen» in the fitting uses the material search's script, whether the staging is drawn or not.
+        wp_enqueue_script('taxmod-mf-assign', plugins_url('assets/assign.js', $base), [], $version, true);
 
         // D-1373, D-1186: the page stands in the modeller's template, not in a frame of its own.
         // Live-Check 38: «Projekte» and «Revisionen» are no list of orders and carry their own name; an order's page stays «Aufträge».
@@ -551,6 +558,43 @@ final class OrdersPage
     }
 
     /**
+     * D-1615, D-1611: the order's scraps in the head — date, part, pieces, reason, replacement — each with «Stornieren», and ticked
+     * ones together. The ticks and buttons belong to a form of their own beside the head's (forms do not nest).
+     *
+     * @param list<array{deal: int, date: string, lines: array<int, float>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}> $scraps
+     * @return array{0: string, 1: string} the lines, and the form they send
+     */
+    private function scrapLines(BuildOrder $order, array $scraps): array
+    {
+        $form   = 'taxmod-mf-scrapcancel-' . $order->id;
+        $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $scraps)))));
+        $can    = $this->service->canCancelScrap();
+        $open   = 0;
+        $parts  = static fn (array $lines): string => implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($lines), $lines));
+        $items  = '';
+
+        foreach ($scraps as $scrap) {
+            $replaced = array_sum(array_map(static fn (array $r): float => $r['cancelled'] ? 0.0 : array_sum($r['lines']), $scrap['replacements']));
+            $live     = $can && ! $scrap['cancelled'];
+            $open    += $live ? 1 : 0;
+            $items   .= '<li>'
+                . ($live ? '<input type="checkbox" name="scrap_deal[]" value="' . esc_attr((string) $scrap['deal']) . '" form="' . esc_attr($form) . '" aria-label="' . esc_attr__('Auswählen', 'taxmod-manufacturing') . '"> ' : '')
+                . '<strong>' . esc_html(ListPage::dateCell($scrap['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($scrap['date'])) : $scrap['date']) . ':</strong> '
+                . esc_html($parts($scrap['lines']) . ($scrap['reason'] === '' ? '' : ' · ' . $scrap['reason']))
+                . ($replaced > 0.0 ? ' · ' . esc_html(sprintf(__('Ersatz %s umgebucht', 'taxmod-manufacturing'), ListPage::number($replaced))) : '')
+                . ($scrap['cancelled'] ? ' <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('storniert', 'taxmod-manufacturing') . '</span>' : '')
+                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Stornieren: Ausschuss zurück ins Gebinde, Ersatz zurück an seinen Platz', 'taxmod-manufacturing'), '', 'action', self::CANCEL_SCRAP, $form, '', add_query_arg('row', (string) $scrap['deal'], admin_url('admin-post.php'))) : '')
+                . '</li>';
+        }
+
+        $bulk = $open > 1 ? '<p>' . ListPage::button(__('Ausgewählte stornieren', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Die angehakten Ausschüsse samt Ersatz in einem Schritt stornieren.', 'taxmod-manufacturing')]) . '</p>' : '';
+
+        return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
+            $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+                . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab()]) . '</form>'];
+    }
+
+    /**
      * D-1376: the order's fields through the form renderer. Count and the board's revision change while it is «Angelegt»
      * (one revision per order for now), the box while it is open; the rest is shown.
      *
@@ -613,7 +657,8 @@ final class OrdersPage
 
         // Stefan 30.11. 20:31 «ich sehe nirgendwo, dass der Bestand Verbrauch gebucht wurde … es sollte hier ersichtlich sein»,
         // 20:35 «IDs … ein bisschen blöd»: what the stock booked for the order, by kind and day, per material what it moved.
-        $booked = in_array($order->step, ['order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true) ? \TaxmodManufacturing\Core\Booked::summary($this->service->bookingsOf($order->id)) : [];
+        $bookings = in_array($order->step, ['order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true) ? $this->service->bookingsOf($order->id) : [];
+        $booked   = \TaxmodManufacturing\Core\Booked::summary($bookings);
 
         if ($booked !== []) {
             $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $booked)))));
@@ -633,6 +678,15 @@ final class OrdersPage
                 )) . ':</strong> '
                 . esc_html(implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($b['lines']), $b['lines'])))
                 . '</li>', $booked)) . '</ul>'];
+        }
+
+        $scrapForm = '';
+        $scraps    = array_values(array_filter($bookings, static fn (array $b): bool => $b['kind'] === 'scrap'));
+
+        if ($scraps !== []) {
+            [$control, $scrapForm] = $this->scrapLines($order, $scraps);
+            $rows[] = ['label' => __('Ausschuss', 'taxmod-manufacturing'), 'control' => $control,
+                'hint' => __('«Stornieren» bucht den Ausschuss zurück ins Gebinde und den Ersatz zurück an seinen Platz, in einem Schritt.', 'taxmod-manufacturing')];
         }
 
         if ($this->service->structure()->hasField('order_due')) {
@@ -673,7 +727,8 @@ final class OrdersPage
                 : ['label' => __('Fertig', 'taxmod-manufacturing') . $name, 'control' => $text(sprintf(__('%1$d voll bestückt · %2$d von %3$d abgeschlossen', 'taxmod-manufacturing'), Demand::boardsFitted($demand[$assembly->id] ?? []), $assembly->done, $order->count)),
                     'hint' => __('Voll bestückte Stücke schließt oben «Fertigung abschließen» ab: Verbrauch buchen, Stücke ungeprüft auf «Test».', 'taxmod-manufacturing')];
 
-            // His question 18.11. «was ist Hinweis, Grund Ausschuss»: both belong to the fitting, so only to «In Fertigung».
+            // His question 18.11. «was ist Hinweis, Grund Ausschuss»: the note belongs to the fitting, so only to «In Fertigung»;
+            // scrap is a function of each position since D-1615.
             if ($order->step !== 'order_building') {
                 continue;
             }
@@ -682,25 +737,21 @@ final class OrdersPage
 
             if ($category !== '') {
                 $rows[] = ['label' => __('Material-Kategorie', 'taxmod-manufacturing') . $name, 'control' => $category,
-                    'hint' => __('Wo das fertige Stück im Katalog angelegt wird. Gilt beim ersten «Fertigung abschließen».', 'taxmod-manufacturing')];
+                    'hint' => __('Wo das fertige Stück im Katalog angelegt wird. 💾 legt das Material dort an, ohne Bestand.', 'taxmod-manufacturing')];
+            } elseif (($made = $this->madeIn($order, $assembly)) !== '') {
+                $rows[] = ['label' => __('Material-Kategorie', 'taxmod-manufacturing') . $name, 'control' => $made];
             }
 
             if ($this->service->structure()->hasField('assembly_note')) {
                 $rows[] = ['label' => __('Hinweis', 'taxmod-manufacturing') . $name, 'for' => $id . '-note-' . $a, 'control' => ListPage::field(InputKind::Line, 'note[' . $a . ']', $assembly->note, ['id' => $id . '-note-' . $a, 'size' => 40])];
             }
 
-            if ($order->box !== null && $this->service->canScrap()) {
-                $rows[] = ['label' => __('Grund Ausschuss', 'taxmod-manufacturing') . $name, 'for' => $id . '-scrap-' . $a, 'control' => ListPage::field(InputKind::Line, 'scrap_reason[' . $a . ']', '', ['id' => $id . '-scrap-' . $a, 'list' => 'taxmod-mf-scrap-reasons']),
-                    'hint' => __('Optional. Gilt für die Zahlen in der Spalte «Ausschuss» der Bestückung.', 'taxmod-manufacturing')];
-            }
         }
 
         return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab()])
             . ListPage::form($rows)
-            // Once, whatever the number of boards: an id stands once on a page.
-            . '<datalist id="taxmod-mf-scrap-reasons"><option value="' . esc_attr__('heruntergefallen', 'taxmod-manufacturing') . '"><option value="' . esc_attr__('defekt', 'taxmod-manufacturing') . '"><option value="' . esc_attr__('falsch bestückt', 'taxmod-manufacturing') . '"></datalist>'
-            . '</form>';
+            . '</form>' . $scrapForm;
     }
 
     /**
@@ -1059,7 +1110,11 @@ final class OrdersPage
         $count  = static fn (float $n): string => ListPage::number($n, 2);
         $boxed  = $order->box !== null;
         $form   = self::headFormId($order);
-        $scrap  = $boxed && $order->step === 'order_building' && $this->service->canScrap();
+        // D-1615: per position its functions — «Ausschuss …» and «Bestand hinzufügen …» — instead of a scrap column and a head field.
+        $functions = $boxed && $order->step === 'order_building' && ! $order->isClosed();
+        $scrap     = $functions && $this->service->canScrap();
+        $outside   = $scrap ? $this->service->placesOf(array_values(array_unique(array_column($rows, 'thing'))), (int) $order->box) : [];
+        $staging   = $functions ? new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()) : null;
         $bulk   = 'taxmod-mf-fitbulk-' . $assembly->id;
         // The gate 18.11.: from «Test» on the fitting is done; it is shown, not entered.
         $closed = $order->isClosed() || $order->step !== 'order_building';
@@ -1086,8 +1141,12 @@ final class OrdersPage
                 $row['unused'] ? '<span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('nicht verwendet', 'taxmod-manufacturing') . '</span>' . $kept : ($row['optional'] ? esc_html__('optional', 'taxmod-manufacturing') : ''),
             ];
 
-            if ($scrap) {
-                $cells[] = $row['position'] === 0 ? '' : ListPage::field(InputKind::Number, 'scrap[' . $a . '][' . $position . ']', '', ['form' => $form, 'label' => __('Ausschuss', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1']);
+            if ($functions) {
+                $name    = $row['position'] === 0 ? __('Platine', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '') . ' · ' . ($labels[$row['thing']] ?? '#' . $row['thing']);
+                $cells[] = '<span class="taxmod-mf-nowrap">'
+                    . ($scrap && ! $row['unused'] ? $this->scrapRow($order, $assembly, (int) $row['position'], $name, array_sum($outside[$row['thing']] ?? [])) : '')
+                    . ($staging !== null && ! $row['unused'] ? $staging->addStock($order, (int) $row['thing'], (int) $row['position'], $labels, (float) $row['missing']) : '')
+                    . '</span>';
             }
 
             // The gate 18.11.: a fitting that is only shown has no tick column.
@@ -1099,7 +1158,7 @@ final class OrdersPage
             [__('Referenz', 'taxmod-manufacturing')], [__('Teil', 'taxmod-manufacturing')], [__('Bedarf (Teile)', 'taxmod-manufacturing'), GridMarkup::NUMBER],
             [__('Bestückt (Teile)', 'taxmod-manufacturing')], [__('Im Gebinde', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Fehlt', 'taxmod-manufacturing'), GridMarkup::NUMBER],
             [__('Option', 'taxmod-manufacturing')],
-        ], $scrap ? [[__('Ausschuss', 'taxmod-manufacturing')]] : []), $grid, '', $closed ? '' : 'taxmod-mf-ticks');
+        ], $functions ? [[__('Funktionen', 'taxmod-manufacturing')]] : []), $grid, '', $closed ? '' : 'taxmod-mf-ticks');
 
         // D-1403: the choices on ticked rows; the save is the master data's one 💾.
         // Live-Check 21.11. (88226): a board with nothing to fit has no row to tick — and no bar that acts on none.
@@ -1109,12 +1168,66 @@ final class OrdersPage
             self::BULK_FIT_NONE => __('Bestückt auf 0', 'taxmod-manufacturing'),
             self::BULK_UNUSE    => __('Nicht verwenden', 'taxmod-manufacturing'),
             self::BULK_USE      => __('Wieder verwenden', 'taxmod-manufacturing'),
-        ], '', '', false)
+        ], '', '', false, $scrap ? [$bulk . '-scrap' => [__('Ausschuss …', 'taxmod-manufacturing'), ListPage::dialogAction($bulk . '-scrap', __('Ausschuss …', 'taxmod-manufacturing'),
+            __('Ausschuss: ausgewählte Positionen', 'taxmod-manufacturing'), $this->scrapBody($bulk, null, true) . '<p class="description">' . esc_html__('Gilt für jede ausgewählte Position mit derselben Anzahl.', 'taxmod-manufacturing') . '</p>',
+            'action', self::BULK_SCRAP, __('Ausschuss buchen', 'taxmod-manufacturing'), $bulk, tooltip: __('Ausschuss der ausgewählten Positionen buchen, mit Grund', 'taxmod-manufacturing'))]] : [])
             . $this->hidden(['order' => (string) $order->id, 'assembly' => (string) $assembly->id, 'tab' => $this->tab()], $bulk);
 
         return '<h3>' . esc_html($labels[$assembly->revision] ?? '#' . $assembly->revision)
             . ' · ' . esc_html(sprintf(__('%1$d von %2$d bestückt', 'taxmod-manufacturing'), Demand::boardsFitted($rows), $order->count)) . '</h3>'
             . $bar . $table;
+    }
+
+    /**
+     * D-1615, Stefan 01.12. 06:47 «ein Button und ein Dialog … wie viele und warum»: the dialog «Ausschuss» of one position, a
+     * form of its own. Its lines are pieces and reason, several reasons possible; the replacement from stock is ticked when
+     * stock lies outside the box.
+     */
+    private function scrapRow(BuildOrder $order, Assembly $assembly, int $position, string $name, float $outside): string
+    {
+        $id = 'taxmod-mf-scrap-' . $assembly->id . '-' . $position;
+
+        return '<form method="post" id="' . esc_attr($id) . '" class="taxmod-mf-noprint" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+            . $this->hidden(['order' => (string) $order->id, 'assembly' => (string) $assembly->id, 'selected[]' => (string) $position, 'tab' => $this->tab()], $id)
+            . ListPage::dialogAction($id . '-dialog', __('Ausschuss …', 'taxmod-manufacturing'), sprintf(__('Ausschuss: %s', 'taxmod-manufacturing'), $name),
+                $this->scrapBody($id, $outside, $outside > 0.0), 'action', self::BULK_SCRAP, __('Ausschuss buchen', 'taxmod-manufacturing'), $id, ListPage::ICON_DELETE,
+                tooltip: __('Ausschuss: wie viele und warum, mit Ersatz aus dem Lager', 'taxmod-manufacturing'))
+            . '</form>';
+    }
+
+    /** D-1615: the dialog's lines — pieces and reason, three of them — and the tick for the replacement. */
+    private function scrapBody(string $form, ?float $outside, bool $replace): string
+    {
+        $list  = 'taxmod-mf-scrap-reasons';
+        $lines = '';
+
+        for ($i = 0; $i < 3; ++$i) {
+            $lines .= '<tr><td>' . ListPage::field(InputKind::Number, 'scrap_qty[' . $i . ']', '', ['form' => $form, 'label' => __('Anzahl', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1', 'size' => 4])
+                . '</td><td>' . ListPage::field(InputKind::Line, 'scrap_reason[' . $i . ']', '', ['form' => $form, 'label' => __('Grund', 'taxmod-manufacturing'), 'size' => 30, 'list' => $list]) . '</td></tr>';
+        }
+
+        return '<table class="taxmod-mf-scrap-lines"><thead><tr><th>' . esc_html__('Anzahl', 'taxmod-manufacturing') . '</th><th>' . esc_html__('Grund', 'taxmod-manufacturing') . '</th></tr></thead><tbody>' . $lines . '</tbody></table>'
+            . '<p class="description">' . esc_html__('Je Grund eine Zeile; leere Zeilen zählen nicht. «Bestückt» bleibt, wie es ist.', 'taxmod-manufacturing') . '</p>'
+            . '<p><label><input type="checkbox" name="replace" value="1" form="' . esc_attr($form) . '"' . ($replace ? ' checked' : '') . '> '
+            . esc_html($outside === null
+                ? __('Ersatz aus dem Lager ins Gebinde umbuchen', 'taxmod-manufacturing')
+                : sprintf(__('Ersatz aus dem Lager ins Gebinde umbuchen (außerhalb des Gebindes: %s)', 'taxmod-manufacturing'), ListPage::number($outside))) . '</label></p>'
+            . self::scrapReasons();
+    }
+
+    /** The reasons offered — typing stays free. Once per page: an id stands once. */
+    private static function scrapReasons(): string
+    {
+        static $drawn = false;
+
+        if ($drawn) {
+            return '';
+        }
+
+        $drawn = true;
+
+        return '<datalist id="taxmod-mf-scrap-reasons"><option value="' . esc_attr__('heruntergefallen', 'taxmod-manufacturing') . '"><option value="' . esc_attr__('defekt', 'taxmod-manufacturing')
+            . '"><option value="' . esc_attr__('falsch bestückt', 'taxmod-manufacturing') . '"><option value="' . esc_attr__('ausgelötet', 'taxmod-manufacturing') . '"></datalist>';
     }
 
     /**
@@ -1139,10 +1252,25 @@ final class OrdersPage
             'name'        => 'category[' . $assembly->id . ']',
             'root'        => $this->service->structure()->node('hardware'),
             'preselected' => $this->service->suggestedSparte($assembly->revision) ?? 0,
-            'form'        => self::finishFormId($order),
+            'form'        => self::headFormId($order),
         ]);
 
         return is_string($chooser) ? $chooser : '';
+    }
+
+    /** Once the material is made, the Material-Kategorie it lies in, shown with a link to the material — changed there. */
+    private function madeIn(BuildOrder $order, Assembly $assembly): string
+    {
+        $material = $this->service->canReceive() ? $this->service->existingMaterial($assembly->revision, $order->kit) : null;
+        $sparte   = $material === null ? null : $this->service->sparteOf($material);
+
+        if ($sparte === null) {
+            return '';
+        }
+
+        $open = $this->service->materialUrl($material);
+
+        return esc_html($sparte) . ($open === null ? '' : ' · <a href="' . esc_url($open) . '">' . esc_html__('Material öffnen', 'taxmod-manufacturing') . '</a>');
     }
 
     /**
@@ -1238,7 +1366,7 @@ final class OrdersPage
         $body = $order->kit ? $this->kitBody($order, $max, $done, $categories, $labels) : '<div>' . esc_html(sprintf(__('Voll bestückt und offen: %1$d. Abgeschlossen sind %2$d von %3$d.', 'taxmod-manufacturing'), $max, $done, $order->count)) . '</div>'
             . '<div class="taxmod-mf-field"><label>' . esc_html__('Stücke abschließen', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
             . $this->minutesField($order)
-            . ($categories === [] ? '' : '<div>' . esc_html__('Die Material-Kategorie des Stücks steht in den Stammdaten.', 'taxmod-manufacturing') . '</div>')
+            . ($categories === [] ? '' : '<div>' . esc_html__('Die Material-Kategorie des Stücks fehlt noch: oben in den Stammdaten wählen und 💾.', 'taxmod-manufacturing') . '</div>')
             . $this->systemsLines($categories, $labels)
             . '<div class="description">' . esc_html__('Bucht den Verbrauch ihrer Teile aus dem Gebinde und legt die Stücke ungeprüft auf den Platz «Test». Weniger als alle: der Rest bleibt in Bau, Gebinde und Reservierungen bleiben. Alle: der Auftrag geht in «Test». Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
 
@@ -1287,7 +1415,7 @@ final class OrdersPage
             . '<div class="taxmod-mf-field"><label>' . esc_html__('Kits abschließen', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
             . '<div class="taxmod-mf-field"><label>' . esc_html__('Lagerplatz der Kits', 'taxmod-manufacturing') . ' ' . SelectMarkup::of('place', $places, null, false, '', ['required' => 'required']) . '</label></div>'
             . $this->minutesField($order)
-            . ($categories !== [] ? '<div>' . esc_html__('Die Material-Kategorie des Kits steht in den Stammdaten.', 'taxmod-manufacturing') . '</div>' : '')
+            . ($categories !== [] ? '<div>' . esc_html__('Die Material-Kategorie des Kits fehlt noch: oben in den Stammdaten wählen und 💾.', 'taxmod-manufacturing') . '</div>' : '')
             // D-1460 for kits too (his word 19.11. 07:01).
             . $this->systemsLines($categories, $labels)
             . '<div class="description">' . esc_html__('Bucht den Verbrauch von Platine und Teilen aus dem Gebinde und legt die Kits auf den gewählten Platz. Weniger als alle: der Rest bleibt in Bau. Alle: der Auftrag ist fertiggestellt. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
@@ -1664,6 +1792,11 @@ final class OrdersPage
             'test_passed'   => __('Test bestanden eingetragen.', 'taxmod-manufacturing'),
             'test_failed'   => __('Nacharbeit eingetragen; das Stück wartet auf Nacharbeit und neuen Test.', 'taxmod-manufacturing'),
             'scrapped'      => __('Verschrottet (Defekt/Ausschuss im Lager).', 'taxmod-manufacturing'),
+            'scrapped_parts'    => __('Ausschuss gebucht (Defekt/Ausschuss aus dem Gebinde). «Stornieren» steht unter «Gebucht».', 'taxmod-manufacturing'),
+            'scrapped_replaced' => __('Ausschuss gebucht und Ersatz ins Gebinde umgebucht. «Stornieren» unter «Gebucht» nimmt beides zurück.', 'taxmod-manufacturing'),
+            /* translators: %s: pieces for which no replacement was found in stock */
+            'scrapped_short'    => sprintf(__('Ausschuss gebucht; für %s Stück fand sich kein Ersatz am Lager.', 'taxmod-manufacturing'), ListPage::number((float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($_GET['ohne'] ?? '0')))))),
+            'scrap_cancelled'   => __('Ausschuss storniert, Ersatz zurück an seinen Platz.', 'taxmod-manufacturing'),
             'passed_moved'  => __('Bestanden: fertig und auf «Wareneingang Produktion» umgebucht.', 'taxmod-manufacturing'),
             'retested'      => __('Nacharbeit erledigt: das Stück ist wieder in Test, ungetestet.', 'taxmod-manufacturing'),
             'price_recalculated'     => __('Preis neu berechnet: Teile zu heutigen Werten, Zeiten unverändert, nichts gebucht.', 'taxmod-manufacturing'),
