@@ -241,7 +241,7 @@ final class Staging
 
     /**
      * D-1539: what in the box could stand in for a missing material — another material of the same catalog node that the order
-     * does not need itself. INFERRED (Prüftor 20.11.): Stefan said «Ersatzprodukte wählen»; «same node» is the reading.
+     * does not need itself; those with the same key values first, the rest of the node only when none has them (D-1619). INFERRED (Prüftor 20.11.): Stefan said «Ersatzprodukte wählen»; «same node» is the reading.
      *
      * @param array<int, float> $missing thing → pieces still missing
      * @param array<int, int>   $nodes   record → its catalog node
@@ -261,10 +261,23 @@ final class Staging
                 continue;
             }
 
+            $group = [];
+
             foreach ($box as $other => $there) {
-                if ($other !== $thing && $there > 1e-9 && ($nodes[$other] ?? 0) === $node && ! in_array($other, $needed, true) && in_array($other, $alike[$thing] ?? [], true)) {
-                    $out[$thing][$other] = $there;
+                if ($other !== $thing && $there > 1e-9 && ($nodes[$other] ?? 0) === $node && ! in_array($other, $needed, true)) {
+                    $group[$other] = $there;
+
+                    if (in_array($other, $alike[$thing] ?? [], true)) {
+                        $out[$thing][$other] = $there;
+                    }
                 }
+            }
+
+            // D-1619, Stefan 01.12. 08:37 «Erstmal nach gleichen Daten und dann vielleicht nach gleichen Typ»: with nothing of the same key
+            // values in the box, what lies there of the same group is offered. ⚠️ INFERRED: «gleiche Daten» = the key values of D-1540,
+            // «gleicher Typ» = the same catalog node (F2 in D-1619 is open).
+            if (! isset($out[$thing]) && $group !== []) {
+                $out[$thing] = $group;
             }
 
             if (isset($out[$thing])) {

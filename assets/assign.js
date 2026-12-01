@@ -24,6 +24,19 @@
         }
     });
 
+    // D-1619: «Bestand hinzufügen …» confirms in the tree dialog with «Ins Gebinde umbuchen»; then its form goes.
+    document.addEventListener('taxmod-browse-ok', function (event) {
+        var form = event.target.closest && event.target.closest('form.taxmod-mf-addstock');
+        var thing = form && form.querySelector('.taxmod-material-search-out[data-part=thing]');
+        if (form && thing && thing.value !== '') {
+            if (form.requestSubmit) {
+                form.requestSubmit();
+            } else {
+                form.submit();
+            }
+        }
+    });
+
     document.addEventListener('submit', function (event) {
         var form = event.target;
         // D-1615: «Bestand hinzufügen» in the fitting books, so it waits for its button — but takes what is marked the same way.
