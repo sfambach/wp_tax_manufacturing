@@ -122,6 +122,9 @@ final class OrdersPage
     /** @var array<string, string> Review F5: order:assembly → its category chooser, drawn once per page */
     private array $choosers = [];
 
+    /** @var array<int, ?int> revision → its board material, as the list read them once (D-1616) */
+    private array $materials = [];
+
     public function __construct(private readonly ManufacturingService $service = new ManufacturingService())
     {
     }
@@ -237,6 +240,9 @@ final class OrdersPage
         $rows   = '';
         // His report 18.11. «3 Atari Card Reader … nicht ersichtlich, welcher es denn ist»: the board each order builds, read once.
         $made   = $this->boardNames(array_values(array_unique(array_merge([], ...array_map(static fn (BuildOrder $o): array => array_column($o->assemblies, 'revision'), $shown)))), $labels);
+        // D-1616, Prüftor (CD-7): the board materials of every order in «Bau» on this page, read once for the «→ In Test» dialogs.
+        $building        = array_filter($shown, static fn (BuildOrder $o): bool => $o->step === 'order_building' && ! $o->kit);
+        $this->materials = $building === [] || ! $this->service->canReceive() ? [] : $this->service->existingMaterials(array_values(array_unique(array_merge([], ...array_map(static fn (BuildOrder $o): array => array_column($o->assemblies, 'revision'), $building)))));
 
         foreach ($shown as $order) {
             $rows .= $this->row($order, $labels, $made, $own[$order->id], Demand::of($order->assemblies, $own[$order->id], $order->count, $this->service->available($order, $reserved[$order->id] ?? [], $shares[$order->id] ?? [])));
@@ -1132,7 +1138,9 @@ final class OrdersPage
     private function fitFinishDialog(BuildOrder $order): string
     {
         $open       = $order->count - min(array_map(static fn (Assembly $a): int => $a->done, $order->assemblies) ?: [0]);
-        $categories = implode('', array_map(fn (Assembly $a): string => $this->categoryChooser($order, $a), $order->assemblies));
+        // D-1616 (CD-7): what the list read once; no Sparte proposal here — that would ask per revision.
+        $categories = implode('', array_map(fn (Assembly $a): string => array_key_exists($a->revision, $this->materials) && $this->materials[$a->revision] === null
+            ? $this->listCategoryChooser($order, $a) : '', $order->assemblies));
         $minutes    = $this->service->canPrice()
             ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit aller Stücke (Minuten)', 'taxmod-manufacturing') . ' '
                 . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? (string) round(Stopwatch::minutes($order, ManufacturingService::now()), 2) : '', ['required' => true, 'size' => 8]) . '</label></div>'
@@ -1149,6 +1157,18 @@ final class OrdersPage
                 $body, 'do', 'fit_finish', __('Bestücken und abschließen', 'taxmod-manufacturing'), '', self::ICON_FORWARD,
                 tooltip: __('Alle Stücke voll bestücken, abschließen und auf «Test» legen.', 'taxmod-manufacturing'))
             . '</form>';
+    }
+
+    private function listCategoryChooser(BuildOrder $order, Assembly $assembly): string
+    {
+        $chooser = apply_filters(\Taxmod\WordPress\Plugin::NODE_CHOOSER_FILTER, '', [
+            'name'        => 'category[' . $assembly->id . ']',
+            'root'        => $this->service->structure()->node('hardware'),
+            'preselected' => 0,
+            'form'        => self::finishFormId($order),
+        ]);
+
+        return is_string($chooser) ? $chooser : '';
     }
 
     private static function finishFormId(BuildOrder $order): string

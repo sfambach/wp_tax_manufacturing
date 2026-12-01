@@ -1197,6 +1197,11 @@ final class ManufacturingService
             throw ManufacturingError::unknownStatus('fit_finish');
         }
 
+        // D-1616: what is missing is asked before anything is written.
+        if ($this->canPrice() && ($minutes === null || $minutes < 0)) {
+            throw ManufacturingError::notAnAmount('minutes', (string) $minutes);
+        }
+
         $lists  = $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies));
         $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $boards, $lists, $today, $categories, $minutes): array {
             foreach ($built->assemblies as $part) {
@@ -1943,6 +1948,40 @@ final class ManufacturingService
         }
 
         return $found === [] ? null : min($found);
+    }
+
+    /**
+     * D-1616 (CD-7): {@see existingMaterial()} for many revisions at once — one read of the referrers, one of their records.
+     *
+     * @param list<int> $revisions
+     * @return array<int, ?int> revision → its board material (not the kit), null when none exists yet
+     */
+    public function existingMaterials(array $revisions): array
+    {
+        $s     = $this->structure();
+        $out   = array_fill_keys($revisions, null);
+        $found = $revisions === [] ? [] : $this->model->referrers($revisions, $s->field('assembled_revision'));
+
+        if ($found === []) {
+            return $out;
+        }
+
+        $things = $this->model->records($found);
+        $kitArt = $s->hasField('assembled_art') && $s->hasValue('art_kit');
+
+        foreach ($found as $thing) {
+            if ($kitArt && (int) ($things->first($thing, $s->field('assembled_art')) ?? 0) === $s->value('art_kit')) {
+                continue;
+            }
+
+            $revision = (int) ($things->first($thing, $s->field('assembled_revision')) ?? 0);
+
+            if (array_key_exists($revision, $out)) {
+                $out[$revision] = $out[$revision] === null ? $thing : min($out[$revision], $thing);
+            }
+        }
+
+        return $out;
     }
 
     /** D-1428: whether this site's model knows the art «Kit» at order and material. */
