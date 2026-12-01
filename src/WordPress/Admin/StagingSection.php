@@ -393,7 +393,9 @@ final class StagingSection
         $foreign = $this->service->foreignBoxes($order->box);
         $out     = [];
 
-        foreach ($this->service->placesOf([$thing], (int) $order->box)[$thing] ?? [] as $place => $there) {
+        // Stefan 01.12. 08:36: the picker offers the project's places too (`within`, D-1582); the taken row reads the same source,
+        // or a stock chosen there finds no place and the row stays empty.
+        foreach ($this->service->placesOf([$thing], (int) $order->box, $this->service->projectOfBox($order->box))[$thing] ?? [] as $place => $there) {
             if (($chosen === 0 || $place === $chosen) && ! in_array($thing . ':' . $place, $shown, true)) {
                 $out[$target['thing']][] = ['kind' => in_array($place, $foreign, true) ? 'foreign' : 'free', 'thing' => $thing, 'place' => $place,
                     'there' => $there, 'quantity' => min($amount > 0.0 ? $amount : max($target['missing'], 0.0), $there), 'line' => 0, 'position' => $position];

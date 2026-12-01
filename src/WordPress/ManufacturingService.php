@@ -450,18 +450,19 @@ final class ManufacturingService
     }
 
     /**
-     * Where these parts lie, outside the box: the stock module answers (D-1155).
+     * Where these parts lie, outside the box: the stock module answers (D-1155). `within` (the order's project, D-1582) also
+     * counts the project's own places, as «Aus Bestand wählen» offers them.
      *
      * @param list<int> $things
      * @return array<int, array<int, float>> thing → place → pieces
      */
-    public function placesOf(array $things, int $box): array
+    public function placesOf(array $things, int $box, int $within = 0): array
     {
         if ($things === [] || ! has_filter(self::PLACES_FILTER)) {
             return [];
         }
 
-        $answer = apply_filters(self::PLACES_FILTER, null, ['things' => $things, 'except' => $box]);
+        $answer = apply_filters(self::PLACES_FILTER, null, ['things' => $things, 'except' => $box, 'within' => $within]);
         $places = [];
 
         foreach (is_array($answer) ? $answer : [] as $thing => $at) {
