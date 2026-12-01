@@ -639,6 +639,11 @@ final class OrderActions
             }
 
             $this->saveHead($order, $built, $revision, $sameRevision, $today);
+
+            // D-1612: the time typed into the head, in this 💾's act.
+            if (isset($_POST['worked'])) {
+                $this->service->putWorked($order, sanitize_text_field(wp_unslash((string) $_POST['worked'])));
+            }
         });
 
         if (($answer['act'] ?? null) !== null) {
