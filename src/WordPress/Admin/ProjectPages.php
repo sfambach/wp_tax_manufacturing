@@ -1,0 +1,99 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodManufacturing\WordPress\Admin;
+
+use Taxmod\WordPress\Admin\ListPage;
+use TaxmodManufacturing\WordPress\ManufacturingService;
+
+/**
+ * Stefan 01.12. «Projektverwaltung im Logistik-Modul»: one project and one revision on Fertigung's own pages — the record kept in
+ * the modeller's editor (D-1025), the process buttons in its one toolbar (D-1308), never at the record in the model.
+ *
+ * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/fertigung/konzept.md
+ */
+final class ProjectPages
+{
+    /**
+     * `fn (array $actions, int $revision): array` — where another module offers an act on a board revision (JLCPCB «nachbestellen»),
+     * each `['label' => string, 'url' => string, 'title' => ?string, 'new_tab' => ?bool]`. Drawn on the revision's page only.
+     */
+    public const REVISION_ACTIONS_FILTER = 'taxmod_mf_revision_actions';
+
+    public function __construct(private readonly ManufacturingService $service, private readonly OrdersPage $orders)
+    {
+    }
+
+    public static function revisionUrl(int $revision): string
+    {
+        return (new OrdersPage())->url(['tab' => 'revisions', 'revision' => $revision]);
+    }
+
+    public static function projectUrl(int $project): string
+    {
+        return (new OrdersPage())->url(['tab' => 'boxes', 'projekt' => $project]);
+    }
+
+    /** The revision's head, its process buttons and its record — with the parts list — in the modeller's editor. */
+    public function revision(int $revision, string $createAction): string
+    {
+        $board   = $this->service->boardsOfRevisions([$revision])[$revision] ?? 0;
+        $project = $this->service->projectOfBoard($board);
+        $labels  = $this->service->labelsOf(array_values(array_filter([$revision, $board, $project])));
+        $name    = ($board > 0 ? ($labels[$board] ?? '') . ' · ' : '') . ($labels[$revision] ?? '#' . $revision);
+        $back    = $project > 0 ? self::projectUrl($project) : $this->orders->url(['tab' => 'revisions']);
+        $made    = $this->service->bareBoards()[$revision] ?? 0;
+        $open    = $made > 0 ? $this->service->materialUrl($made) : null;
+
+        $material = [];
+
+        if ($open !== null) {
+            $material[] = ListPage::button(__('Platinenmaterial öffnen', 'taxmod-manufacturing'), $open);
+        } elseif ($made === 0 && $this->service->canMakeBareBoard()) {
+            $material[] = self::button(BareBoardPage::action($revision));
+        }
+
+        foreach (MadeMaterialPage::actions($revision) as $action) {
+            $material[] = self::button($action);
+        }
+
+        $others = array_map(self::button(...), array_filter((array) apply_filters(self::REVISION_ACTIONS_FILTER, [], $revision), 'is_array'));
+        $groups = [$material, array_values(array_filter($others)), [$createAction]];
+        $form   = (string) apply_filters('taxmod_record_editor', '', $revision, self::revisionUrl($revision), $groups);
+
+        return ListPage::recordHead(__('Revision', 'taxmod-manufacturing'), $name, $back, $project > 0 ? __('Zum Projekt', 'taxmod-manufacturing') : __('Zu den Revisionen', 'taxmod-manufacturing'))
+            . ($form === '' ? ListPage::toolbar($groups) . self::editorMissing() : $form);
+    }
+
+    /** The project's head, «+ Auftrag», its record in the modeller's editor, and below it its revisions and open orders. */
+    public function project(int $project, string $createAction, string $revisions, string $orders): string
+    {
+        $name = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
+        $form = (string) apply_filters('taxmod_record_editor', '', $project, self::projectUrl($project), [[$createAction]]);
+
+        return ListPage::recordHead(__('Projekt', 'taxmod-manufacturing'), $name, $this->orders->url(['tab' => 'boxes']), __('Zu den Projekten', 'taxmod-manufacturing'))
+            . ($form === '' ? ListPage::toolbar([[$createAction]]) . self::editorMissing() : $form)
+            . '<h3>' . esc_html__('Revisionen', 'taxmod-manufacturing') . '</h3>' . $revisions
+            . '<h3>' . esc_html__('Offene Aufträge', 'taxmod-manufacturing') . '</h3>' . $orders;
+    }
+
+    /** @param array<string, mixed> $action */
+    private static function button(array $action): string
+    {
+        if (! is_string($action['label'] ?? null) || ! is_string($action['url'] ?? null) || $action['url'] === '') {
+            return '';
+        }
+
+        $attributes = is_string($action['title'] ?? null) ? ['title' => $action['title']] : [];
+
+        if (($action['new_tab'] ?? false) === true) {
+            $attributes += ['target' => '_blank', 'rel' => 'noopener'];
+        }
+
+        return ListPage::button($action['label'], $action['url'], false, '', '', '', $attributes);
+    }
+
+    private static function editorMissing(): string
+    {
+        return '<div class="notice notice-warning inline"><p>' . esc_html__('Bearbeiten braucht das Recht, Daten zu schreiben, und den Satz-Editor des Taxonomy Modellers.', 'taxmod-manufacturing') . '</p></div>';
+    }
+}

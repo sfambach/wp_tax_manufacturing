@@ -2952,6 +2952,12 @@ final class ManufacturingService
         return $out;
     }
 
+    /** Stefan 01.12. «Projektverwaltung im Logistik-Modul»: the project a board plan belongs to, 0 when none names it. */
+    public function projectOfBoard(int $board): int
+    {
+        return $board > 0 ? (int) ($this->model->referrers([$board], $this->structure()->field('project_boards'))[0] ?? 0) : 0;
+    }
+
     /**
      * D-1373: every revision of the board a revision belongs to, for changing it while the order is «Angelegt».
      *

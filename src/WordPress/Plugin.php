@@ -70,9 +70,8 @@ final class Plugin
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 3);
 
-        // D-1572: «Platinenmaterial erzeugen» at a board revision.
+        // D-1572, D-1600: the pages behind «Platinenmaterial / Fertigmaterial / Kit-Material erzeugen» on a revision's page.
         Admin\BareBoardPage::boot();
-        // D-1600: «Fertigmaterial / Kit-Material erzeugen» at a board revision.
         Admin\MadeMaterialPage::boot();
 
         // D-1612: the modeller's ▶/⏸ event asks the module whether its clock may run now.
@@ -141,7 +140,14 @@ final class Plugin
         }
 
         $structure = (new ManufacturingService())->structure();
+        $is        = static fn (string $key): bool => $structure->hasNode($key) && $structure->node($key) === (int) $node;
 
-        return $structure->hasNode('order') && $structure->node('order') === (int) $node ? (new OrdersPage())->url(['auftrag' => (int) $record]) : $url;
+        // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: a project and a revision open on Fertigung's own pages.
+        return match (true) {
+            $is('order')          => (new OrdersPage())->url(['auftrag' => (int) $record]),
+            $is('project')        => Admin\ProjectPages::projectUrl((int) $record),
+            $is('board_revision') => Admin\ProjectPages::revisionUrl((int) $record),
+            default               => $url,
+        };
     }
 }
