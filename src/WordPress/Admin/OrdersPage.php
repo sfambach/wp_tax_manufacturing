@@ -307,6 +307,8 @@ final class OrdersPage
         // D-1551: a plan chosen and not yet saved is shown — the positions below follow the choice (Stefan 21.11. 10:34).
         $order     = $order->step === 'order_planned' && isset($_GET['taxmod_chosen']) ? $order->withRevisions($this->chosenPlans($order)) : $order;
         $counts    = Positions::counts($order, $lots);
+        // D-1624: «Fertigstellen» asks the test time of the boards it passes.
+        $unfinished = array_keys(array_filter($lots, static fn (array $lot): bool => in_array(Positions::ofLot($lot['state']), [Positions::TEST, Positions::REWORK], true)));
         [$plain, $labels] = $this->context([$order]);
         $assigned = $this->service->assignments([$order->id])[$order->id] ?? [];
         $lists    = $this->service->assignedLists($order, $plain, $assigned);
@@ -374,7 +376,8 @@ final class OrdersPage
             // D-1433 D: «Fertigstellen» passes every open board and moves it to «Wareneingang Produktion».
             $order->step === 'order_test' => $this->dialogForm('finish_all', $order, __('Fertigstellen', 'taxmod-manufacturing') . ' →', __('Alle offenen Stücke fertigstellen', 'taxmod-manufacturing'),
                 esc_html(sprintf(_n('%d offenes Stück gilt als bestanden und geht auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', '%d offene Stück gelten als bestanden und gehen auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', $counts[Positions::TEST] + $counts[Positions::REWORK], 'taxmod-manufacturing'), $counts[Positions::TEST] + $counts[Positions::REWORK])),
-                tooltip: __('Alle offenen Stücke gelten als bestanden und gehen in den Wareneingang Produktion.', 'taxmod-manufacturing')),
+                tooltip: __('Alle offenen Stücke gelten als bestanden und gehen in den Wareneingang Produktion.', 'taxmod-manufacturing'),
+                fields: $this->testSection()->testTime('', $unfinished, (int) ($lots[$unfinished[0] ?? 0]['thing'] ?? 0), true)),
             default => '',
         };
 
@@ -447,7 +450,7 @@ final class OrdersPage
 
         // D-1419, D-1433: the boards with their statuses from the first completion on; a kit's too, for its labels.
         if (in_array($order->step, ['order_building', 'order_test', 'order_done', 'order_failed'], true) && $order->doneBoards() > 0) {
-            $sections[] = ['title' => __('Positionen', 'taxmod-manufacturing'), 'html' => (new TestSection($this->service, self::NONCE, $this->tab()))->render($order, $labels, $lots, $counts), 'open' => $order->step !== 'order_building'];
+            $sections[] = ['title' => __('Positionen', 'taxmod-manufacturing'), 'html' => $this->testSection()->render($order, $labels, $lots, $counts), 'open' => $order->step !== 'order_building'];
         }
 
         $headed = method_exists(ListPage::class, 'recordHead');
@@ -1723,14 +1726,19 @@ final class OrdersPage
         return $url === null ? '' : '<a class="button" href="' . esc_url($url) . '" title="' . esc_attr__('Öffnet den Bestand des Gebindes im Lager; dort jeden Posten an seinen Platz umbuchen.', 'taxmod-manufacturing') . '">' . esc_html($label) . '</a>';
     }
 
-    private function dialogForm(string $do, BuildOrder $order, string $opener, string $title, string $body, string $icon = '', string $submit = '', string $back = '', string $tooltip = ''): string
+    private function dialogForm(string $do, BuildOrder $order, string $opener, string $title, string $body, string $icon = '', string $submit = '', string $back = '', string $tooltip = '', string $fields = ''): string
     {
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => absint($_GET['auftrag'] ?? 0) === $order->id ? 'detail' : ''])
             // D-1436: the title is the verb, and the order it acts on.
-            . ListPage::dialogAction('taxmod-mf-' . $do . '-' . $order->id, $opener, sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $title, $order->label), '<p>' . $body . '</p>', 'do', $do,
+            . ListPage::dialogAction('taxmod-mf-' . $do . '-' . $order->id, $opener, sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $title, $order->label), '<p>' . $body . '</p>' . $fields, 'do', $do,
                 $submit === '' ? $opener : $submit, '', $icon, back: $back, tooltip: $tooltip)
             . '</form>';
+    }
+
+    private function testSection(): TestSection
+    {
+        return new TestSection($this->service, self::NONCE, $this->tab());
     }
 
     /** @param array<string, string> $fields */

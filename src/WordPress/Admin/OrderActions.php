@@ -121,7 +121,7 @@ final class OrderActions
                     'finish'   => $this->finish($order, $today, $back),
                     'fit_finish' => $this->finish($order, $today, $back, true),
                     'done'     => $this->step($order, 'order_done', $today, $back),
-                    'finish_all' => $this->positions($order, $back, fn (): int => $this->service->finishAll($order, $today), 'finished_all'),
+                    'finish_all' => $this->positions($order, $back, fn (): int => $this->service->finishAll($order, $today, $this->testMinutes(count($this->service->unfinishedLots($order)))), 'finished_all'),
                     'back_test'  => $this->positions($order, $back, fn (): int => $this->service->backToTest($order, $today), 'back_to_test'),
                     'back_build' => $this->positions($order, $back, fn (): int => $this->service->backToBuild($order, $today), 'back_to_build'),
                     'failed'   => $this->markFailed($order, $back),
@@ -347,7 +347,7 @@ final class OrderActions
 
         // D-1433 C: «Bestanden» finishes the board and moves it to «Wareneingang Produktion», one act.
         if ($action === TestSection::PASSED) {
-            $back['act'] = $this->service->passBoards($order, $lots, $today);
+            $back['act'] = $this->service->passBoards($order, $lots, $today, $this->testMinutes(count($lots)));
 
             return 'passed_moved';
         }
@@ -355,6 +355,17 @@ final class OrderActions
         $back['act'] = $this->service->recordTest($order, $lots, 'failed', $text, $today);
 
         return 'test_failed';
+    }
+
+    /**
+     * D-1624, his word 01.12. 11:45 «Gesamttest … wie bei dem Bau auch»: the test time per board — given for all boards passed
+     * now (divided) or for one; empty leaves the price without test time.
+     */
+    private function testMinutes(int $boards): ?float
+    {
+        $minutes = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['test_minutes'] ?? ''))));
+
+        return $minutes === null ? null : Stopwatch::perBoard((float) $minutes, sanitize_key((string) ($_POST['time_for'] ?? 'all')) === 'all', $boards);
     }
 
     /**
