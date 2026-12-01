@@ -1474,15 +1474,22 @@ final class ManufacturingService
         $watch = new Stopwatch($this->structure(), $this->workedIsDuration());
         $now   = self::now();
 
+        $changes = $start ? $watch->start($built, $now) : $watch->stop($built, $now);
+
+        // D-1612 (3): already running, or already stopped — nothing to write, no change number.
+        if ($changes === []) {
+            return null;
+        }
+
         if ($start || ! $this->workedIsDuration()) {
-            $done = $this->model->write($start ? $watch->start($built, $now) : $watch->stop($built, $now));
+            $done = $this->model->write($changes);
 
             return isset($done['act']) ? (int) $done['act'] : null;
         }
 
         // Feldkatalog 21.11.: the duration in seconds through the modeller, in one act with the stop, so one undo takes both back.
-        $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($watch, $built, $now): void {
-            $this->model->write($watch->stop($built, $now));
+        $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($changes, $built, $now): void {
+            $this->model->write($changes);
             $this->model->putAmount($built->id, $this->structure()->field('order_worked'), Stopwatch::minutes($built, $now) * 60);
         })['act'] ?? null;
 
