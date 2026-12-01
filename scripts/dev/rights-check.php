@@ -14,8 +14,11 @@ $modeller  = getenv('TAXMOD_ROOT') ?: '/home/user/wp-taxonomy-modeler';
 define('WP_USE_THEMES', false);
 
 require rtrim($wordpress, '/') . '/wp-load.php';
-require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
 require __DIR__ . '/../../vendor/autoload.php';
+require __DIR__ . '/lib/booted.php';
+
+taxmod_mf_require_booted('rights-check');
+require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
 
 use Taxmod\WordPress\Rights;
 
