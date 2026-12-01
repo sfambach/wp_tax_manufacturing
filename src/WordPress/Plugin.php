@@ -43,6 +43,8 @@ final class Plugin
             return;
         }
 
+        // D-1632: the right «Fertigung» and its role are this module's, not the modeller's.
+        ManufacturingRights::boot();
         // On admin_init and rest_api_init, where settings are saved, not on every page view (D-1187).
         add_action('admin_init', [$this, 'registerSettings']);
         add_action('rest_api_init', [$this, 'registerSettings']);
@@ -61,7 +63,7 @@ final class Plugin
                 }
 
                 // The area head «Fertigung» opens the first point instead of an overview of tiles (stock 0.64.78; an older stock ignores it).
-                $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \Taxmod\WordPress\Rights::MANUFACTURE, 'opens_area' => $view === 'boxes', 'render' => static fn (): string => (new OrdersPage())->render()];
+                $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'boxes', 'render' => static fn (): string => (new OrdersPage())->render()];
             }
 
             return $pages;

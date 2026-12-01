@@ -69,7 +69,7 @@ final class OrderActions
 
     private function act(string $action): void
     {
-        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE)) {
+        if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE)) {
             $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
         }
 
