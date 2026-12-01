@@ -23,14 +23,15 @@ final class BuildOrders
      * @param array<int, int> $bareBoards D-1572: revision → its bare board material
      * @param array<int, float> $workedSeconds Feldkatalog 21.11.: order → «Erfasste Zeit» in seconds, see {@see one()}
      * @param array<int, array{variants: list<int>, positions: array<int, int>}> $variants D-1598, see {@see one()}
+     * @param array<int, array<int, list<int>>> $packing D-1618, see {@see one()}
      * @return list<BuildOrder> newest first
      */
-    public function all(Table $orders, Table $assemblies, Table $fittings, array $bareBoards = [], array $workedSeconds = [], array $variants = []): array
+    public function all(Table $orders, Table $assemblies, Table $fittings, array $bareBoards = [], array $workedSeconds = [], array $variants = [], array $packing = []): array
     {
         $out = [];
 
         foreach ($orders->ids() as $id) {
-            $out[] = $this->one($id, $orders, $assemblies, $fittings, $bareBoards, $workedSeconds, $variants);
+            $out[] = $this->one($id, $orders, $assemblies, $fittings, $bareBoards, $workedSeconds, $variants, $packing);
         }
 
         usort($out, static fn (BuildOrder $a, BuildOrder $b): int => $b->id <=> $a->id);
@@ -43,10 +44,14 @@ final class BuildOrders
      * @param array<int, float> $workedSeconds Feldkatalog 21.11.: order → «Erfasste Zeit» in seconds, as the modeller reads a duration; an order missing here holds the plain number of minutes
      * @param array<int, array{variants: list<int>, positions: array<int, int>}> $variants D-1598: revision → its variants in
      *        their order and each position's variant (0 = always fitted); a revision missing here names none
+     * @param array<int, array<int, list<int>>> $packing D-1618: revision → its packaging lines → the arts each is for
      */
-    public function one(int $id, Table $orders, Table $assemblies, Table $fittings, array $bareBoards = [], array $workedSeconds = [], array $variants = []): BuildOrder
+    public function one(int $id, Table $orders, Table $assemblies, Table $fittings, array $bareBoards = [], array $workedSeconds = [], array $variants = [], array $packing = []): BuildOrder
     {
-        $s = $this->s;
+        $s   = $this->s;
+        $art = $s->hasField('order_art') ? (int) ($orders->first($id, $s->field('order_art')) ?? 0) : 0;
+        // An order without an art is «Bestücken» (D-1428: the default).
+        $art = $art > 0 ? $art : ($s->hasValue('art_fitting') ? $s->value('art_fitting') : 0);
 
         if (! $orders->has($id)) {
             throw ManufacturingError::unknownOrder($id);
@@ -79,7 +84,7 @@ final class BuildOrders
                 $count($assemblies, $part, 'assembly_done'),
                 $s->hasField('assembly_note') ? (string) ($assemblies->first($part, $s->field('assembly_note')) ?? '') : '',
                 $bareBoards[$revision] ?? 0,
-                Variants::leftOut($variants[$revision]['positions'] ?? [], $named, $chosen),
+                [...Variants::leftOut($variants[$revision]['positions'] ?? [], $named, $chosen), ...Packing::leftOut($packing[$revision] ?? [], $art)],
                 Variants::effective($named, $chosen),
             );
         }

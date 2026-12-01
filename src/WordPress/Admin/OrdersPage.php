@@ -1143,7 +1143,7 @@ final class OrdersPage
 
             if ($functions) {
                 $name    = $row['position'] === 0 ? __('Platine', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '') . ' · ' . ($labels[$row['thing']] ?? '#' . $row['thing']);
-                $cells[] = '<span class="taxmod-mf-nowrap">'
+                $cells[] = '<span class="taxmod-mf-functions">'
                     . ($scrap && ! $row['unused'] ? $this->scrapRow($order, $assembly, (int) $row['position'], $name, array_sum($outside[$row['thing']] ?? [])) : '')
                     . ($staging !== null && ! $row['unused'] ? $staging->addStock($order, (int) $row['thing'], (int) $row['position'], $labels, (float) $row['missing']) : '')
                     . '</span>';
@@ -1312,7 +1312,9 @@ final class OrdersPage
         $switch  = 'taxmod-mf-bulk-fitfinish';
         $minutes = $this->service->canPrice()
             ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit je Stück (Minuten)', 'taxmod-manufacturing') . ' '
-                . ListPage::field(InputKind::Line, 'minutes', '', ['required' => true, 'size' => 8, 'form' => self::FORM]) . '</label></div>'
+                // Live-Check 81: not «required» — the field hangs on the list form while its dialog is shut, and a required hidden
+                // field stops «Anwenden» before the dialog opens. The server refuses an empty time instead.
+                . ListPage::field(InputKind::Line, 'minutes', '', ['size' => 8, 'form' => self::FORM]) . '</label></div>'
             : '';
         $body = $minutes . '<div class="description">' . esc_html__('Jeder markierte Auftrag wird voll bestückt, der Verbrauch aus seinem Gebinde gebucht und seine Stücke ungeprüft auf «Test» gelegt. Fehlt bei einem etwas, braucht er die Kategorie für ein neues Material, oder ist es ein Kit, bleibt er in Bau und wird genannt. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
         $label = __('In Test', 'taxmod-manufacturing') . ' →';
@@ -1765,6 +1767,7 @@ final class OrdersPage
             'stepped_back_fitted' => __('Schon bestückt, nicht zurückgestellt; erst die Bestückung auf 0 setzen:', 'taxmod-manufacturing'),
             'back_refused'  => __('Nicht zurückgestellt, bitte einzeln öffnen, der Grund steht am Knopf:', 'taxmod-manufacturing'),
             'fit_finish_refused' => __('Nicht in Test gelegt (Fehlteil im Gebinde, Kategorie für ein neues Material fehlt, oder Kit), bitte einzeln öffnen:', 'taxmod-manufacturing'),
+            'fit_finish_no_time' => __('Nichts in Test gelegt: bitte die Produktionszeit je Stück angeben.', 'taxmod-manufacturing'),
             'fit_finished'  => __('Die markierten Aufträge sind voll bestückt und liegen ungeprüft auf «Test».', 'taxmod-manufacturing'),
             'stepped_short' => __('Mit Fehlteilen nicht in Bau gegangen, bitte einzeln mit Grund in Bau geben:', 'taxmod-manufacturing'),
             'reordered' => __('Fehlendes als Bedarf im Einkauf angelegt.', 'taxmod-manufacturing'),

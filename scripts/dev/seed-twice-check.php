@@ -37,7 +37,7 @@ $count = static function (): array {
 
 try {
     taxmod_mf_seed();
-} catch (ManufacturingSeedRefused $e) {
+} catch (SeedRefused $e) {
     echo 'seed-twice-check: ' . $e->getMessage() . "\n";
     exit(1);
 }
@@ -58,7 +58,7 @@ add_filter('pre_option_siteurl', $live);
 try {
     taxmod_mf_seed();
     $pruefe(false, 'a site that is not local is refused');
-} catch (ManufacturingSeedRefused) {
+} catch (SeedRefused) {
     $pruefe($count() === $after, 'a site that is not local is refused, nothing written');
 }
 remove_filter('pre_option_siteurl', $live);

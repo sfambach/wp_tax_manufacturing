@@ -67,12 +67,12 @@ final class ManufacturingService
     /** @return list<BuildOrder> */
     public function orders(): array
     {
-        return (new BuildOrders($this->structure()))->all($this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds(), $this->revisionVariants());
+        return (new BuildOrders($this->structure()))->all($this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds(), $this->revisionVariants(), $this->revisionPackingArts());
     }
 
     public function order(int $id): BuildOrder
     {
-        return (new BuildOrders($this->structure()))->one($id, $this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds([$id]), $this->revisionVariants());
+        return (new BuildOrders($this->structure()))->one($id, $this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds([$id]), $this->revisionVariants(), $this->revisionPackingArts());
     }
 
     /**
@@ -450,18 +450,19 @@ final class ManufacturingService
     }
 
     /**
-     * Where these parts lie, outside the box: the stock module answers (D-1155).
+     * Where these parts lie, outside the box: the stock module answers (D-1155). `within` (the order's project, D-1582) also
+     * counts the project's own places, as «Aus Bestand wählen» offers them.
      *
      * @param list<int> $things
      * @return array<int, array<int, float>> thing → place → pieces
      */
-    public function placesOf(array $things, int $box): array
+    public function placesOf(array $things, int $box, int $within = 0): array
     {
         if ($things === [] || ! has_filter(self::PLACES_FILTER)) {
             return [];
         }
 
-        $answer = apply_filters(self::PLACES_FILTER, null, ['things' => $things, 'except' => $box]);
+        $answer = apply_filters(self::PLACES_FILTER, null, ['things' => $things, 'except' => $box, 'within' => $within]);
         $places = [];
 
         foreach (is_array($answer) ? $answer : [] as $thing => $at) {
@@ -2438,6 +2439,69 @@ final class ManufacturingService
         return $out;
     }
 
+    /**
+     * D-1618: the packaging lines of these revisions — material, quantity and the arts of order each is for; one read of
+     * the lines and one of their quantities (CD-7). Empty before the model has the fields.
+     *
+     * @param list<int>|null $revisions null = every revision
+     * @return array<int, list<array{id: int, thing: int, count: float, arts: list<int>}>> revision → lines, in their order
+     */
+    public function packingLines(?array $revisions = null): array
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('revision_packing') || ! $s->hasField('packing_part') || ! $s->hasField('packing_count') || ! $s->hasNode('packing_position')) {
+            return [];
+        }
+
+        $table = $this->table('board_revision');
+        $of    = [];
+
+        foreach ($revisions ?? $table->ids() as $revision) {
+            $lines = array_values(array_filter(array_map('intval', $table->all((int) $revision, $s->field('revision_packing')))));
+
+            if ($lines !== []) {
+                $of[(int) $revision] = $lines;
+            }
+        }
+
+        if ($of === []) {
+            return [];
+        }
+
+        $lines   = $this->table('packing_position');
+        $counts  = array_values(array_filter(array_map(static fn (int $line): int => (int) $lines->first($line, $s->field('packing_count')), array_merge(...array_values($of)))));
+        $amounts = $counts !== [] && $s->hasField('unit_amount') ? $this->model->records($counts) : null;
+        $out     = [];
+
+        foreach ($of as $revision => $ids) {
+            foreach ($ids as $line) {
+                $amount = (int) $lines->first($line, $s->field('packing_count'));
+                $count  = $amount > 0 && $amounts !== null ? (float) str_replace(',', '.', (string) $amounts->first($amount, $s->field('unit_amount'))) : 0.0;
+
+                $out[$revision][] = [
+                    'id'    => $line,
+                    'thing' => (int) $lines->first($line, $s->field('packing_part')),
+                    // A line without a quantity counts one, as a parts list line does.
+                    'count' => $count > 0 ? $count : 1.0,
+                    'arts'  => $s->hasField('packing_art') ? array_values(array_filter(array_map('intval', $lines->all($line, $s->field('packing_art'))))) : [],
+                ];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1618: revision → packaging line → the arts it is for, as the orders need it to leave out the lines of another art.
+     *
+     * @return array<int, array<int, list<int>>>
+     */
+    private function revisionPackingArts(): array
+    {
+        return array_map(static fn (array $lines): array => array_column($lines, 'arts', 'id'), $this->packingLines());
+    }
+
     /** @return list<int> the positions of a revision's parts list, in their order */
     public function positionsOf(int $revision): array
     {
@@ -2485,6 +2549,13 @@ final class ManufacturingService
                     'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                 ];
+            }
+        }
+
+        // D-1618: the packaging follows the parts list and is handled like any of its positions — no rule of its own.
+        foreach ($this->packingLines($revisions) as $revision => $lines) {
+            foreach ($lines as $line) {
+                $out[$revision][] = ['id' => $line['id'], 'thing' => $line['thing'], 'count' => $line['count'], 'piece' => 0, 'fitting' => '', 'ref' => ''];
             }
         }
 

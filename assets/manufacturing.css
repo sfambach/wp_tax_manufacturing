@@ -3,6 +3,9 @@
 .taxmod-mf-field { display: block; margin-bottom: .5em; }
 .taxmod-mf-details { margin: .5em 0; }
 .taxmod-mf-nowrap { white-space: nowrap; }
+/* D-1615, Live-Check 01.12.: the functions of a position side by side, each its own form. */
+.taxmod-mf-functions { display: inline-flex; gap: 4px; align-items: center; }
+.taxmod-mf-functions form { display: inline; margin: 0; }
 .taxmod-mf-unused td { opacity: .55; }
 .taxmod-mf-assembly { border-top: 1px solid #dcdcde; padding: .75em 0; }
 .taxmod-mf-counts { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; }
