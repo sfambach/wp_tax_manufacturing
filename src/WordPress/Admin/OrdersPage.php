@@ -377,12 +377,13 @@ final class OrdersPage
             $order->step === 'order_test' => $this->dialogForm('finish_all', $order, __('Fertigstellen', 'taxmod-manufacturing') . ' →', __('Alle offenen Stücke fertigstellen', 'taxmod-manufacturing'),
                 esc_html(sprintf(_n('%d offenes Stück gilt als bestanden und geht auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', '%d offene Stück gelten als bestanden und gehen auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', $counts[Positions::TEST] + $counts[Positions::REWORK], 'taxmod-manufacturing'), $counts[Positions::TEST] + $counts[Positions::REWORK])),
                 tooltip: __('Alle offenen Stücke gelten als bestanden und gehen in den Wareneingang Produktion.', 'taxmod-manufacturing'),
-                fields: $this->testSection()->testTime('', $unfinished, (int) ($lots[$unfinished[0] ?? 0]['thing'] ?? 0), true)),
+                fields: $this->testSection()->testTime('', $unfinished, (int) ($lots[$unfinished[0] ?? 0]['thing'] ?? 0), true, $order->id)),
             default => '',
         };
 
         // Stefan 20.11. 20:39: «der Speichern-Knopf auch in die Leiste» — the master data's 💾 joins its form from the one toolbar.
-        $actions = $order->isClosed() || $order->step === 'order_test' ? [] : [$this->saveButton(self::headFormId($order))];
+        // D-1625: in «Test» the 💾 stays for the typed test time.
+        $actions = $order->isClosed() || ($order->step === 'order_test' && $this->service->testStopwatch() === null) ? [] : [$this->saveButton(self::headFormId($order))];
 
         // His word 17.11. 22:04 «warum ist der button gebinde leer räumen überall in fertigung zu sehen»: what is left goes back
         // once the order has ended, and only when something is left.
@@ -713,6 +714,17 @@ final class OrdersPage
                 'since' => $state['since'], 'name' => 'do', 'start' => 'timer_start', 'stop' => 'timer_stop', 'now' => ManufacturingService::now(), 'form' => 'taxmod-mf-step-' . $order->id,
             ], ['id' => $id . '-worked']),
                 'hint' => __('Von Hand eintragen (1:30, 90 min, 1,5 h) oder mit ▶ starten und ⏸ anhalten. Wird beim Abschließen auf die Stücke verteilt.', 'taxmod-manufacturing')];
+        }
+
+        // D-1625, Stefan 01.12. 12:47 «ein weiteres Feld und das ist dann offen bei Test»: the test time with its stopwatch.
+        $testWatch = $order->step === 'order_test' ? $this->service->testStopwatch() : null;
+
+        if ($testWatch !== null) {
+            $state  = $this->service->testStopwatchOf($order->id);
+            $rows[] = ['label' => __('Testzeit', 'taxmod-manufacturing'), 'for' => $id . '-test-worked', 'control' => ListPage::duration('test_worked', $state['seconds'], $testWatch['units'], [
+                'since' => $state['since'], 'name' => 'do', 'start' => 'test_timer_start', 'stop' => 'test_timer_stop', 'now' => ManufacturingService::now(), 'form' => 'taxmod-mf-step-' . $order->id,
+            ], ['id' => $id . '-test-worked']),
+                'hint' => __('Zeit für Test und Nacharbeit: von Hand eintragen oder mit ▶ starten und ⏸ anhalten. «Bestanden» übernimmt sie; nach dem letzten offenen Stück wird sie auf 0 gesetzt.', 'taxmod-manufacturing')];
         }
 
         if ($order->shortageReason !== '') {

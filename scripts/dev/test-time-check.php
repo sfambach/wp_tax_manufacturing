@@ -47,5 +47,36 @@ $pruefe(! str_contains($html, 'notice-warning'), 'no boards, no missing prices')
 remove_all_filters(ManufacturingService::RECALCULATE_FILTER);
 $pruefe($section->testTime('f-1', [4712], 4711, false) === '', 'without the stock\'s recalculation the dialog asks nothing');
 
+// D-1625: «Fertig» always prices again — after retest or rework too —, each completion once; back in test the time leaves.
+$calls = [];
+remove_all_filters(ManufacturingService::RECALCULATE_FILTER);
+remove_all_filters(ManufacturingService::COST_FILTER);
+add_filter(ManufacturingService::COST_FILTER, static fn (mixed $previous, array $args): array => [
+    501 => ['order' => 900, 'deal' => 71, 'test' => ['minutes' => null]],
+    502 => ['order' => 900, 'deal' => 71, 'test' => ['minutes' => null]],
+    503 => ['order' => 900, 'deal' => 72, 'test' => ['minutes' => 4.0]],
+    504 => ['order' => 901, 'deal' => 73, 'test' => ['minutes' => 4.0]],
+], 10, 2);
+add_filter(ManufacturingService::RECALCULATE_FILTER, static function (mixed $previous, array $args) use (&$calls): array {
+    $calls[] = $args;
+
+    return ['act' => 1];
+}, 10, 2);
+$price = static function (?float $minutes, bool $clear) use (&$calls): array {
+    $calls = [];
+    (new ReflectionMethod(ManufacturingService::class, 'priceTest'))->invoke(new ManufacturingService(), 900, [501, 502, 503, 504], $minutes, $clear);
+
+    return $calls;
+};
+
+$plain = $price(null, false);
+$pruefe(count($plain) === 2 && ! array_key_exists('test_minutes', $plain[0]) && ! array_key_exists('test_minutes', $plain[1]),
+    'passed without a time: each completion of the order priced again, its frozen test time kept (retest, rework)');
+$timed = $price(2.5, false);
+$pruefe(count($timed) === 2 && $timed[0]['test_minutes'] === 2.5 && $timed[1]['test_minutes'] === 2.5, 'passed with a time: it goes to each completion once');
+$back = $price(null, true);
+$pruefe(count($back) === 1 && $back[0]['lot'] === 503 && $back[0]['test_minutes'] === null, 'back in test: only a completion with a test time, cleared (D-1611)');
+$pruefe(! in_array(504, array_column([...$plain, ...$timed, ...$back], 'lot'), true), 'another order\'s board is never priced');
+
 echo $bad === 0 ? "test-time-check: green\n" : "test-time-check: {$bad} failed\n";
 exit($bad === 0 ? 0 : 1);

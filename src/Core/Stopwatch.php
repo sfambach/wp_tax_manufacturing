@@ -19,7 +19,7 @@ namespace TaxmodManufacturing\Core;
  */
 final class Stopwatch
 {
-    /** Only while the parts are staged and the boards are built — not in «Test» (architecture 19.11.). */
+    /** Only while the parts are staged and the boards are built — not in «Test» (architecture 19.11.); the test has its own clock (D-1625). */
     public const STEPS = ['order_staging', 'order_building'];
 
     /** @param bool $asDuration Feldkatalog 21.11.: «Erfasste Zeit» is a duration (a unit value), no longer a plain number of minutes */

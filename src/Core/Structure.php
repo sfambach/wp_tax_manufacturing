@@ -63,6 +63,8 @@ final class Structure
         'order_art', 'assembled_art',
         // D-1475: the order's stopwatch — the minutes summed and since when it runs.
         'order_worked', 'order_running',
+        // D-1625: the test time with its stopwatch, open in «Test».
+        'order_test_worked', 'order_test_running',
         // D-1572: the bare board's revision («für Revision») and the pictures, which «Platinenmaterial erzeugen» takes over.
         'bare_board_revision', 'images',
         // D-1598: a revision's variants, a position's variant and the variant an assembly builds.

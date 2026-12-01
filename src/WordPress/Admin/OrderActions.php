@@ -127,6 +127,8 @@ final class OrderActions
                     'failed'   => $this->markFailed($order, $back),
                     'timer_start' => $this->timer($order, true, $back),
                     'timer_stop'  => $this->timer($order, false, $back),
+                    'test_timer_start' => $this->timer($order, true, $back, true),
+                    'test_timer_stop'  => $this->timer($order, false, $back, true),
                     'cancel'   => $this->step($order, 'order_cancelled', $today, $back),
                     'reopen'   => $this->step($order, 'reopen', $today, $back),
                     default    => throw ManufacturingError::unknownStatus($do),
@@ -703,10 +705,10 @@ final class OrderActions
      * @param array<string, string|int> $back
      */
     /** @param array<string, string|int> $back */
-    private function timer(int $order, bool $start, array &$back): string
+    private function timer(int $order, bool $start, array &$back, bool $test = false): string
     {
         $back['auftrag'] = $order;
-        $act             = $this->service->timer($order, $start);
+        $act             = $this->service->timer($order, $start, $test);
 
         if ($act !== null) {
             $back['act'] = $act;
@@ -748,6 +750,11 @@ final class OrderActions
             // D-1612: the time typed into the head, in this 💾's act.
             if (isset($_POST['worked'])) {
                 $this->service->putWorked($order, sanitize_text_field(wp_unslash((string) $_POST['worked'])));
+            }
+
+            // D-1625: the test time typed into the head, in the same act.
+            if (isset($_POST['test_worked'])) {
+                $this->service->putTestWorked($order, sanitize_text_field(wp_unslash((string) $_POST['test_worked'])));
             }
         });
 
