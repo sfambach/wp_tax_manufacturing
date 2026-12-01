@@ -75,6 +75,9 @@ final class Plugin
         // D-1600: «Fertigmaterial / Kit-Material erzeugen» at a board revision.
         Admin\MadeMaterialPage::boot();
 
+        // D-1612: the modeller's ▶/⏸ event asks the module whether its clock may run now.
+        add_filter('taxmod_stopwatch_allowed', static fn (mixed $given, mixed $record, mixed $field): mixed => (new ManufacturingService())->stopwatchAllowed($given, (int) $record, (int) $field), 10, 3);
+
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.
         add_filter(self::REVISION_STATUS_FILTER, static fn (mixed $given, mixed $revisions): array => (new ManufacturingService())->revisionStatuses(array_values(array_filter(array_map('intval', (array) $revisions)))), 10, 2);
 

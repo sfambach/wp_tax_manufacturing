@@ -711,9 +711,9 @@ final class OrdersPage
         if ($watch !== null) {
             $state  = $this->service->stopwatchOf($order->id);
             $rows[] = ['label' => __('Erfasste Zeit', 'taxmod-manufacturing'), 'for' => $id . '-worked', 'control' => ListPage::duration('worked', $state['seconds'], $watch['units'], [
-                'since' => $state['since'], 'name' => 'do', 'start' => 'timer_start', 'stop' => 'timer_stop', 'now' => ManufacturingService::now(), 'form' => 'taxmod-mf-step-' . $order->id,
+                'since' => $state['since'], 'name' => OrderActions::STOPWATCH, 'start' => 'start', 'stop' => 'stop', 'now' => ManufacturingService::now(), 'record' => $order->id, 'field' => $watch['field'],
             ], ['id' => $id . '-worked']),
-                'hint' => __('Von Hand eintragen (1:30, 90 min, 1,5 h) oder mit ▶ starten und ⏸ anhalten. Wird beim Abschließen auf die Stücke verteilt.', 'taxmod-manufacturing')];
+                'hint' => __('Von Hand eintragen (1:30:00, 90 min, 1,5 h) oder mit ▶ starten und ⏸ anhalten; ▶ und ⏸ speichern den Kopf mit. Wird beim Abschließen auf die Stücke verteilt.', 'taxmod-manufacturing')];
         }
 
         // D-1625, Stefan 01.12. 12:47 «ein weiteres Feld und das ist dann offen bei Test»: the test time with its stopwatch.
@@ -722,9 +722,9 @@ final class OrdersPage
         if ($testWatch !== null) {
             $state  = $this->service->testStopwatchOf($order->id);
             $rows[] = ['label' => __('Testzeit', 'taxmod-manufacturing'), 'for' => $id . '-test-worked', 'control' => ListPage::duration('test_worked', $state['seconds'], $testWatch['units'], [
-                'since' => $state['since'], 'name' => 'do', 'start' => 'test_timer_start', 'stop' => 'test_timer_stop', 'now' => ManufacturingService::now(), 'form' => 'taxmod-mf-step-' . $order->id,
+                'since' => $state['since'], 'name' => OrderActions::STOPWATCH, 'start' => 'test_start', 'stop' => 'test_stop', 'now' => ManufacturingService::now(), 'record' => $order->id, 'field' => $testWatch['field'],
             ], ['id' => $id . '-test-worked']),
-                'hint' => __('Zeit für Test und Nacharbeit: von Hand eintragen oder mit ▶ starten und ⏸ anhalten. «Bestanden» übernimmt sie; nach dem letzten offenen Stück wird sie auf 0 gesetzt.', 'taxmod-manufacturing')];
+                'hint' => __('Zeit für Test und Nacharbeit: von Hand eintragen (1:30:00) oder mit ▶ starten und ⏸ anhalten; ▶ und ⏸ speichern den Kopf mit. «Bestanden» übernimmt sie; nach dem letzten offenen Stück wird sie auf 0 gesetzt.', 'taxmod-manufacturing')];
         }
 
         if ($order->shortageReason !== '') {

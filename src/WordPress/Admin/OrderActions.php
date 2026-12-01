@@ -20,6 +20,9 @@ use TaxmodManufacturing\WordPress\ManufacturingService;
  */
 final class OrderActions
 {
+    /** D-1612: the name ▶/⏸ of a duration field send in the head's form — start, stop, test_start, test_stop. */
+    public const STOPWATCH = 'stopwatch';
+
     public function __construct(private readonly OrdersPage $page, private readonly ManufacturingService $service)
     {
     }
@@ -760,6 +763,16 @@ final class OrderActions
 
         if (($answer['act'] ?? null) !== null) {
             $back['act'] = (int) $answer['act'];
+        }
+
+        // Stefan 01.12. 14:53 «löscht das Feld anstatt hinzuzufügen»: ▶/⏸ sit in the head's form, so a time typed beside them
+        // is saved first (the act above) and the stopwatch then adds to it (its own act), instead of a reload losing it.
+        $watch = sanitize_key((string) ($_POST[self::STOPWATCH] ?? ''));
+
+        if (in_array($watch, ['start', 'stop', 'test_start', 'test_stop'], true)) {
+            $msg = $this->timer($order, str_ends_with($watch, 'start'), $back, str_starts_with($watch, 'test_'));
+
+            return $msg;
         }
 
         return 'head';
