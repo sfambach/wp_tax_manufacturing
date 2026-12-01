@@ -34,7 +34,7 @@ final class MadeMaterialPage
     {
         $service = new ManufacturingService();
 
-        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) || ! $service->canReceive()) {
+        if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE) || ! $service->canReceive()) {
             return [];
         }
 
@@ -63,7 +63,7 @@ final class MadeMaterialPage
     /** A page without a menu entry: it is reached from the revision page's buttons only. */
     public static function register(): void
     {
-        add_submenu_page('taxmod', self::title(false), '', \Taxmod\WordPress\Rights::MANUFACTURE, self::PAGE, static function (): void {
+        add_submenu_page('taxmod', self::title(false), '', \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, self::PAGE, static function (): void {
             print self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))), ! empty($_GET['kit'])); // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
         });
         // Removed only when the menu is drawn: WordPress checks access to a page against the submenu (Prüftor live check 21.11.).
@@ -72,7 +72,7 @@ final class MadeMaterialPage
 
     private static function render(int $revision, bool $kit): string
     {
-        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE)) {
+        if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE)) {
             return '';
         }
 
@@ -125,7 +125,7 @@ final class MadeMaterialPage
         $kit      = ! empty($_POST['kit']);
 
         // D-1254: a refusal is said on the page, never as a bare error page.
-        if (! current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) || ! wp_verify_nonce(sanitize_text_field(wp_unslash((string) ($_POST['_wpnonce'] ?? ''))), self::NONCE)) {
+        if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE) || ! wp_verify_nonce(sanitize_text_field(wp_unslash((string) ($_POST['_wpnonce'] ?? ''))), self::NONCE)) {
             self::back($revision, $kit, __('Keine Berechtigung oder die Seite ist abgelaufen, bitte neu laden.', 'taxmod-manufacturing'));
         }
 

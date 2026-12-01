@@ -43,6 +43,8 @@ final class Plugin
             return;
         }
 
+        // D-1632: the right «Fertigung» and its role are this module's, not the modeller's.
+        ManufacturingRights::boot();
         // On admin_init and rest_api_init, where settings are saved, not on every page view (D-1187).
         add_action('admin_init', [$this, 'registerSettings']);
         add_action('rest_api_init', [$this, 'registerSettings']);
@@ -61,7 +63,7 @@ final class Plugin
                 }
 
                 // The area head «Fertigung» opens the first point instead of an overview of tiles (stock 0.64.78; an older stock ignores it).
-                $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \Taxmod\WordPress\Rights::MANUFACTURE, 'opens_area' => $view === 'boxes', 'render' => static fn (): string => (new OrdersPage())->render()];
+                $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'boxes', 'render' => static fn (): string => (new OrdersPage())->render()];
             }
 
             return $pages;
@@ -78,7 +80,7 @@ final class Plugin
         // ⚠️ *Only for somebody who may manufacture (CD-5): an anonymous admin-ajax heartbeat runs admin_init too, and wrote the acts without
         // a user (Prüftor 01.12.).*
         add_action('admin_init', static function (): void {
-            if (current_user_can(\Taxmod\WordPress\Rights::MANUFACTURE) && get_option(ManufacturingService::TIMES_MOVED_OPTION, '') === '' && class_exists(\Taxmod\WordPress\TimeEntries::class) && \Taxmod\WordPress\TimeEntries::exists()) {
+            if (current_user_can(ManufacturingRights::MANUFACTURE) && get_option(ManufacturingService::TIMES_MOVED_OPTION, '') === '' && class_exists(\Taxmod\WordPress\TimeEntries::class) && \Taxmod\WordPress\TimeEntries::exists()) {
                 (new ManufacturingService())->moveTimesToEntries();
             }
         });
