@@ -33,6 +33,9 @@ final class ManufacturingService
 
     private ?Structure $structure = null;
     private ?bool $workedIsDuration = null;
+
+    /** @var array{field: int, units: array<string, float>}|false|null D-1612: read once per request; false: not asked yet */
+    private array|false|null $headStopwatch = false;
     /** @var array<int, list<int>> D-1460: material made in this request → the systems taken over from its plan */
     private array $made = [];
     /** Review F1: the one stock service of this request, and the stock's write count it was made at. */
@@ -1496,6 +1499,45 @@ final class ManufacturingService
         return array_map(static fn (BuildOrder $o): BuildOrder => Positions::derive($o, $lots[$o->id] ?? []), $orders);
     }
 
+    /**
+     * D-1612: «Erfasste Zeit» as a duration field of the head, with the stopwatch the modeller draws and counts — null while the
+     * modeller has none, the field is no duration or no «läuft seit» is set at it; then the toolbar's stopwatch (D-1475) stays.
+     *
+     * @return array{field: int, units: array<string, float>}|null
+     */
+    public function headStopwatch(): ?array
+    {
+        if ($this->headStopwatch !== false) {
+            return $this->headStopwatch;
+        }
+
+        if (! $this->model->hasStopwatch() || ! $this->workedIsDuration()) {
+            return $this->headStopwatch = null;
+        }
+
+        $field = $this->structure()->field('order_worked');
+
+        return $this->headStopwatch = $this->model->stopwatchPartner($field) === null ? null : ['field' => $field, 'units' => $this->model->durationUnits($field)];
+    }
+
+    /** @return array{seconds: float, since: ?string} D-1612: the recorded time and since when it runs */
+    public function stopwatchOf(int $order): array
+    {
+        $watch = $this->headStopwatch();
+
+        return $watch === null ? ['seconds' => 0.0, 'since' => null] : ($this->model->stopwatchesOf([$order], $watch['field'])[$order] ?? ['seconds' => 0.0, 'since' => null]);
+    }
+
+    /** D-1612: the time typed into the head, saved with its 💾 — in the act the head opens. */
+    public function putWorked(int $order, string $typed): void
+    {
+        $watch = $this->headStopwatch();
+
+        if ($watch !== null) {
+            $this->model->putDuration($order, $watch['field'], $typed);
+        }
+    }
+
     /** D-1475: the order's stopwatch exists once the model has its two fields. */
     public function canTime(): bool
     {
@@ -1518,6 +1560,15 @@ final class ManufacturingService
         $built = $this->derived([$this->order($order)])[0];
         $watch = new Stopwatch($this->structure(), $this->workedIsDuration());
         $now   = self::now();
+
+        // D-1612: the modeller's stopwatch at «Erfasste Zeit» counts and writes; the module only says when it may run.
+        if ($this->headStopwatch() !== null) {
+            if (! in_array($built->step, Stopwatch::STEPS, true)) {
+                throw ManufacturingError::unknownStatus($start ? 'timer_start' : 'timer_stop');
+            }
+
+            return $this->model->stopwatch($built->id, $this->structure()->field('order_worked'), $start, $now);
+        }
 
         $changes = $start ? $watch->start($built, $now) : $watch->stop($built, $now);
 

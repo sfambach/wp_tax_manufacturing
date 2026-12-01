@@ -127,6 +127,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('assembly_not_of_order', $assembly . '/' . $order);
     }
 
+    /** D-1612: a typed time the duration field does not understand. */
+    public static function notADuration(string $typed): self
+    {
+        return new self('not_a_duration', $typed);
+    }
+
     public static function unknownStatus(string $key): self
     {
         return new self('unknown_status', $key);
