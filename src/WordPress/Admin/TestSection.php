@@ -30,8 +30,10 @@ final class TestSection
     public const FAILED = 'taxmod_manufacturing_test_failed';
     public const SCRAP  = 'taxmod_manufacturing_test_scrap';
     public const RETEST = 'taxmod_manufacturing_test_retest';
+    /** D-1609, Stefan 01.12. «Preis neu berechnen»: an incomplete frozen price, priced again with today's values (D-1425). */
+    public const RECALCULATE = 'taxmod_manufacturing_recalculate_cost';
 
-    public const ACTIONS = [self::PASSED, self::FAILED, self::SCRAP, self::RETEST];
+    public const ACTIONS = [self::PASSED, self::FAILED, self::SCRAP, self::RETEST, self::RECALCULATE];
 
     public function __construct(
         private readonly ManufacturingService $service,
@@ -89,7 +91,7 @@ final class TestSection
                 $this->state($status),
                 esc_html($row['tested_on']),
                 ...($noted ? [esc_html($row['note'])] : []),
-                ...($priced ? [isset($costs[$lot]) ? $this->cost($costs[$lot], $names) : '—'] : []),
+                ...($priced ? [isset($costs[$lot]) ? $this->cost($costs[$lot], $names) . $this->recalculate($order, $lot, $costs[$lot]) : '—'] : []),
                 $this->rowActions($order, $lot, $status, $row['note'], $names[$row['thing']] ?? '#' . $row['thing'], 'taxmod-mf-findings-' . $order->id),
             ];
         }
@@ -166,13 +168,7 @@ final class TestSection
     private function rowActions(BuildOrder $order, int $lot, string $status, string $note, string $board, string $findings = ''): string
     {
         $base = 'taxmod-mf-judge-' . $lot;
-        // 0.0.91, Stefan 20.11. 19:02 «beim ersten Mal nicht gespeichert»: each act of a row is a form of its own, so a box the
-        // act needs can be `required` without blocking the others — an empty «Befund» is stopped in the dialog, not refused
-        // at the server with a message far up the page.
-        $form   = fn (string $id, string $inner): string => '<form method="post" id="' . esc_attr($id) . '" action="' . esc_url(admin_url('admin-post.php')) . '">'
-            . wp_nonce_field($this->nonce, '_wpnonce', true, false)
-            . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab, 'selected[]' => (string) $lot], $id)
-            . $inner . '</form>';
+        $form = fn (string $id, string $inner): string => $this->rowForm($order, $lot, $id, $inner);
         $text   = static fn (string $id, string $name, string $label, string $value, string $hint, bool $required, string $list = ''): string => '<p><label>' . esc_html($label) . '<br>'
             . ListPage::field(InputKind::Line, $name, $value, ['form' => $id, 'size' => 40, 'list' => $list, 'required' => $required]) . '</label></p>'
             . '<p class="description">' . esc_html($hint) . '</p>';
@@ -195,6 +191,36 @@ final class TestSection
 
         // One row of buttons, the label's beside the others; each act and the label's dialog bring a form of their own.
         return '<div class="taxmod-mf-judge">' . $inner . $label . '</div>';
+    }
+
+    /**
+     * 0.0.91, Stefan 20.11. 19:02 «beim ersten Mal nicht gespeichert»: each act of a row is a form of its own, so a box the
+     * act needs can be `required` without blocking the others — an empty «Befund» is stopped in the dialog, not refused at
+     * the server with a message far up the page.
+     */
+    private function rowForm(BuildOrder $order, int $lot, string $id, string $inner): string
+    {
+        return '<form method="post" id="' . esc_attr($id) . '" action="' . esc_url(admin_url('admin-post.php')) . '">'
+            . wp_nonce_field($this->nonce, '_wpnonce', true, false)
+            . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab, 'selected[]' => (string) $lot], $id)
+            . $inner . '</form>';
+    }
+
+    /**
+     * D-1609, Stefan 01.12. «Preis neu berechnen» (D-1425): only beside a price marked «unvollständig»; one press, no dialog — the
+     * parts take today's value of the lots the build took, time and set-up stay, nothing is booked.
+     *
+     * @param array<string, mixed> $cost
+     */
+    private function recalculate(BuildOrder $order, int $lot, array $cost): string
+    {
+        if (($cost['complete'] ?? true) || ! $this->service->canRecalculate()) {
+            return '';
+        }
+
+        $id = 'taxmod-mf-recalculate-' . $lot;
+
+        return $this->rowForm($order, $lot, $id, ListPage::button(__('Preis neu berechnen', 'taxmod-manufacturing'), '', false, 'action', self::RECALCULATE, $id));
     }
 
     /**

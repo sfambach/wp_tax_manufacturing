@@ -588,18 +588,25 @@ final class OrdersPage
 
         // Stefan 30.11. 20:31 «ich sehe nirgendwo, dass der Bestand Verbrauch gebucht wurde … es sollte hier ersichtlich sein»,
         // 20:35 «IDs … ein bisschen blöd»: what the stock booked for the order, by kind and day, per material what it moved.
-        $booked = in_array($order->step, ['order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true) ? $this->service->bookingsOf($order->id) : [];
+        $booked = in_array($order->step, ['order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true) ? \TaxmodManufacturing\Core\Booked::summary($this->service->bookingsOf($order->id)) : [];
 
         if ($booked !== []) {
             $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $booked)))));
+            // Live-Check 72: per day netted (Core\Booked) — a consumption given back is «zurück ins Gebinde», not a second consumption.
+            $words  = [
+                \TaxmodManufacturing\Core\Booked::CONSUMED => __('Verbrauch', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::RETURNED => __('Zurück ins Gebinde', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::RECEIVED => __('Wareneingang', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::REMOVED  => __('Stücke zurückgenommen', 'taxmod-manufacturing'),
+            ];
             $rows[] = ['label' => __('Gebucht', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . implode('', array_map(static fn (array $b): string => '<li>'
                 . '<strong>' . esc_html(sprintf(
-                    /* translators: 1: «Verbrauch» or «Wareneingang», 2: date */
+                    /* translators: 1: what was booked («Verbrauch», «Wareneingang» …), 2: date */
                     __('%1$s vom %2$s', 'taxmod-manufacturing'),
-                    ($b['kind'] === 'receipt' ? __('Wareneingang', 'taxmod-manufacturing') : __('Verbrauch', 'taxmod-manufacturing')),
+                    $words[$b['kind']],
                     ListPage::dateCell($b['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($b['date'])) : $b['date']
                 )) . ':</strong> '
-                . esc_html(implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ($qty > 0 ? '+' : '') . ListPage::number($qty), array_keys($b['lines']), $b['lines'])))
+                . esc_html(implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($b['lines']), $b['lines'])))
                 . '</li>', $booked)) . '</ul>'];
         }
 
@@ -1511,6 +1518,8 @@ final class OrdersPage
             'scrapped'      => __('Verschrottet (Defekt/Ausschuss im Lager).', 'taxmod-manufacturing'),
             'passed_moved'  => __('Bestanden: fertig und auf «Wareneingang Produktion» umgebucht.', 'taxmod-manufacturing'),
             'retested'      => __('Nacharbeit erledigt: das Stück ist wieder in Test, ungetestet.', 'taxmod-manufacturing'),
+            'price_recalculated'     => __('Preis neu berechnet: Teile zu heutigen Werten, Zeiten unverändert, nichts gebucht.', 'taxmod-manufacturing'),
+            'price_still_incomplete' => __('Preis neu berechnet, aber noch unvollständig: mindestens ein verbrauchter Posten hat weiterhin keinen Wert je Stück.', 'taxmod-manufacturing'),
             'finished_all'  => __('Fertig: alle offenen Stücke bestanden und auf «Wareneingang Produktion» umgebucht.', 'taxmod-manufacturing'),
             'back_to_test'  => __('Zurück in Test: die fertigen Stücke liegen wieder ungetestet auf «Test».', 'taxmod-manufacturing'),
             'back_to_build' => __('Zurück in Bau: die Fertigmeldung ist zurückgenommen, die Teile liegen wieder im Gebinde.', 'taxmod-manufacturing'),
