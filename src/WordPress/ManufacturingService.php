@@ -1177,6 +1177,51 @@ final class ManufacturingService
         return ['act' => $answer['act'], 'step' => $answer['result']];
     }
 
+    /**
+     * Stefan 01.12. 06:59 «wenn ich in der Übersicht dann auf in Test gehe … dann würden automatisch alle auf alle bestückt gehen
+     * … und da müssten fehlende Daten noch eingegeben werden»: every open board of every assembly fully fitted, then completed
+     * ({@see finishBuild()}) — one act, one undo. Refused as a whole when the box cannot give the parts.
+     *
+     * @param array<int, int> $categories assembly → Material-Kategorie
+     * @return array{act: ?int, step: string}
+     */
+    public function fitAllAndFinish(int $order, int $boards, string $today, array $categories, ?float $minutes = null): array
+    {
+        if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
+            throw ManufacturingError::noActBracket();
+        }
+
+        $built = $this->order($order);
+
+        if ($built->kit || $built->step !== 'order_building') {
+            throw ManufacturingError::unknownStatus('fit_finish');
+        }
+
+        // D-1616: what is missing is asked before anything is written.
+        if ($this->canPrice() && ($minutes === null || $minutes < 0)) {
+            throw ManufacturingError::notAnAmount('minutes', (string) $minutes);
+        }
+
+        $lists  = $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies));
+        $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $boards, $lists, $today, $categories, $minutes): array {
+            foreach ($built->assemblies as $part) {
+                $pieces = [];
+
+                foreach ($lists[$part->revision] ?? [] as $row) {
+                    if (! in_array((int) $row['id'], $part->leftOut(), true)) {
+                        $pieces[(int) $row['id']] = (float) $row['count'] * $built->count;
+                    }
+                }
+
+                $this->updateAssembly($built->id, $part->id, $pieces, $part->unused, null, null, null, $today);
+            }
+
+            return $this->finishBuild($built->id, $boards, $today, $categories, $minutes);
+        });
+
+        return ['act' => $answer['act'], 'step' => $answer['result']['step']];
+    }
+
     /** D-1425: the stock's filters of the price — the consumed lots' prices, and the frozen breakdown at a board's lot. */
     public const PRICES_FILTER = 'taxmod_stock_build_prices';
     public const COST_FILTER   = 'taxmod_stock_cost_breakdown';
@@ -1903,6 +1948,40 @@ final class ManufacturingService
         }
 
         return $found === [] ? null : min($found);
+    }
+
+    /**
+     * D-1616 (CD-7): {@see existingMaterial()} for many revisions at once — one read of the referrers, one of their records.
+     *
+     * @param list<int> $revisions
+     * @return array<int, ?int> revision → its board material (not the kit), null when none exists yet
+     */
+    public function existingMaterials(array $revisions): array
+    {
+        $s     = $this->structure();
+        $out   = array_fill_keys($revisions, null);
+        $found = $revisions === [] ? [] : $this->model->referrers($revisions, $s->field('assembled_revision'));
+
+        if ($found === []) {
+            return $out;
+        }
+
+        $things = $this->model->records($found);
+        $kitArt = $s->hasField('assembled_art') && $s->hasValue('art_kit');
+
+        foreach ($found as $thing) {
+            if ($kitArt && (int) ($things->first($thing, $s->field('assembled_art')) ?? 0) === $s->value('art_kit')) {
+                continue;
+            }
+
+            $revision = (int) ($things->first($thing, $s->field('assembled_revision')) ?? 0);
+
+            if (array_key_exists($revision, $out)) {
+                $out[$revision] = $out[$revision] === null ? $thing : min($out[$revision], $thing);
+            }
+        }
+
+        return $out;
     }
 
     /** D-1428: whether this site's model knows the art «Kit» at order and material. */
