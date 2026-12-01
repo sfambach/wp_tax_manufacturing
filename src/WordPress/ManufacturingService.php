@@ -1244,6 +1244,59 @@ final class ManufacturingService
         return is_array($answer) ? array_filter($answer, 'is_array') : [];
     }
 
+    /** Stefan 01.12. «Preis neu berechnen»: the stock prices a completion again (D-1425). */
+    public const RECALCULATE_FILTER = 'taxmod_stock_recalculate_cost';
+
+    public function canRecalculate(): bool
+    {
+        return has_filter(self::RECALCULATE_FILTER) && has_filter(self::COST_FILTER);
+    }
+
+    /**
+     * Stefan 01.12. «Preis neu berechnen»: the frozen price of these boards of `$order`, priced again by the stock with today's
+     * value of the lots the build took — time, wage and set-up as frozen, nothing booked. Boards of one completion share
+     * one calculation, so each completion is priced once.
+     *
+     * @param list<int> $lots
+     * @return array{act: int, complete: bool}
+     */
+    public function recalculateCost(int $order, array $lots): array
+    {
+        if (! $this->canRecalculate()) {
+            throw ManufacturingError::stockRefused(__('Das Lager bietet die Neuberechnung noch nicht an.', 'taxmod-manufacturing'));
+        }
+
+        $costs = $this->costOf($lots);
+        $act   = 0;
+        $done  = [];
+        $whole = true;
+
+        foreach ($lots as $lot) {
+            $cost = $costs[$lot] ?? null;
+
+            if ($cost === null || (int) ($cost['order'] ?? 0) !== $order) {
+                /* translators: %d: lot */
+                throw ManufacturingError::stockRefused(sprintf(__('Posten #%d hat keine Kalkulation aus diesem Auftrag.', 'taxmod-manufacturing'), $lot));
+            }
+
+            if (isset($done[(int) ($cost['deal'] ?? 0)])) {
+                continue;
+            }
+
+            $answer = apply_filters(self::RECALCULATE_FILTER, null, ['lot' => $lot]);
+
+            if (is_wp_error($answer) || ! is_array($answer)) {
+                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat den Preis nicht neu berechnet.', 'taxmod-manufacturing'));
+            }
+
+            $done[(int) ($cost['deal'] ?? 0)] = true;
+            $act                              = (int) ($answer['act'] ?? 0) ?: $act;
+            $whole                            = $whole && ($answer['complete'] ?? false) === true;
+        }
+
+        return ['act' => $act, 'complete' => $whole];
+    }
+
     /** D-1419, D-1420: the stock's filters of the step «Test» — read the order's boards, record a result, scrap whole lots. */
     public const TEST_LOTS_FILTER   = 'taxmod_stock_test_lots';
     public const TEST_RESULT_FILTER = 'taxmod_stock_test_result';

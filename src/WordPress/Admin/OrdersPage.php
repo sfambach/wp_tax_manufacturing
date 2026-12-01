@@ -1511,6 +1511,8 @@ final class OrdersPage
             'scrapped'      => __('Verschrottet (Defekt/Ausschuss im Lager).', 'taxmod-manufacturing'),
             'passed_moved'  => __('Bestanden: fertig und auf «Wareneingang Produktion» umgebucht.', 'taxmod-manufacturing'),
             'retested'      => __('Nacharbeit erledigt: das Stück ist wieder in Test, ungetestet.', 'taxmod-manufacturing'),
+            'price_recalculated'     => __('Preis neu berechnet: Teile zu heutigen Werten, Zeiten unverändert, nichts gebucht.', 'taxmod-manufacturing'),
+            'price_still_incomplete' => __('Preis neu berechnet, aber noch unvollständig: mindestens ein verbrauchter Posten hat weiterhin keinen Wert je Stück.', 'taxmod-manufacturing'),
             'finished_all'  => __('Fertig: alle offenen Stücke bestanden und auf «Wareneingang Produktion» umgebucht.', 'taxmod-manufacturing'),
             'back_to_test'  => __('Zurück in Test: die fertigen Stücke liegen wieder ungetestet auf «Test».', 'taxmod-manufacturing'),
             'back_to_build' => __('Zurück in Bau: die Fertigmeldung ist zurückgenommen, die Teile liegen wieder im Gebinde.', 'taxmod-manufacturing'),

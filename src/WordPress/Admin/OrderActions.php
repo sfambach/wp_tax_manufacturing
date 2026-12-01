@@ -240,6 +240,14 @@ final class OrderActions
             return 'retested';
         }
 
+        // Stefan 01.12. «Preis neu berechnen»: the frozen price of the boards, priced again; nothing booked.
+        if ($action === TestSection::RECALCULATE) {
+            $answer      = $this->service->recalculateCost($order, $lots);
+            $back['act'] = $answer['act'];
+
+            return $answer['complete'] ? 'price_recalculated' : 'price_still_incomplete';
+        }
+
         // D-1433 C: «Bestanden» finishes the board and moves it to «Wareneingang Produktion», one act.
         if ($action === TestSection::PASSED) {
             $back['act'] = $this->service->passBoards($order, $lots, $today);
