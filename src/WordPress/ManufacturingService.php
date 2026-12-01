@@ -1755,7 +1755,7 @@ final class ManufacturingService
      *
      * @param list<int> $lots
      */
-    public function passBoards(int $order, array $lots, string $today): int
+    public function passBoards(int $order, array $lots, string $today, ?float $testMinutes = null): int
     {
         $inbound = has_filter('taxmod_stock_production_inbound') ? (int) apply_filters('taxmod_stock_production_inbound', null) : 0;
 
@@ -1763,21 +1763,119 @@ final class ManufacturingService
             throw ManufacturingError::noProductionInbound();
         }
 
-        return $this->moveLots($order, $this->ownLots($order, $lots), $inbound, 'passed', '', $today);
+        $own = $this->ownLots($order, $lots);
+
+        // D-1624: the price becomes final when the boards pass — the test time joins it, the parts at today's values — in
+        // the same act as the move, so one undo takes both back.
+        return $this->inOneAct(function () use ($order, $own, $inbound, $today, $testMinutes): int {
+            $act = $this->moveLots($order, $own, $inbound, 'passed', '', $today);
+
+            if ($testMinutes !== null) {
+                $this->priceTest($order, $own, $testMinutes);
+            }
+
+            return $act;
+        });
+    }
+
+    /**
+     * D-1624: the test time per board at the completions of these boards, or cleared again (null, D-1611: back in test the
+     * price is the one before the test); each completion priced once. Boards without a calculation are left as they are.
+     *
+     * @param list<int> $lots
+     */
+    private function priceTest(int $order, array $lots, ?float $minutes): void
+    {
+        if (! $this->canRecalculate()) {
+            return;
+        }
+
+        $done = [];
+
+        foreach ($this->costOf($lots) as $lot => $cost) {
+            $deal = (int) ($cost['deal'] ?? 0);
+
+            if ((int) ($cost['order'] ?? 0) !== $order || isset($done[$deal]) || ($minutes === null && ($cost['test']['minutes'] ?? null) === null)) {
+                continue;
+            }
+
+            $answer = apply_filters(self::RECALCULATE_FILTER, null, ['lot' => $lot, 'test_minutes' => $minutes]);
+
+            if (is_wp_error($answer) || ! is_array($answer)) {
+                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat den Preis nicht neu berechnet.', 'taxmod-manufacturing'));
+            }
+
+            $done[$deal] = true;
+        }
+    }
+
+    /**
+     * D-1624: the parts still without price in the boards' frozen prices — named in the dialog of «Bestanden», with their
+     * stock page.
+     *
+     * @param list<int> $lots
+     * @return array<int, string> material → its name
+     */
+    public function missingPrices(array $lots): array
+    {
+        $things = [];
+
+        foreach ($this->costOf($lots) as $cost) {
+            foreach ((array) ($cost['parts'] ?? []) as $part) {
+                if (($part['unit_price'] ?? null) === null) {
+                    $things[] = (int) ($part['thing'] ?? 0);
+                }
+            }
+        }
+
+        $things = array_values(array_unique(array_filter($things)));
+
+        return $things === [] ? [] : array_intersect_key($this->labelsOf($things), array_flip($things)) + array_fill_keys($things, '');
+    }
+
+    /** D-1624: the last test time per board of a board material, to preset the dialog; null when none was given. */
+    public function lastTestMinutes(int $material): ?float
+    {
+        $answer = $material > 0 && has_filter(self::COST_FILTER) ? apply_filters(self::COST_FILTER, null, ['thing' => $material]) : null;
+
+        return is_array($answer) && is_numeric($answer['test']['minutes'] ?? null) ? (float) $answer['test']['minutes'] : null;
+    }
+
+    /** @param callable(): int $work */
+    private function inOneAct(callable $work): int
+    {
+        if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
+            return $work();
+        }
+
+        $answer = \Taxmod\WordPress\ModelDoor::inAct($work);
+
+        // The act's own number, which the undo takes; the stock's answer inside it otherwise.
+        return (int) ($answer['act'] ?? 0) ?: (int) $answer['result'];
     }
 
     /**
      * D-1433 D: «Fertigstellen» — every open board (in test or in rework) passed and moved, one act.
      */
-    public function finishAll(int $order, string $today): int
+    public function finishAll(int $order, string $today, ?float $testMinutes = null): int
     {
-        $open = array_keys(array_filter($this->testLots($order), static fn (array $lot): bool => in_array(Positions::ofLot($lot['state']), [Positions::TEST, Positions::REWORK], true)));
+        $open = $this->unfinishedLots($order);
 
         if ($open === []) {
             throw ManufacturingError::nothingSelected();
         }
 
-        return $this->passBoards($order, $open, $today);
+        return $this->passBoards($order, $open, $today, $testMinutes);
+    }
+
+    /**
+     * The boards «Fertigstellen» passes: those on «Test» or «Nacharbeit».
+     *
+     * @return list<int>
+     */
+    public function unfinishedLots(int $order): array
+    {
+        return array_keys(array_filter($this->testLots($order), static fn (array $lot): bool => in_array(Positions::ofLot($lot['state']), [Positions::TEST, Positions::REWORK], true)));
     }
 
     /**
@@ -1797,7 +1895,13 @@ final class ManufacturingService
             throw ManufacturingError::nothingSelected();
         }
 
-        return $this->moveLots($order, $done, $place, 'untested', __('Auftrag zurück in Bau', 'taxmod-manufacturing'), $today);
+        // D-1611, D-1624: back in test the price is the one before the test — the test time leaves with the move, one act.
+        return $this->inOneAct(function () use ($order, $done, $place, $today): int {
+            $act = $this->moveLots($order, $done, $place, 'untested', __('Auftrag zurück in Bau', 'taxmod-manufacturing'), $today);
+            $this->priceTest($order, $done, null);
+
+            return $act;
+        });
     }
 
     /**
