@@ -744,12 +744,19 @@ final class OrderActions
             $chosen  = array_values(array_filter($chosen, static fn (BuildOrder $o): bool => ($missing[$o->id] ?? 0) === 0));
         }
 
-        foreach ($chosen as $order) {
-            match ($action) {
-                OrdersPage::BULK_BACK    => $this->backOne($order),
-                OrdersPage::BULK_STAGING => $this->service->setStep($order->id, 'order_staging', $today),
-                default                  => $this->service->setStep($order->id, 'order_building', $today),
-            };
+        // Prüftor 01.12. (PR-9): the selected orders move as one act, taken back with one undo.
+        $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($chosen, $action, $today): void {
+            foreach ($chosen as $order) {
+                match ($action) {
+                    OrdersPage::BULK_BACK    => $this->backOne($order),
+                    OrdersPage::BULK_STAGING => $this->service->setStep($order->id, 'order_staging', $today),
+                    default                  => $this->service->setStep($order->id, 'order_building', $today),
+                };
+            }
+        })['act'];
+
+        if ($act !== null) {
+            $back['act'] = $act;
         }
 
         if ($short === []) {
@@ -772,23 +779,31 @@ final class OrderActions
     {
         $from    = $action === OrdersPage::BULK_BACK_TEST ? 'order_done' : 'order_test';
         $refused = [];
+        $orders  = $this->service->orders();
 
-        foreach ($this->service->orders() as $order) {
-            if (! in_array($order->id, $selected, true) || $order->step !== $from) {
-                continue;
-            }
+        // Prüftor 01.12. (PR-9): one act for all; a refusal is checked before its order writes, so the others stand.
+        $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($orders, $selected, $from, $action, $today, &$refused): void {
+            foreach ($orders as $order) {
+                if (! in_array($order->id, $selected, true) || $order->step !== $from) {
+                    continue;
+                }
 
-            // D-1611: a kit's way back waits for INF-134; it is named, not skipped in silence.
-            if ($order->kit) {
-                $refused[] = $order->id;
-                continue;
-            }
+                // D-1611: a kit's way back waits for INF-134; it is named, not skipped in silence.
+                if ($order->kit) {
+                    $refused[] = $order->id;
+                    continue;
+                }
 
-            try {
-                $action === OrdersPage::BULK_BACK_TEST ? $this->service->backToTest($order->id, $today) : $this->service->backToBuild($order->id, $today);
-            } catch (ManufacturingError) {
-                $refused[] = $order->id;
+                try {
+                    $action === OrdersPage::BULK_BACK_TEST ? $this->service->backToTest($order->id, $today) : $this->service->backToBuild($order->id, $today);
+                } catch (ManufacturingError) {
+                    $refused[] = $order->id;
+                }
             }
+        })['act'];
+
+        if ($act !== null) {
+            $back['act'] = $act;
         }
 
         if ($refused !== []) {
