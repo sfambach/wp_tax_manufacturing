@@ -3282,7 +3282,7 @@ final class ManufacturingService
         foreach ($of as $revision => $ids) {
             foreach ($ids as $line) {
                 $amount = (int) $lines->first($line, $s->field('packing_count'));
-                $count  = $amount > 0 && $amounts !== null ? (float) str_replace(',', '.', (string) $amounts->first($amount, $s->field('unit_amount'))) : 0.0;
+                $count  = $amount > 0 && $amounts !== null ? (float) DecimalText::typed((string) $amounts->first($amount, $s->field('unit_amount'))) : 0.0;
 
                 $out[$revision][] = [
                     'id'    => $line,
@@ -3435,7 +3435,7 @@ final class ManufacturingService
         $out     = [];
 
         foreach ($values as $part => $value) {
-            $pins = (int) round((float) str_replace(',', '.', (string) $amounts?->first($value, $s->field('unit_amount'))));
+            $pins = (int) round((float) DecimalText::typed((string) $amounts?->first($value, $s->field('unit_amount'))));
 
             if ($pins > 0) {
                 $out[$part] = $pins;
@@ -3478,7 +3478,7 @@ final class ManufacturingService
         $out     = [];
 
         foreach ($values as $position => $value) {
-            $pins = (int) round((float) str_replace(',', '.', (string) $amounts->first($value, $s->field('unit_amount'))));
+            $pins = (int) round((float) DecimalText::typed((string) $amounts->first($value, $s->field('unit_amount'))));
 
             if ($pins > 0) {
                 $out[$position] = $pins;

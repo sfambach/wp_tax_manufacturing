@@ -2,6 +2,7 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\Core\Renderer\DecimalText;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
@@ -36,7 +37,7 @@ final class OrderActions
         $chosen          = (array) ($_POST['assign'] ?? []);
         $thing           = absint($chosen['thing'] ?? 0);
         $place           = absint($chosen['place'] ?? 0);
-        $qty             = (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($chosen['quantity'] ?? '0'))));
+        $qty             = (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($chosen['quantity'] ?? '0'))));
         $position        = absint($_POST['position'] ?? 0);
         $back['auftrag'] = $order;
 
@@ -195,7 +196,7 @@ final class OrderActions
      */
     private function saveFittings(int $order, string $today): void
     {
-        $decimal = static fn (mixed $v): float => max(0.0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) $v))));
+        $decimal = static fn (mixed $v): float => max(0.0, (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) $v))));
         $sent    = (array) ($_POST['fitted'] ?? []);
         $notes   = (array) ($_POST['note'] ?? []);
 
@@ -223,7 +224,7 @@ final class OrderActions
     private function scrap(int $order, string $today, array &$back): string
     {
         $back['auftrag'] = $order;
-        $decimal         = static fn (mixed $v): float => max(0.0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) $v))));
+        $decimal         = static fn (mixed $v): float => max(0.0, (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) $v))));
         $reasons         = [];
         $texts           = (array) ($_POST['scrap_reason'] ?? []);
 
@@ -348,7 +349,7 @@ final class OrderActions
         $chosen          = (array) ($_POST['assign'] ?? []);
         $thing           = absint($chosen['thing'] ?? 0);
         $place           = absint($chosen['place'] ?? 0);
-        $qty             = (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($chosen['quantity'] ?? '0'))));
+        $qty             = (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($chosen['quantity'] ?? '0'))));
         $back['auftrag'] = $order;
 
         if ($thing === 0 || $place === 0 || $qty <= 0.0) {
@@ -588,8 +589,8 @@ final class OrderActions
         foreach ((array) ($_POST['round'] ?? []) as $position => $text) {
             $text = sanitize_text_field(wp_unslash((string) $text));
 
-            if (absint($position) > 0 && preg_match('/^(\d+):([\d.,]+)$/', $text, $m) === 1 && (float) str_replace(',', '.', $m[2]) > 0.0) {
-                $positions[absint($position)] = ['thing' => (int) $m[1], 'quantity' => (float) str_replace(',', '.', $m[2])];
+            if (absint($position) > 0 && preg_match('/^(\d+):([\d.,]+)$/', $text, $m) === 1 && (float) DecimalText::typed($m[2]) > 0.0) {
+                $positions[absint($position)] = ['thing' => (int) $m[1], 'quantity' => (float) DecimalText::typed($m[2])];
             }
         }
 
@@ -637,7 +638,7 @@ final class OrderActions
                 continue;
             }
 
-            $qty = (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($quantities[$key] ?? '0'))));
+            $qty = (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($quantities[$key] ?? '0'))));
 
             $piece = absint(((array) ($_POST['piece'] ?? []))[$key] ?? 0);
             $lengths = self::cutsOf(sanitize_text_field(wp_unslash((string) (((array) ($_POST['cuts'] ?? []))[$key] ?? ''))));
@@ -660,7 +661,7 @@ final class OrderActions
 
         foreach ($selected as $key) {
             $key = str_starts_with($key, 'cut:') ? substr($key, 4) : '';
-            $qty = (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($cutQty[$key] ?? '0'))));
+            $qty = (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($cutQty[$key] ?? '0'))));
 
             if (preg_match('/^(\d+):(\d+)$/', $key, $match) === 1 && $qty > 0.0) {
                 // Prüftor 21.11.: the box is a text field now (D-1500), so a half piece can arrive; a strip is cut in whole pieces.
@@ -722,7 +723,7 @@ final class OrderActions
             }
 
             $line = (int) $match[1];
-            $qty  = max(0.0, (float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($quantities[$key] ?? '0')))));
+            $qty  = max(0.0, (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($quantities[$key] ?? '0')))));
             $old  = $this->reservedQuantity($order, $line);
 
             if (! $release && abs($qty - $old) < 1e-9) {
