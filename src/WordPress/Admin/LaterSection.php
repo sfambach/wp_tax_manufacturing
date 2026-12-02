@@ -28,7 +28,10 @@ final class LaterSection
     /** Take ticked refills back as a Storno; the positions are «später» again. */
     public const CANCEL_REFILL = 'taxmod_manufacturing_cancel_refill';
 
-    public const ACTIONS = [self::REFILL, self::CANCEL_REFILL];
+    /** Mark the posted positions «später bestücken» (the material rows of «Bereitstellung»). */
+    public const DEFER = 'taxmod_manufacturing_defer';
+
+    public const ACTIONS = [self::REFILL, self::CANCEL_REFILL, self::DEFER];
 
     /** The name of the choice fields at «Fertiggestellt»: `later[assembly:position]` = refill | omit. */
     public const CHOICE = 'later';
