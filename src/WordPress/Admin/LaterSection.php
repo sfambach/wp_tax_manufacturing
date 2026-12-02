@@ -2,6 +2,7 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\WordPress\ManufacturingService;
@@ -32,6 +33,9 @@ final class LaterSection
     public const DEFER = 'taxmod_manufacturing_defer';
 
     public const ACTIONS = [self::REFILL, self::CANCEL_REFILL, self::DEFER];
+
+    /** The key of a ticked material row of «Bereitstellung»: `mat:<material>`. */
+    public const MATERIAL = 'mat:';
 
     /** The name of the choice fields at «Fertiggestellt»: `later[assembly:position]` = refill | omit. */
     public const CHOICE = 'later';
@@ -103,7 +107,7 @@ final class LaterSection
         $form  = 'taxmod-mf-later-' . $order->id;
         $live  = ! in_array($order->step, ['order_cancelled', 'order_failed'], true);
         $names = $labels + $this->service->labelsOf(array_values(array_unique([...array_column($open, 3), ...array_merge([], ...array_map(static fn (array $r): array => array_keys($r['lines']), $refills))])));
-        $tick  = static fn (string $name, string $value): string => '<input type="checkbox" name="' . esc_attr($name) . '[]" value="' . esc_attr($value) . '" form="' . esc_attr($form) . '" aria-label="' . esc_attr__('Auswählen', 'taxmod-manufacturing') . '"> ';
+        $tick  = static fn (string $name, string $value): string => ListPage::field(InputKind::Tick, $name . '[]', $value, ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) . ' ';
         $items = '';
 
         foreach ($open as [$part, $position, $ref, $thing, $omitted]) {
@@ -159,11 +163,13 @@ final class LaterSection
 
         foreach ($open as $o) {
             $name  = self::CHOICE . '[' . $o['assembly'] . ':' . $o['position'] . ']';
-            // Inside the dialog's own form no `form` attribute: an empty one would tie the radio to no form at all.
-            $radio = static fn (string $value, string $label): string => '<label><input type="radio" name="' . esc_attr($name) . '" value="' . esc_attr($value) . '"'
-                . ($form === '' ? '' : ' form="' . esc_attr($form) . '"') . ($required && $value === 'refill' ? ' required' : '') . '> ' . esc_html($label) . '</label>';
+            // Inside the dialog's own form no `form` attribute: an empty one would tie the radio to no form at all (the drawer
+            // leaves an empty attribute out).
             $rows .= '<tr><td><strong>' . esc_html($o['ref'] === '' ? '#' . $o['position'] : $o['ref']) . '</strong> ' . esc_html($names[$o['thing']] ?? '#' . $o['thing']) . '</td><td>'
-                . $radio('refill', __('Nachbestücken', 'taxmod-manufacturing')) . ' ' . $radio('omit', __('Nicht im Lieferumfang', 'taxmod-manufacturing')) . '</td></tr>';
+                . ListPage::field(InputKind::Choice, $name, '', ['form' => $form, 'required' => $required, 'choices' => [
+                    'refill' => __('Nachbestücken', 'taxmod-manufacturing'),
+                    'omit'   => __('Nicht im Lieferumfang', 'taxmod-manufacturing'),
+                ]]) . '</td></tr>';
         }
 
         return '<p><strong>' . esc_html__('Offene Positionen', 'taxmod-manufacturing') . '</strong></p><table class="taxmod-mf-later-choices">' . $rows . '</table>'
@@ -192,15 +198,29 @@ final class LaterSection
     }
 
     /**
-     * The ticked open positions, sanitized.
+     * The ticked open positions, sanitized: a row's own `pick[]`, else the positions of the ticked material rows of
+     * «Bereitstellung» (`defer` for «Später bestücken», `undefer` for «Doch jetzt bestücken»).
      *
      * @return list<array{0: int, 1: int}> assembly, position
      */
-    public static function picked(): array
+    public static function picked(string $map = ''): array
     {
-        $out = [];
+        $out    = [];
+        $values = (array) wp_unslash($_POST['pick'] ?? []);
 
-        foreach ((array) wp_unslash($_POST['pick'] ?? []) as $value) {
+        if ($values === [] && $map !== '') {
+            $rows = (array) wp_unslash($_POST[$map] ?? []);
+
+            foreach ((array) wp_unslash($_POST['selected'] ?? []) as $key) {
+                $key = (string) $key;
+
+                if (str_starts_with($key, self::MATERIAL)) {
+                    array_push($values, ...array_values((array) ($rows[absint(substr($key, strlen(self::MATERIAL)))] ?? [])));
+                }
+            }
+        }
+
+        foreach ($values as $value) {
             $parts = array_map('absint', explode(':', (string) $value));
 
             if (count($parts) === 2 && $parts[0] > 0 && $parts[1] > 0) {
