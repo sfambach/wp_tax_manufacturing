@@ -26,7 +26,7 @@ final class Plugin
     public const STOCK_VERSION = '0.64.120';
 
     /** The modeller this module boots on; below it nothing is registered (see bootWhenModellerIsThere). */
-    public const MODELLER_VERSION = '0.2.261';
+    public const MODELLER_VERSION = '0.2.298';
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
