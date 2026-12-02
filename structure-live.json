@@ -77,7 +77,9 @@
     "position_demands": 149000110713,
     "demand_field": 149000110710,
     "demand_rule": 149000110711,
-    "demand_value": 149000110712
+    "demand_value": 149000110712,
+    "assembly_later": 149000110720,
+    "assembly_not_supplied": 149000110721
   },
   "values": {
     "order_planned": 149000110324,
