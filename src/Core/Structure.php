@@ -42,7 +42,9 @@ final class Structure
         // D-1598: the assembly variants a revision names.
         'variant',
         // D-1618: a revision's packaging lines.
-        'packing_position'];
+        'packing_position',
+        // D-1642: the demands of a position, its parts.
+        'demand'];
 
     private const OPTIONAL_FIELDS = ['order_shortage_reason', 'order_box', 'order_started', 'order_finished', 'order_note', 'assembly_note', 'assembly_tested', 'assembly_done',
         // D-1464: the assembly's own status falls away with «Fehlgeschlagen» at the order (Teil 1b, A1 removes the field).
@@ -70,7 +72,9 @@ final class Structure
         // D-1598: a revision's variants, a position's variant and the variant an assembly builds.
         'variant_name', 'revision_variants', 'position_variant', 'assembly_variant',
         // D-1618: a revision's packaging — material, quantity (a unit value) and the arts of order it is for.
-        'revision_packing', 'packing_part', 'packing_count', 'packing_art'];
+        'revision_packing', 'packing_part', 'packing_count', 'packing_art',
+        // D-1642: a position's demands — the key field, the rule and an optional value in the base unit.
+        'position_demands', 'demand_field', 'demand_rule', 'demand_value'];
 
     /** D-954: the «Best.» values that matter here — «optional» may be left out, «nein» is never needed. */
     private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed'];

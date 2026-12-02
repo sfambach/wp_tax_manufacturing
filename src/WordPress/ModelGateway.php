@@ -175,6 +175,25 @@ final class ModelGateway
     }
 
     /**
+     * D-1642: the candidates that fit a position of a bill of materials under its demands — one call for all positions (CD-7);
+     * a modeller without the demands answers nothing, and the position then needs its guide material as before.
+     *
+     * @param array<int, array{record: int, candidates: list<int>, demands: list<array{field: int, rule: string, value: ?string}>}> $positions
+     * @return array<int, list<int>> position → the candidates that fit
+     */
+    public function fittingKeyValuesOf(array $positions): array
+    {
+        if ($positions === [] || ! method_exists($this->door, 'fittingKeyValuesOf')) {
+            return [];
+        }
+
+        $answer = $this->ask(fn (): array => $this->door->fittingKeyValuesOf($positions));
+
+        // mixed: the door answers a plain array; a foreign value is dropped rather than trusted.
+        return array_map(static fn (mixed $list): array => is_array($list) ? array_values(array_map('intval', $list)) : [], $answer);
+    }
+
+    /**
      * D-1619 F2: stand-ins that differ in one key value whose rule is «nearest», nearest first, each with the deviation in the
      * screen's words; a modeller without the rules answers nothing.
      *

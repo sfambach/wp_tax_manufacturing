@@ -733,11 +733,69 @@ final class ManufacturingService
      * @param array<int, list<array{thing: int}>>|null $assigned position → reservations, from {@see assignments()}; null reads them
      * @return array<int, list<array<string, mixed>>>
      */
-    public function assignedLists(BuildOrder $order, array $lists, ?array $assigned = null): array
+    public function assignedLists(BuildOrder $order, array $lists, ?array $assigned = null, bool $fit = true): array
     {
         $assigned ??= $this->assignments([$order->id])[$order->id] ?? [];
+        $lists      = Demand::withAssigned($lists, array_map(static fn (array $rows): int => (int) ($rows[0]['thing'] ?? 0), $assigned));
 
-        return Demand::withAssigned($lists, array_map(static fn (array $rows): int => (int) ($rows[0]['thing'] ?? 0), $assigned));
+        // D-1642: a position with demands takes what fits them from the box; lists of many orders do it once with fittingLists().
+        return $fit && self::hasDemands($lists) ? ($this->fittingLists([$order->id => $lists], [$order->id => $this->presentIn($order->box)])[$order->id] ?? $lists) : $lists;
+    }
+
+    /**
+     * D-1642: the lists of these orders with what fits each position's demands from its box — one comparison for all (CD-7).
+     *
+     * @param array<int, array<int, list<array<string, mixed>>>> $own     order → revision → positions
+     * @param array<int, array<int, float>>                      $present order → thing → pieces in its box
+     * @return array<int, array<int, list<array<string, mixed>>>>
+     */
+    public function fittingLists(array $own, array $present): array
+    {
+        $asked = [];
+
+        foreach ($own as $order => $lists) {
+            $there = array_keys(array_filter($present[$order] ?? [], static fn (float $q): bool => $q > 1e-9));
+
+            foreach ($there === [] ? [] : $lists as $positions) {
+                foreach ($positions as $position) {
+                    if (($position['demands'] ?? []) !== [] && (int) ($position['thing'] ?? 0) > 0) {
+                        $asked[$order . ':' . (int) $position['id']] = ['record' => (int) $position['thing'], 'candidates' => array_map('intval', $there), 'demands' => $position['demands']];
+                    }
+                }
+            }
+        }
+
+        $answer = $this->model->fittingKeyValuesOf($asked);
+
+        foreach ($own as $order => $lists) {
+            $fits = [];
+
+            foreach ($answer as $key => $things) {
+                [$of, $position] = array_map('intval', explode(':', (string) $key, 2) + [1 => '0']);
+
+                if ($of === (int) $order) {
+                    $fits[$position] = $things;
+                }
+            }
+
+            $own[$order] = Demand::withFitting($lists, $fits, $present[$order] ?? []);
+        }
+
+        return $own;
+    }
+
+    /** @param array<int, list<array<string, mixed>>> $lists */
+    private static function hasDemands(array $lists): bool
+    {
+        foreach ($lists as $positions) {
+            foreach ($positions as $position) {
+                if (($position['demands'] ?? []) !== []) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -2907,6 +2965,8 @@ final class ManufacturingService
             $partOf[$position] = (int) $positions->first($position, $s->field('position_part'));
         }
 
+        $demands = $this->demandsOf($all);
+
         // D-1566: a part that already has the position's pins is a cut strip; it counts in pieces.
         $poles  = Demand::withoutCutStrips($this->piecePins($all), $partOf, $this->partPins(array_values(array_unique(array_filter($partOf)))));
 
@@ -2921,6 +2981,8 @@ final class ManufacturingService
                     'piece'   => $piece,
                     'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
+                    // D-1642: what the position demands of its material's key values; none = the guide material itself.
+                    'demands' => $demands[$position] ?? [],
                 ];
             }
         }
@@ -2935,6 +2997,39 @@ final class ManufacturingService
         $loss = $this->cutLoss(array_values(array_unique(array_merge(...array_map(static fn (array $l): array => array_column($l, 'thing'), array_values($out)) ?: [[]]))));
 
         return $loss === [] ? $out : array_map(static fn (array $list): array => Demand::withCutLoss($list, $loss), $out);
+    }
+
+    /**
+     * D-1642: the demands of these positions — one read of the positions' demand parts (CD-7); none while the model has no demands.
+     *
+     * @param list<int> $positions
+     * @return array<int, list<array{field: int, rule: string, value: ?string}>> position → demands
+     */
+    private function demandsOf(array $positions): array
+    {
+        $s = $this->structure();
+
+        if ($positions === [] || ! $s->hasNode('demand') || ! $s->hasField('position_demands') || ! $s->hasField('demand_field') || ! $s->hasField('demand_rule')) {
+            return [];
+        }
+
+        $table   = $this->table('bom_position');
+        $demand  = $this->table('demand');
+        $out     = [];
+
+        foreach ($positions as $position) {
+            foreach ($table->all($position, $s->field('position_demands')) as $part) {
+                $field = (int) $demand->first((int) $part, $s->field('demand_field'));
+                $rule  = (string) $demand->first((int) $part, $s->field('demand_rule'));
+                $value = $s->hasField('demand_value') ? $demand->first((int) $part, $s->field('demand_value')) : null;
+
+                if ($field > 0) {
+                    $out[$position][] = ['field' => $field, 'rule' => $rule === '' ? 'equal' : $rule, 'value' => $value === null || trim($value) === '' ? null : $value];
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**

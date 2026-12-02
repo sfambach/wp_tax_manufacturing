@@ -96,6 +96,51 @@ final class Demand
     }
 
     /**
+     * D-1642: a position with demands takes a material that fits them as its own — no stand-in, no deviation. The guide
+     * material stays while the box holds it; else the fitting one the box holds most of. The parts list stays as it is.
+     *
+     * ⚠️ *INFERRED (beim Bau): the guide first, then the most pieces; what fits is chosen from the box, the stock offers its
+     * candidates as before (D-1539).*
+     *
+     * @param array<int, list<array<string, mixed>>> $lists revision → positions
+     * @param array<int, list<int>>                  $fits  position → materials that fit its demands
+     * @param array<int, float>                      $present thing → pieces in the box
+     * @return array<int, list<array<string, mixed>>>
+     */
+    public static function withFitting(array $lists, array $fits, array $present): array
+    {
+        if ($fits === []) {
+            return $lists;
+        }
+
+        foreach ($lists as $revision => $positions) {
+            foreach ($positions as $i => $position) {
+                $id    = (int) ($position['id'] ?? 0);
+                $guide = (int) ($position['thing'] ?? 0);
+
+                if (! isset($fits[$id]) || ($present[$guide] ?? 0.0) > 1e-9) {
+                    continue;
+                }
+
+                $best = 0;
+
+                foreach ($fits[$id] as $thing) {
+                    if (($present[$thing] ?? 0.0) > ($present[$best] ?? 0.0) + 1e-9) {
+                        $best = $thing;
+                    }
+                }
+
+                if ($best > 0) {
+                    $lists[$revision][$i]['thing'] = $best;
+                    $lists[$revision][$i]['guide'] = $guide;
+                }
+            }
+        }
+
+        return $lists;
+    }
+
+    /**
      * Boards with every used position fitted: the smallest count over them (D-1146).
      *
      * @param list<array{position: int, boards: int, unused: bool}> $rows of one assembly
