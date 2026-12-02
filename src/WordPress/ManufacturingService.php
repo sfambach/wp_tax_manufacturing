@@ -992,7 +992,7 @@ final class ManufacturingService
     }
 
     /** D-1652: the first stock that writes a refill's position on its lines (Prüftor 02.12.); the version is the next release. */
-    public const DEFER_STOCK_VERSION = '0.64.274';
+    public const DEFER_STOCK_VERSION = '0.64.275';
 
     /**
      * D-1652: the model holds «Später bestücken» and «Nicht im Lieferumfang» at the assembly, and the stock books a refill
