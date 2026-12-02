@@ -31,7 +31,7 @@ final class TestSection
     public const FAILED = 'taxmod_manufacturing_test_failed';
     public const SCRAP  = 'taxmod_manufacturing_test_scrap';
     public const RETEST = 'taxmod_manufacturing_test_retest';
-    /** D-1609, Stefan 01.12. «Preis neu berechnen»: an incomplete frozen price, priced again with today's values (D-1425). */
+    /** D-1609, D-1645 «Preis neu berechnen»: an incomplete or outdated frozen price, priced again with today's values (D-1425). */
     public const RECALCULATE = 'taxmod_manufacturing_recalculate_cost';
 
     public const ACTIONS = [self::PASSED, self::FAILED, self::SCRAP, self::RETEST, self::RECALCULATE];
@@ -256,14 +256,15 @@ final class TestSection
     }
 
     /**
-     * D-1609, Stefan 01.12. «Preis neu berechnen» (D-1425): only beside a price marked «unvollständig»; one press, no dialog — the
-     * parts take today's value of the lots the build took, time and set-up stay, nothing is booked.
+     * D-1609, Stefan 01.12. «Preis neu berechnen» (D-1425): beside a price marked «unvollständig», and since D-1645 beside one
+     * marked «veraltet» (D-1627: a lot the build took is worth otherwise today); one press, no dialog — the parts take today's
+     * value of the lots the build took, time and set-up stay, nothing is booked.
      *
      * @param array<string, mixed> $cost
      */
     private function recalculate(BuildOrder $order, int $lot, array $cost): string
     {
-        if (($cost['complete'] ?? true) || ! $this->service->canRecalculate()) {
+        if ((($cost['complete'] ?? true) && ! ($cost['outdated'] ?? false)) || ! $this->service->canRecalculate()) {
             return '';
         }
 
@@ -326,7 +327,12 @@ final class TestSection
             $lines .= '<li>' . esc_html(sprintf(__('Ausschuss (nicht eingerechnet): %1$s × %2$s', 'taxmod-manufacturing'), $number($scrap['quantity'] ?? 0), $names[(int) ($scrap['thing'] ?? 0)] ?? '#' . (int) ($scrap['thing'] ?? 0))) . '</li>';
         }
 
-        $total = $money($cost['total'] ?? 0) . (($cost['complete'] ?? true) ? '' : ' ' . __('(unvollständig)', 'taxmod-manufacturing'));
+        $total = $money($cost['total'] ?? 0) . match (true) {
+            ! ($cost['complete'] ?? true) => ' ' . __('(unvollständig)', 'taxmod-manufacturing'),
+            // D-1645, D-1627: frozen, but a lot the build took is worth otherwise today.
+            (bool) ($cost['outdated'] ?? false) => ' ' . __('(veraltet)', 'taxmod-manufacturing'),
+            default => '',
+        };
 
         return '<details><summary>' . esc_html($total) . '</summary><ul>' . $lines . '</ul></details>';
     }

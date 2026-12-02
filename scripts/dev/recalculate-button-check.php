@@ -1,7 +1,8 @@
 <?php declare(strict_types=1);
 /**
  * D-1609 «Preis neu berechnen» at the boundary (Prüftor 01.12., auflage 4): the button stands beside a board price marked
- * «unvollständig» only, and only while the stock offers the recalculation; it sends its own row form with the action.
+ * «unvollständig» or, since D-1645, «veraltet», and only while the stock offers the recalculation; it sends its own row form
+ * with the action.
  *
  *     php scripts/dev/recalculate-button-check.php [path/to/wordpress]
  *
@@ -45,6 +46,12 @@ $incomplete = $button(['complete' => false, 'total' => 21.0]);
 $pruefe(str_contains($incomplete, 'Preis neu berechnen') && str_contains($incomplete, 'value="' . TestSection::RECALCULATE . '"') && str_contains($incomplete, 'name="selected[]" value="4711"'),
     'an incomplete price gets the button, its own form with the action and the lot');
 $pruefe($button(['complete' => true, 'total' => 24.2]) === '', 'a complete price gets no button');
+$pruefe($button(['complete' => true, 'outdated' => false, 'total' => 24.2]) === '', 'a complete price not outdated gets no button');
+$outdated = $button(['complete' => true, 'outdated' => true, 'total' => 24.2]);
+$pruefe(str_contains($outdated, 'Preis neu berechnen') && str_contains($outdated, 'value="' . TestSection::RECALCULATE . '"'), 'D-1645: a complete but outdated price gets the button');
+$shown = static fn (array $cost): string => (string) (new ReflectionMethod(TestSection::class, 'cost'))->invoke($section, $cost, []);
+$pruefe(str_contains($shown(['complete' => true, 'outdated' => true, 'total' => 24.2]), '(veraltet)'), 'D-1645: an outdated price is marked «veraltet»');
+$pruefe(! str_contains($shown(['complete' => true, 'total' => 24.2]), '(veraltet)'), 'a price not outdated carries no marker');
 $pruefe(in_array(TestSection::RECALCULATE, TestSection::ACTIONS, true), 'the action is one of the test list\'s actions (handled in OrderActions::test)');
 
 remove_all_filters(ManufacturingService::RECALCULATE_FILTER);
