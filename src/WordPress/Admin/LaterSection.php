@@ -33,6 +33,9 @@ final class LaterSection
 
     public const ACTIONS = [self::REFILL, self::CANCEL_REFILL, self::DEFER];
 
+    /** The key of a ticked material row of «Bereitstellung»: `mat:<material>`. */
+    public const MATERIAL = 'mat:';
+
     /** The name of the choice fields at «Fertiggestellt»: `later[assembly:position]` = refill | omit. */
     public const CHOICE = 'later';
 
@@ -192,15 +195,29 @@ final class LaterSection
     }
 
     /**
-     * The ticked open positions, sanitized.
+     * The ticked open positions, sanitized: a row's own `pick[]`, else the positions of the ticked material rows of
+     * «Bereitstellung» (`defer` for «Später bestücken», `undefer` for «Doch jetzt bestücken»).
      *
      * @return list<array{0: int, 1: int}> assembly, position
      */
-    public static function picked(): array
+    public static function picked(string $map = ''): array
     {
-        $out = [];
+        $out    = [];
+        $values = (array) wp_unslash($_POST['pick'] ?? []);
 
-        foreach ((array) wp_unslash($_POST['pick'] ?? []) as $value) {
+        if ($values === [] && $map !== '') {
+            $rows = (array) wp_unslash($_POST[$map] ?? []);
+
+            foreach ((array) wp_unslash($_POST['selected'] ?? []) as $key) {
+                $key = (string) $key;
+
+                if (str_starts_with($key, self::MATERIAL)) {
+                    array_push($values, ...array_values((array) ($rows[absint(substr($key, strlen(self::MATERIAL)))] ?? [])));
+                }
+            }
+        }
+
+        foreach ($values as $value) {
             $parts = array_map('absint', explode(':', (string) $value));
 
             if (count($parts) === 2 && $parts[0] > 0 && $parts[1] > 0) {

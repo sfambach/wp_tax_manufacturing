@@ -273,7 +273,7 @@ final class OrderActions
         if ($action === LaterSection::DEFER) {
             $by = [];
 
-            foreach (LaterSection::picked() as [$assembly, $position]) {
+            foreach (LaterSection::picked('defer') as [$assembly, $position]) {
                 $by[$assembly][] = $position;
             }
 
@@ -289,7 +289,7 @@ final class OrderActions
         }
 
         if ($action === LaterSection::REFILL) {
-            $picks = LaterSection::picked();
+            $picks = LaterSection::picked('undefer');
 
             if ($picks === []) {
                 return 'nothing_picked';

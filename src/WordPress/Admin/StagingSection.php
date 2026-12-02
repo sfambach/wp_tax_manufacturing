@@ -256,6 +256,8 @@ final class StagingSection
             self::PICK    => __('Ins Gebinde umbuchen', 'taxmod-manufacturing'),
             self::RESERVE => $reserving ? __('Reservieren', 'taxmod-manufacturing') : '',
             self::RELEASE => $releasing ? __('Reservierung aufheben', 'taxmod-manufacturing') : '',
+            LaterSection::DEFER  => $this->service->canDefer() ? __('Später bestücken', 'taxmod-manufacturing') : '',
+            LaterSection::REFILL => $this->service->canDefer() ? __('Doch jetzt bestücken', 'taxmod-manufacturing') : '',
         ]), sprintf(_n('%d Material', '%d Materialien', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], self::FORM);
     }
@@ -298,7 +300,7 @@ final class StagingSection
             : ($covered ? $this->status('ok', __('abgedeckt', 'taxmod-manufacturing')) : $this->status('warn', sprintf(__('fehlt %s', 'taxmod-manufacturing'), $this->count($line['missing']))));
 
         return [
-            '',
+            $this->deferTick($line['thing']),
             // Live-Check 37 (1137 px): the note why the box lacks it stands under the material, where text wraps; in the number
             // column it widened the table past the screen and pushed the row buttons out of sight.
             '<strong>' . $this->part($line['thing'], $labels, $order) . '</strong>' . ($refs === [] ? '' : ' <span class="description">' . esc_html(implode(', ', $refs)) . '</span>')
@@ -335,6 +337,15 @@ final class StagingSection
             return '';
         }
 
+        // The bulk choice (D-1403) reads the ticked material's positions from these, in the bar's form.
+        $bulk = '';
+
+        foreach (['defer' => $now, 'undefer' => $later] as $map => $list) {
+            foreach ($list as $pick) {
+                $bulk .= '<input type="hidden" name="' . esc_attr($map . '[' . $thing . '][]') . '" value="' . esc_attr($pick) . '" form="' . esc_attr(self::FORM) . '">';
+            }
+        }
+
         $fields = '';
 
         foreach ($picks as $pick) {
@@ -343,7 +354,17 @@ final class StagingSection
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-inline">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab]) . $fields
-            . ListPage::iconButton($icon, $label, '', 'action', $action) . '</form>';
+            . ListPage::iconButton($icon, $label, '', 'action', $action) . '</form>' . $bulk;
+    }
+
+    /** D-1652, Prüftor 02.12. «einzeln UND als Mehrfachaktion»: the material row's tick for «Später bestücken» in the bar. */
+    private function deferTick(int $thing): string
+    {
+        if (! $this->service->canDefer() || ($this->picks[$thing] ?? []) === []) {
+            return '';
+        }
+
+        return ListPage::field(InputKind::Tick, 'selected[]', LaterSection::MATERIAL . $thing, ['form' => self::FORM]);
     }
 
     /**
