@@ -1675,15 +1675,9 @@ final class OrdersPage
     /** «+ Auftrag»; from a project box (D-1325) with its project and the box filled in. */
     private function createAction(int $project = 0, int $box = 0): string
     {
-        $options = '<option value="">' . esc_html__('— Projekt wählen —', 'taxmod-manufacturing') . '</option>';
-
         $this->projects ??= $this->service->projects();
         $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
         $projects       = $project > 0 ? array_intersect_key($this->projects, [$project => true]) : $this->projects;
-
-        foreach ($projects as $id => $label) {
-            $options .= '<option value="' . esc_attr((string) $id) . '"' . selected($id, $project, false) . '>' . esc_html($label) . '</option>';
-        }
 
         $formId = 'taxmod-mf-new-form' . ($box > 0 ? '-' . $box : '');
         // His word 2026-11-15: «nimm … tree chooser der hat das ja alles schon und schränke auf die projekte ein» — the modeller's
@@ -1699,7 +1693,8 @@ final class OrdersPage
                 'inline'     => true,
             ])
             : '';
-        $picker = $chooser !== '' ? $chooser : '<select name="project" required>' . $options . '</select>';
+        $picker = $chooser !== '' ? $chooser
+            : SelectMarkup::of('project', $projects, $project > 0 ? (string) $project : null, attributes: ['required' => 'required'], nothingWord: __('— Projekt wählen —', 'taxmod-manufacturing'));
         $body   = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Projekt', 'taxmod-manufacturing') . '<br>' . $picker . '</div>'
             . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Stückzahl', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
 
