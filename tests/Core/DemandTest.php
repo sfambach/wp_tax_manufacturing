@@ -218,4 +218,18 @@ final class DemandTest extends TestCase
         self::assertSame([2 => 12], Demand::withoutCutStrips([1 => 12, 2 => 12], [1 => 87436, 2 => 64765], [87436 => 12, 64765 => 40]));
         self::assertSame([1 => 12], Demand::withoutCutStrips([1 => 12], [1 => 5], []));
     }
+
+    /** D-1642, his word 02.12. «1-3 ja»: 6×6 button «Höhe beliebig» — the 7 mm in the box fits, no stand-in; the 5 mm guide stays while there. */
+    public function testAPositionWithDemandsTakesWhatFitsFromTheBox(): void
+    {
+        $lists = [305 => [['id' => 700, 'thing' => 75143, 'count' => 1.0, 'fitting' => '', 'demands' => [['field' => 1, 'rule' => 'ignore', 'value' => null]]]]];
+
+        $taken = Demand::withFitting($lists, [700 => [60929, 94660]], [60929 => 40.0, 94660 => 10.0]);
+        self::assertSame(60929, $taken[305][0]['thing'], 'the fitting material the box holds most of');
+        self::assertSame(75143, $taken[305][0]['guide'], 'the guide material is kept beside it');
+
+        self::assertSame($lists, Demand::withFitting($lists, [700 => [60929]], [75143 => 5.0, 60929 => 40.0]), 'the guide stays while the box holds it');
+        self::assertSame($lists, Demand::withFitting($lists, [], [60929 => 40.0]), 'without demands nothing changes');
+        self::assertSame($lists, Demand::withFitting($lists, [700 => [60929]], []), 'nothing fitting in the box, the guide is needed as before');
+    }
 }

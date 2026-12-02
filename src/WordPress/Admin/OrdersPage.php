@@ -270,8 +270,11 @@ final class OrdersPage
         $own              = [];
 
         foreach ($related as $order) {
-            $own[$order->id] = $this->service->assignedLists($order, $lists, $assigned[$order->id] ?? []);
+            $own[$order->id] = $this->service->assignedLists($order, $lists, $assigned[$order->id] ?? [], false);
         }
+
+        // D-1642: what fits the positions' demands, from each box — one comparison for all orders (CD-7).
+        $own = $this->service->fittingLists($own, array_map(static fn (BuildOrder $o): array => $present[(int) $o->box] ?? [], array_column(array_map(static fn (BuildOrder $o): array => [$o->id, $o], $related), 1, 0)));
 
         $given  = $this->service->givenInBox($ids, array_combine($ids, array_map(static fn (BuildOrder $o): ?int => $o->box, $related)));
         $shares = Demand::boxShares($related, $present, $given);
@@ -956,8 +959,11 @@ final class OrdersPage
         $own              = [];
 
         foreach ($related as $order) {
-            $own[$order->id] = $this->service->assignedLists($order, $lists, $assigned[$order->id] ?? []);
+            $own[$order->id] = $this->service->assignedLists($order, $lists, $assigned[$order->id] ?? [], false);
         }
+
+        // D-1642: what fits the positions' demands, from each box — one comparison for all orders (CD-7).
+        $own = $this->service->fittingLists($own, array_map(static fn (BuildOrder $o): array => $present[(int) $o->box] ?? [], array_column(array_map(static fn (BuildOrder $o): array => [$o->id, $o], $related), 1, 0)));
 
         $given  = $this->service->givenInBox($ids, array_combine($ids, array_map(static fn (BuildOrder $o): ?int => $o->box, $related)));
         $shares = Demand::boxShares($related, $present, $given);
