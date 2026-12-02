@@ -261,11 +261,28 @@ final class Demand
     }
 
     /**
+     * What the box and the order's reservations outside it hold together (D-1302).
+     *
+     * @param array<int, float> $box      thing → pieces in the box
+     * @param array<int, float> $reserved thing → pieces reserved for the order outside the box
+     * @return array<int, float>
+     */
+    public static function together(array $box, array $reserved): array
+    {
+        foreach ($reserved as $thing => $pieces) {
+            $box[$thing] = ($box[$thing] ?? 0.0) + $pieces;
+        }
+
+        return $box;
+    }
+
+    /**
      * What a finish would use up that its box does not hold: thing → pieces short (his word 16.11. «wenn halt nichts mehr da
-     * ist»). The parts of a finished board are fitted, so they must lie in the box.
+     * ist»). The parts of a finished board come from the box or
+     * from the order's own reservations (D-1302).
      *
      * @param array<int, float> $use thing → pieces, from {@see finished()}
-     * @param array<int, float> $box thing → pieces in the box
+     * @param array<int, float> $box thing → pieces in the box and reserved for the order, from {@see together()}
      * @return array<int, float>
      */
     public static function shortfall(array $use, array $box): array
