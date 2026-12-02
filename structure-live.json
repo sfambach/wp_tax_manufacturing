@@ -15,7 +15,8 @@
     "bare_board": 149000110408,
     "systems": 149000110516,
     "variant": 149000111170,
-    "packing_position": 149000111203
+    "packing_position": 149000111203,
+    "demand": 149000111717
   },
   "fields": {
     "label": 149000103839,
@@ -72,7 +73,11 @@
     "revision_packing": 149000110649,
     "packing_part": 149000110645,
     "packing_count": 149000110646,
-    "packing_art": 149000110648
+    "packing_art": 149000110648,
+    "position_demands": 149000110713,
+    "demand_field": 149000110710,
+    "demand_rule": 149000110711,
+    "demand_value": 149000110712
   },
   "values": {
     "order_planned": 149000110324,
