@@ -270,6 +270,24 @@ final class OrderActions
     {
         $back['auftrag'] = $order;
 
+        if ($action === LaterSection::DEFER) {
+            $by = [];
+
+            foreach (LaterSection::picked() as [$assembly, $position]) {
+                $by[$assembly][] = $position;
+            }
+
+            if ($by === []) {
+                return 'nothing_picked';
+            }
+
+            foreach ($by as $assembly => $positions) {
+                $this->service->deferPositions($order, $assembly, $positions);
+            }
+
+            return 'deferred';
+        }
+
         if ($action === LaterSection::REFILL) {
             $picks = LaterSection::picked();
 

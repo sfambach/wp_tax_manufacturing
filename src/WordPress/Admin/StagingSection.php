@@ -59,11 +59,17 @@ final class StagingSection
         $this->takers = $takers;
         // D-1652: a material only open positions need is «später», not «nicht mehr nötig» or «fehlt».
         $this->later  = [];
+        $this->picks  = [];
 
-        foreach ($demand as $rows) {
+        foreach ($demand as $assembly => $rows) {
             foreach ($rows as $row) {
                 if ($row['later'] ?? false) {
                     $this->later[$row['thing']] = true;
+                }
+
+                // D-1652 (Live-Check 100, 87247): «Später bestücken» is marked in «Bereitstellung» too, per material row.
+                if (! ($row['unused'] ?? false) && $row['position'] > 0) {
+                    $this->picks[$row['thing']][($row['later'] ?? false) ? 'later' : 'now'][] = $assembly . ':' . $row['position'];
                 }
             }
         }
@@ -267,6 +273,9 @@ final class StagingSection
     /** @var array<int, true> D-1652: materials of positions fitted later */
     private array $later = [];
 
+    /** @var array<int, array{now?: list<string>, later?: list<string>}> material → its positions as `assembly:position` */
+    private array $picks = [];
+
     /** Stefan 22.11. (Atari): «davon 2 für Auftrag 68478» — why what lies in the box is not this order's. */
     private function takenBy(int $thing): string
     {
@@ -302,8 +311,39 @@ final class StagingSection
             '',
             '',
             $status,
-            $this->chooser($order, $line['thing'], $position, $labels, $line['missing'], $base),
+            $this->chooser($order, $line['thing'], $position, $labels, $line['missing'], $base) . $this->deferForm($order, $line['thing']),
         ];
+    }
+
+    /**
+     * D-1652: the material row's «Später bestücken» — all its positions at once — and, once they are «später», «Doch jetzt
+     * bestücken». Nothing is finished in «Bereitstellung», so the way back books nothing.
+     */
+    private function deferForm(BuildOrder $order, int $thing): string
+    {
+        if (! $this->service->canDefer()) {
+            return '';
+        }
+
+        $now   = $this->picks[$thing]['now'] ?? [];
+        $later = $this->picks[$thing]['later'] ?? [];
+        [$picks, $action, $icon, $label] = $now !== []
+            ? [$now, LaterSection::DEFER, 'clock', __('Später bestücken: blockiert Fertig und Test nicht, fehlt nicht mehr', 'taxmod-manufacturing')]
+            : [$later, LaterSection::REFILL, 'undo', __('Doch jetzt bestücken', 'taxmod-manufacturing')];
+
+        if ($picks === []) {
+            return '';
+        }
+
+        $fields = '';
+
+        foreach ($picks as $pick) {
+            $fields .= '<input type="hidden" name="pick[]" value="' . esc_attr($pick) . '">';
+        }
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-inline">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
+            . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab]) . $fields
+            . ListPage::iconButton($icon, $label, '', 'action', $action) . '</form>';
     }
 
     /**
