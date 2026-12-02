@@ -281,7 +281,8 @@ final class ManufacturingService
      * what it moved; empty while the stock does not say. D-1615: also its scraps, with reason, whether taken back, and the
      * replacements picked for them (the stock names a replacement by the scrap as its Bezug).
      *
-     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     *         positions: D-1652, the parts-list positions a refill's lines name
      */
     public function bookingsOf(int $order): array
     {
@@ -296,7 +297,7 @@ final class ManufacturingService
         foreach (is_array($answer) ? $answer : [] as $deal) {
             if (is_array($deal) && in_array($deal['kind'] ?? '', ['consumption', 'receipt', 'scrap'], true)) {
                 $out[] = ['deal' => (int) ($deal['deal'] ?? 0), 'date' => (string) ($deal['date'] ?? ''), 'kind' => (string) $deal['kind'], 'title' => (string) ($deal['title'] ?? ''),
-                    'lines' => $lines($deal['lines'] ?? null), 'reason' => (string) ($deal['reason'] ?? ''), 'cancelled' => (bool) ($deal['cancelled'] ?? false),
+                    'lines' => $lines($deal['lines'] ?? null), 'positions' => array_values(array_filter(array_map('intval', (array) ($deal['positions'] ?? [])))), 'reason' => (string) ($deal['reason'] ?? ''), 'cancelled' => (bool) ($deal['cancelled'] ?? false),
                     'replacements' => array_values(array_map(static fn (array $r): array => ['deal' => (int) ($r['deal'] ?? 0), 'lines' => $lines($r['lines'] ?? null), 'cancelled' => (bool) ($r['cancelled'] ?? false)],
                         array_filter(is_array($deal['replacements'] ?? null) ? $deal['replacements'] : [], 'is_array')))];
             }
@@ -990,12 +991,19 @@ final class ManufacturingService
         })['act'];
     }
 
-    /** D-1652: the model holds «Später bestücken» and «Nicht im Lieferumfang» at the assembly. */
+    /** D-1652: the first stock that writes a refill's position on its lines (Prüftor 02.12.); the version is the next release. */
+    public const DEFER_STOCK_VERSION = '0.64.274';
+
+    /**
+     * D-1652: the model holds «Später bestücken» and «Nicht im Lieferumfang» at the assembly, and the stock books a refill
+     * with its position — without that its Storno could not find it.
+     */
     public function canDefer(): bool
     {
         $s = $this->structure();
 
-        return $s->hasField('assembly_later') && $s->hasField('assembly_not_supplied');
+        return $s->hasField('assembly_later') && $s->hasField('assembly_not_supplied')
+            && defined('TAXMOD_STOCK_VERSION') && version_compare((string) TAXMOD_STOCK_VERSION, self::DEFER_STOCK_VERSION, '>=');
     }
 
     /**
@@ -1007,6 +1015,10 @@ final class ManufacturingService
      */
     public function deferPositions(int $order, int $assembly, array $positions): void
     {
+        if (! $this->canDefer()) {
+            throw ManufacturingError::notConfigured('fields.assembly_later');
+        }
+
         $built = $this->order($order);
         $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
 
@@ -1101,7 +1113,8 @@ final class ManufacturingService
             }
 
             foreach ($use as $position => $lines) {
-                $this->stockAnswer(apply_filters(self::BOOK_FILTER, null, ['reference' => $built->id, 'place' => $built->box, 'lines' => $lines, 'title' => $this->refillTitle($built, $position, $refs[$position] ?? ''), 'date' => $today]));
+                // Prüftor 02.12. (CD: no special case by display text): the position stands on the booking's lines, not in its title.
+                $this->stockAnswer(apply_filters(self::BOOK_FILTER, null, ['reference' => $built->id, 'place' => $built->box, 'lines' => $lines, 'title' => $this->refillTitle($built, $refs[$position] ?? ''), 'date' => $today, 'position' => $position]));
             }
         }
 
@@ -1118,29 +1131,34 @@ final class ManufacturingService
         }
     }
 
-    /**
-     * D-1652: the title of a «Nachbestücken» Vorgang — one per position, so «Stornieren» knows which position goes back to «später».
-     */
-    public function refillTitle(BuildOrder $order, int $position, string $ref): string
+    /** D-1652: the title of a «Nachbestücken» Vorgang — words for the reader only; the position stands on its lines. */
+    public function refillTitle(BuildOrder $order, string $ref): string
     {
-        /* translators: 1: the order, 2: the reference designators of the position, 3: its id */
-        return sprintf(__('%1$s · Nachbestücken %2$s (#%3$d)', 'taxmod-manufacturing'), $order->label, $ref === '' ? '—' : $ref, $position);
+        /* translators: 1: the order, 2: the reference designators of the position */
+        return sprintf(__('%1$s · Nachbestücken %2$s', 'taxmod-manufacturing'), $order->label, $ref === '' ? '—' : $ref);
     }
 
     /**
-     * D-1652, D-1611: the order's «Nachbestücken» Vorgänge — those whose title is a position's {@see refillTitle()}.
+     * D-1652, D-1611: the order's «Nachbestücken» Vorgänge — its consumptions whose lines name a parts-list position (stock
+     * field «Position» of a line), each with the assembly whose revision holds that position.
      *
      * @return list<array{deal: int, date: string, assembly: int, position: int, lines: array<int, float>, cancelled: bool}>
      */
     public function refillsOf(BuildOrder $order): array
     {
-        $titles = [];
+        $deals = array_filter($this->bookingsOf($order->id), static fn (array $d): bool => $d['kind'] === 'consumption' && $d['positions'] !== []);
+
+        if ($deals === []) {
+            return [];
+        }
+
+        $owner = [];
 
         foreach ($this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies)) as $revision => $rows) {
             foreach ($order->assemblies as $part) {
                 if ($part->revision === $revision) {
                     foreach ($rows as $row) {
-                        $titles[$this->refillTitle($order, (int) $row['id'], (string) $row['ref'])] = [$part->id, (int) $row['id']];
+                        $owner[(int) $row['id']] = $part->id;
                     }
                 }
             }
@@ -1148,9 +1166,11 @@ final class ManufacturingService
 
         $out = [];
 
-        foreach ($this->bookingsOf($order->id) as $deal) {
-            if ($deal['kind'] === 'consumption' && isset($titles[$deal['title']])) {
-                $out[] = ['deal' => $deal['deal'], 'date' => $deal['date'], 'assembly' => $titles[$deal['title']][0], 'position' => $titles[$deal['title']][1], 'lines' => $deal['lines'], 'cancelled' => $deal['cancelled']];
+        foreach ($deals as $deal) {
+            foreach ($deal['positions'] as $position) {
+                if (isset($owner[$position])) {
+                    $out[] = ['deal' => $deal['deal'], 'date' => $deal['date'], 'assembly' => $owner[$position], 'position' => $position, 'lines' => $deal['lines'], 'cancelled' => $deal['cancelled']];
+                }
             }
         }
 
