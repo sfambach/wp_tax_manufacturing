@@ -20,6 +20,8 @@ use TaxmodManufacturing\Core\Stopwatch;
 use TaxmodManufacturing\Core\Structure;
 use TaxmodManufacturing\Core\Systems;
 use TaxmodManufacturing\Core\Table;
+use Taxmod\Core\Exception\ModelDoorRefused;
+use Taxmod\WordPress\ModelDoor;
 
 /**
  * The boundary's side of the build orders: reads the structure and the model, hands the core's change lists to the model.
@@ -46,9 +48,6 @@ final class ManufacturingService
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
     private static int $stockReadAt = -1;
 
-    public function __construct(private readonly ModelGateway $model = new ModelGateway())
-    {
-    }
 
     public function structure(): Structure
     {
@@ -65,7 +64,7 @@ final class ManufacturingService
 
     public function table(string $node): Table
     {
-        return $this->model->table($this->structure()->node($node));
+        return $this->modelTable($this->structure()->node($node));
     }
 
     /** @return list<BuildOrder> */
@@ -87,7 +86,7 @@ final class ManufacturingService
     {
         $s = $this->structure();
 
-        return $this->workedIsDuration ??= $s->hasField('order_worked') && $this->model->amountFields([$s->field('order_worked')]) !== []
+        return $this->workedIsDuration ??= $s->hasField('order_worked') && $this->modelAmountFields([$s->field('order_worked')]) !== []
             && method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct');
     }
 
@@ -107,7 +106,7 @@ final class ManufacturingService
 
         $out = [];
 
-        foreach ($this->model->amountsOf($orders ?? $this->table('order')->ids(), [$field]) as $order => $fields) {
+        foreach ($this->modelAmountsOf($orders ?? $this->table('order')->ids(), [$field]) as $order => $fields) {
             isset($fields[$field]) && $out[(int) $order] = (float) $fields[$field];
         }
 
@@ -194,7 +193,7 @@ final class ManufacturingService
                 }
             }
 
-            $this->model->write([['op' => 'set_values', 'record' => $answer, 'values' => $values]]);
+            $this->modelWrite([['op' => 'set_values', 'record' => $answer, 'values' => $values]]);
 
             return $answer;
         };
@@ -222,7 +221,7 @@ final class ManufacturingService
                 throw ManufacturingError::noBoardChosen($project);
             }
         }
-        $answer    = $this->model->write($changes->create($project, $revisions, $count, $box, $title, $kit));
+        $answer    = $this->modelWrite($changes->create($project, $revisions, $count, $box, $title, $kit));
 
         return (int) ($answer['refs']['auftrag'] ?? 0);
     }
@@ -366,7 +365,7 @@ final class ManufacturingService
             return [];
         }
 
-        $nodes = array_map('intval', $this->model->nodesOf(array_values(array_unique([...array_keys($missing), ...array_keys($content)]))));
+        $nodes = array_map('intval', $this->modelNodesOf(array_values(array_unique([...array_keys($missing), ...array_keys($content)]))));
 
         return Staging::substitutes($missing, $nodes, $content, $needed, $this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed)));
     }
@@ -383,8 +382,8 @@ final class ManufacturingService
      */
     private function alikeOrNear(array $candidates): array
     {
-        $alike = $this->model->sameKeyValuesOf($candidates);
-        $near  = $this->model->nearKeyValuesOf(array_diff_key($candidates, $alike));
+        $alike = $this->modelSameKeyValuesOf($candidates);
+        $near  = $this->modelNearKeyValuesOf(array_diff_key($candidates, $alike));
 
         foreach ($near as $thing => $others) {
             $alike[$thing] = array_keys($others);
@@ -437,11 +436,11 @@ final class ManufacturingService
     {
         $missing = array_filter($missing, static fn (float $q): bool => $q > 1e-9);
 
-        if ($missing === [] || ! has_filter(self::THINGS_IN_STOCK_FILTER) || ! $this->model->comparesKeyValues()) {
+        if ($missing === [] || ! has_filter(self::THINGS_IN_STOCK_FILTER)) {
             return [];
         }
 
-        $nodes  = array_map('intval', $this->model->nodesOf(array_keys($missing)));
+        $nodes  = array_map('intval', $this->modelNodesOf(array_keys($missing)));
         $wanted = array_values(array_unique(array_filter(array_values($nodes))));
         $free   = [];
 
@@ -765,7 +764,7 @@ final class ManufacturingService
             }
         }
 
-        $answer = $this->model->fittingKeyValuesOf($asked);
+        $answer = $this->modelFittingKeyValuesOf($asked);
 
         foreach ($own as $order => $lists) {
             $fits = [];
@@ -1273,7 +1272,7 @@ final class ManufacturingService
         }
 
         if ($changes !== []) {
-            $this->model->write($changes);
+            $this->modelWrite($changes);
         }
 
         return $booked;
@@ -1346,7 +1345,7 @@ final class ManufacturingService
             $this->timeEntries()?->settle($built->id, null, 'build');
 
             if ($reset !== []) {
-                $this->model->write($reset);
+                $this->modelWrite($reset);
             }
 
             $after = $this->order($built->id);
@@ -1689,13 +1688,13 @@ final class ManufacturingService
             return $this->headStopwatch;
         }
 
-        if (! $this->model->hasStopwatch() || ! $this->workedIsDuration()) {
+        if (! $this->workedIsDuration()) {
             return $this->headStopwatch = null;
         }
 
         $field = $this->structure()->field('order_worked');
 
-        return $this->headStopwatch = $this->model->stopwatchPartner($field) === null ? null : ['field' => $field, 'units' => $this->model->durationUnits($field)];
+        return $this->headStopwatch = $this->modelStopwatchPartner($field) === null ? null : ['field' => $field, 'units' => $this->modelDurationUnits($field)];
     }
 
     /**
@@ -1710,13 +1709,13 @@ final class ManufacturingService
             return $this->testStopwatch;
         }
 
-        if (! $this->model->hasStopwatch() || ! $this->structure()->hasField('order_test_worked')) {
+        if (! $this->structure()->hasField('order_test_worked')) {
             return $this->testStopwatch = null;
         }
 
         $field = $this->structure()->field('order_test_worked');
 
-        return $this->testStopwatch = $this->model->stopwatchPartner($field) === null ? null : ['field' => $field, 'units' => $this->model->durationUnits($field)];
+        return $this->testStopwatch = $this->modelStopwatchPartner($field) === null ? null : ['field' => $field, 'units' => $this->modelDurationUnits($field)];
     }
 
     /** @return array{seconds: float, since: ?string} D-1625: the test time recorded and since when it runs */
@@ -1724,7 +1723,7 @@ final class ManufacturingService
     {
         $watch = $this->testStopwatch();
 
-        return $watch === null ? ['seconds' => 0.0, 'since' => null] : ($this->model->stopwatchesOf([$order], $watch['field'])[$order] ?? ['seconds' => 0.0, 'since' => null]);
+        return $watch === null ? ['seconds' => 0.0, 'since' => null] : ($this->modelStopwatchesOf([$order], $watch['field'])[$order] ?? ['seconds' => 0.0, 'since' => null]);
     }
 
     /** D-1625: the test time recorded so far in minutes, a running stretch included; null when none. */
@@ -1753,7 +1752,7 @@ final class ManufacturingService
         $watch = $this->testStopwatch();
 
         if ($watch !== null) {
-            $this->model->putDuration($order, $watch['field'], $typed);
+            $this->modelPutDuration($order, $watch['field'], $typed);
         }
     }
 
@@ -1777,7 +1776,7 @@ final class ManufacturingService
             return;
         }
 
-        $this->model->write([['op' => 'set_values', 'record' => (string) $order, 'values' => [
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $order, 'values' => [
             (string) $this->structure()->field('order_test_worked')  => '',
             (string) $this->structure()->field('order_test_running') => '',
         ]]]);
@@ -1788,7 +1787,7 @@ final class ManufacturingService
     {
         $watch = $this->headStopwatch();
 
-        return $watch === null ? ['seconds' => 0.0, 'since' => null] : ($this->model->stopwatchesOf([$order], $watch['field'])[$order] ?? ['seconds' => 0.0, 'since' => null]);
+        return $watch === null ? ['seconds' => 0.0, 'since' => null] : ($this->modelStopwatchesOf([$order], $watch['field'])[$order] ?? ['seconds' => 0.0, 'since' => null]);
     }
 
     /** D-1612: the time typed into the head, saved with its 💾 — in the act the head opens. */
@@ -1797,7 +1796,7 @@ final class ManufacturingService
         $watch = $this->headStopwatch();
 
         if ($watch !== null) {
-            $this->model->putDuration($order, $watch['field'], $typed);
+            $this->modelPutDuration($order, $watch['field'], $typed);
         }
     }
 
@@ -1880,7 +1879,7 @@ final class ManufacturingService
         $now    = self::now();
         $orders = $this->orders();
         // Read as the field stands, with or without its stopwatch: the moment beside it only where the model has one (CD-7).
-        $test   = $this->structure()->hasField('order_test_worked') ? $this->model->stopwatchesOf(array_map(static fn (BuildOrder $o): int => $o->id, $orders), $this->structure()->field('order_test_worked')) : [];
+        $test   = $this->structure()->hasField('order_test_worked') ? $this->modelStopwatchesOf(array_map(static fn (BuildOrder $o): int => $o->id, $orders), $this->structure()->field('order_test_worked')) : [];
 
         foreach ($orders as $order) {
             $build  = $order->worked * 60 + ($order->runningSince === null ? 0.0 : Stopwatch::between($order->runningSince, $now) * 60);
@@ -1961,7 +1960,7 @@ final class ManufacturingService
                 throw ManufacturingError::unknownStatus($start ? 'test_timer_start' : 'test_timer_stop');
             }
 
-            return $this->model->stopwatch($built->id, $watch['field'], $start, self::now());
+            return $this->modelStopwatch($built->id, $watch['field'], $start, self::now());
         }
 
         $watch = new Stopwatch($this->structure(), $this->workedIsDuration());
@@ -1973,7 +1972,7 @@ final class ManufacturingService
                 throw ManufacturingError::unknownStatus($start ? 'timer_start' : 'timer_stop');
             }
 
-            return $this->model->stopwatch($built->id, $this->structure()->field('order_worked'), $start, $now);
+            return $this->modelStopwatch($built->id, $this->structure()->field('order_worked'), $start, $now);
         }
 
         $changes = $start ? $watch->start($built, $now) : $watch->stop($built, $now);
@@ -1984,15 +1983,15 @@ final class ManufacturingService
         }
 
         if ($start || ! $this->workedIsDuration()) {
-            $done = $this->model->write($changes);
+            $done = $this->modelWrite($changes);
 
             return isset($done['act']) ? (int) $done['act'] : null;
         }
 
         // Feldkatalog 21.11.: the duration in seconds through the modeller, in one act with the stop, so one undo takes both back.
         $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($changes, $built, $now): void {
-            $this->model->write($changes);
-            $this->model->putAmount($built->id, $this->structure()->field('order_worked'), Stopwatch::minutes($built, $now) * 60);
+            $this->modelWrite($changes);
+            $this->modelPutAmount($built->id, $this->structure()->field('order_worked'), Stopwatch::minutes($built, $now) * 60);
         })['act'] ?? null;
 
         return $act === null ? null : (int) $act;
@@ -2001,7 +2000,7 @@ final class ManufacturingService
     /** D-1464: the plan does not work — the «Fertig» order becomes «Fehlgeschlagen», with the finding. */
     public function markFailed(int $order, string $finding): void
     {
-        $this->model->write((new OrderChanges($this->structure()))->markFailed($this->derived([$this->order($order)])[0], $finding));
+        $this->modelWrite((new OrderChanges($this->structure()))->markFailed($this->derived([$this->order($order)])[0], $finding));
     }
 
     /**
@@ -2045,7 +2044,7 @@ final class ManufacturingService
 
         $root = $this->structure()->node('systems');
 
-        return array_map(static fn (array $row): string => $row['name'], array_filter($this->model->tree($root), static fn (array $row, int $id): bool => $id !== $root && ! $row['hidden'], ARRAY_FILTER_USE_BOTH));
+        return array_map(static fn (array $row): string => $row['name'], array_filter($this->modelTree($root), static fn (array $row, int $id): bool => $id !== $root && ! $row['hidden'], ARRAY_FILTER_USE_BOTH));
     }
 
     /**
@@ -2061,7 +2060,7 @@ final class ManufacturingService
 
         $board = $this->boardsOfRevisions([$revision])[$revision] ?? 0;
 
-        return $board === 0 ? [] : Systems::kept(array_map('intval', $this->model->records([$board])->all($board, $this->structure()->field('board_systems'))), $this->systemChoices());
+        return $board === 0 ? [] : Systems::kept(array_map('intval', $this->modelRecords([$board])->all($board, $this->structure()->field('board_systems'))), $this->systemChoices());
     }
 
     /** D-1464: «Fehlgeschlagen» is in the model (Teil 1b); before it the action is not offered. */
@@ -2453,8 +2452,8 @@ final class ManufacturingService
             $values[(string) $s->field('assembled_art')] = (string) $s->value($kit ? 'art_kit' : 'art_fitting');
         }
 
-        $this->model->write([['op' => 'set_values', 'record' => (string) $answer, 'values' => $values]]);
-        $this->model->markForReview([$answer]);
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $answer, 'values' => $values]]);
+        $this->modelMarkForReview([$answer]);
 
         return $answer;
     }
@@ -2503,10 +2502,10 @@ final class ManufacturingService
     public function existingMaterial(int $revision, bool $kit = false): ?int
     {
         $s     = $this->structure();
-        $found = $this->model->referrers([$revision], $s->field('assembled_revision'));
+        $found = $this->modelReferrers([$revision], $s->field('assembled_revision'));
 
         if ($found !== [] && $s->hasField('assembled_art') && $s->hasValue('art_kit')) {
-            $arts  = $this->model->records($found);
+            $arts  = $this->modelRecords($found);
             $found = array_values(array_filter($found, static fn (int $thing): bool => ((int) ($arts->first($thing, $s->field('assembled_art')) ?? 0) === $s->value('art_kit')) === $kit));
         } elseif ($kit) {
             return null;
@@ -2525,13 +2524,13 @@ final class ManufacturingService
     {
         $s     = $this->structure();
         $out   = array_fill_keys($revisions, null);
-        $found = $revisions === [] ? [] : $this->model->referrers($revisions, $s->field('assembled_revision'));
+        $found = $revisions === [] ? [] : $this->modelReferrers($revisions, $s->field('assembled_revision'));
 
         if ($found === []) {
             return $out;
         }
 
-        $things = $this->model->records($found);
+        $things = $this->modelRecords($found);
         $kitArt = $s->hasField('assembled_art') && $s->hasValue('art_kit');
 
         foreach ($found as $thing) {
@@ -2576,8 +2575,8 @@ final class ManufacturingService
     public function sparteOf(int $material): ?string
     {
         $root  = $this->structure()->node('hardware');
-        $node  = $this->model->nodesOf([$material])[$material] ?? null;
-        $tree  = $node === null ? [] : $this->model->tree($root);
+        $node  = $this->modelNodesOf([$material])[$material] ?? null;
+        $tree  = $node === null ? [] : $this->modelTree($root);
         $names = [];
 
         for ($at = $node; $at !== null && $at !== $root && isset($tree[$at]); $at = $tree[$at]['parent']) {
@@ -2593,13 +2592,13 @@ final class ManufacturingService
     public function suggestedSparte(int $revision): ?int
     {
         $s      = $this->structure();
-        $boards = $this->model->referrers([$revision], $s->field('board_revisions'));
+        $boards = $this->modelReferrers([$revision], $s->field('board_revisions'));
 
         if ($boards === []) {
             return null;
         }
 
-        $table     = $this->model->records($boards);
+        $table     = $this->modelRecords($boards);
         $revisions = [];
 
         foreach ($boards as $board) {
@@ -2608,14 +2607,14 @@ final class ManufacturingService
             }
         }
 
-        $nodes = $this->model->nodesOf($this->model->referrers(array_values(array_diff($revisions, [$revision])), $s->field('assembled_revision')));
+        $nodes = $this->modelNodesOf($this->modelReferrers(array_values(array_diff($revisions, [$revision])), $s->field('assembled_revision')));
 
         return $nodes === [] ? null : (int) reset($nodes);
     }
 
     public function setBox(int $order, int $box): void
     {
-        $this->model->write((new OrderChanges($this->structure()))->setBox($this->order($order), $box));
+        $this->modelWrite((new OrderChanges($this->structure()))->setBox($this->order($order), $box));
     }
 
     /**
@@ -2780,7 +2779,7 @@ final class ManufacturingService
             throw ManufacturingError::testsOpen($order);
         }
 
-        $this->model->write((new OrderChanges($this->structure()))->setStep($built, $to, $today, $missing, $reason));
+        $this->modelWrite((new OrderChanges($this->structure()))->setStep($built, $to, $today, $missing, $reason));
     }
 
     /**
@@ -2841,7 +2840,7 @@ final class ManufacturingService
             return 'nothing';
         }
 
-        $this->model->write($changes);
+        $this->modelWrite($changes);
 
         return 'saved';
     }
@@ -2902,7 +2901,7 @@ final class ManufacturingService
 
         $lines   = $this->table('packing_position');
         $counts  = array_values(array_filter(array_map(static fn (int $line): int => (int) $lines->first($line, $s->field('packing_count')), array_merge(...array_values($of)))));
-        $amounts = $counts !== [] && $s->hasField('unit_amount') ? $this->model->records($counts) : null;
+        $amounts = $counts !== [] && $s->hasField('unit_amount') ? $this->modelRecords($counts) : null;
         $out     = [];
 
         foreach ($of as $revision => $ids) {
@@ -3046,7 +3045,7 @@ final class ManufacturingService
             return [];
         }
 
-        $table  = $this->model->records($parts);
+        $table  = $this->modelRecords($parts);
         $values = [];
 
         foreach ($parts as $part) {
@@ -3057,7 +3056,7 @@ final class ManufacturingService
             }
         }
 
-        $amounts = $values === [] ? null : $this->model->records(array_values(array_unique($values)));
+        $amounts = $values === [] ? null : $this->modelRecords(array_values(array_unique($values)));
         $out     = [];
 
         foreach ($values as $part => $value) {
@@ -3100,7 +3099,7 @@ final class ManufacturingService
             return [];
         }
 
-        $amounts = $this->model->records(array_values(array_unique($values)));
+        $amounts = $this->modelRecords(array_values(array_unique($values)));
         $out     = [];
 
         foreach ($values as $position => $value) {
@@ -3130,7 +3129,7 @@ final class ManufacturingService
 
         // Review F3: only the stock records of these materials, not the whole stock node (D-1195).
         $wanted = array_flip($things);
-        $table  = $this->model->records($this->model->referrers($things, $s->field('lager_thing')));
+        $table  = $this->modelRecords($this->modelReferrers($things, $s->field('lager_thing')));
         $out    = [];
 
         foreach ($table->ids() as $id) {
@@ -3158,7 +3157,7 @@ final class ManufacturingService
     public function boardsOfRevisions(array $revisions): array
     {
         $field  = $this->structure()->field('board_revisions');
-        $boards = $this->model->records($this->model->referrers($revisions, $field));
+        $boards = $this->modelRecords($this->modelReferrers($revisions, $field));
         $want   = array_flip($revisions);
         $out    = [];
 
@@ -3176,7 +3175,7 @@ final class ManufacturingService
     /** Stefan 01.12. «Projektverwaltung im Logistik-Modul»: the project a board plan belongs to, 0 when none names it. */
     public function projectOfBoard(int $board): int
     {
-        return $board > 0 ? (int) ($this->model->referrers([$board], $this->structure()->field('project_boards'))[0] ?? 0) : 0;
+        return $board > 0 ? (int) ($this->modelReferrers([$board], $this->structure()->field('project_boards'))[0] ?? 0) : 0;
     }
 
     /**
@@ -3249,13 +3248,13 @@ final class ManufacturingService
             throw ManufacturingError::boardsReserved($order);
         }
 
-        $this->model->write((new OrderChanges($this->structure()))->setBoards($built, $revisions, $this->boardsOfRevisions(array_values(array_unique([...$have, ...$revisions])))));
+        $this->modelWrite((new OrderChanges($this->structure()))->setBoards($built, $revisions, $this->boardsOfRevisions(array_values(array_unique([...$have, ...$revisions])))));
     }
 
     /** D-1300: count in any step before the order is closed, revision while it is «Angelegt» (D-1373). */
     public function setHead(int $order, string $count, ?int $revision, ?string $due = null): void
     {
-        $this->model->write((new OrderChanges($this->structure()))->setHead($this->order($order), $count, $revision, $due));
+        $this->modelWrite((new OrderChanges($this->structure()))->setHead($this->order($order), $count, $revision, $due));
     }
 
     public const RELEASE_FILTER = 'taxmod_stock_release';
@@ -3302,7 +3301,7 @@ final class ManufacturingService
     /** D-1373: one step back, until the first fitted board. */
     public function stepBack(int $order): void
     {
-        $this->model->write((new OrderChanges($this->structure()))->stepBack($this->order($order)));
+        $this->modelWrite((new OrderChanges($this->structure()))->stepBack($this->order($order)));
     }
 
     /** @return array<int, string> newest revision id => «board · revision», one per board of the project (D-1300) */
@@ -3344,7 +3343,7 @@ final class ManufacturingService
 
     public function labelsOf(array $records): array
     {
-        $table = $this->model->records(array_values(array_unique($records)));
+        $table = $this->modelRecords(array_values(array_unique($records)));
         $field = $this->structure()->field('label');
         $out   = [];
 
@@ -3406,5 +3405,176 @@ final class ManufacturingService
         asort($out, SORT_NATURAL | SORT_FLAG_CASE);
 
         return $out;
+    }
+
+    /**
+     * The model through the one door of the request (D-1644, S1): a refusal in the module's words. The door reads each node once
+     * for every module and reads again after any write into the model — the module keeps no table and no door of its own.
+     *
+     * @template T
+     * @param callable(ModelDoor): T $read
+     * @return T
+     */
+    private function ask(callable $read): mixed
+    {
+        try {
+            return $read(ModelDoor::shared());
+        } catch (ModelDoorRefused $refused) {
+            throw ManufacturingError::fromModel($refused->getMessage());
+        }
+    }
+
+    private function modelTable(int $node): Table
+    {
+        return new Table($this->ask(static fn (ModelDoor $door): array => $door->records($node)));
+    }
+
+    /** @param list<int> $records */
+    private function modelRecords(array $records): Table
+    {
+        return new Table($records === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->valuesOf($records)));
+    }
+
+    /**
+     * The records whose field `$relation` points at one of these records (D-1195).
+     *
+     * @param list<int> $records
+     * @return list<int>
+     */
+    private function modelReferrers(array $records, int $relation): array
+    {
+        return $records === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->referrers($records, $relation));
+    }
+
+    /**
+     * @param list<int> $records
+     * @return array<int, int> record → node
+     */
+    private function modelNodesOf(array $records): array
+    {
+        return $records === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->nodesOf($records));
+    }
+
+    /** @return array<int, array{name: string, parent: int, class: string, hidden: bool}> every node under `$node`, itself included */
+    private function modelTree(int $node): array
+    {
+        return $this->ask(static fn (ModelDoor $door): array => $door->tree($node));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $changes
+     * @return array<string, mixed> the modeller's answer, with the new ids under `refs`
+     */
+    private function modelWrite(array $changes): array
+    {
+        return $this->ask(static fn (ModelDoor $door): array => $door->write($changes));
+    }
+
+    /**
+     * Feldkatalog 21.11.: which of these fields already hold unit values.
+     *
+     * @param list<int> $fields
+     * @return list<int>
+     */
+    private function modelAmountFields(array $fields): array
+    {
+        return $fields === [] ? [] : array_map('intval', $this->ask(static fn (ModelDoor $door): array => $door->amountFields($fields)));
+    }
+
+    /**
+     * Feldkatalog 21.11.: the unit values of these fields in their base unit, converted by the modeller.
+     *
+     * @param list<int> $records
+     * @param list<int> $fields
+     * @return array<int, array<int, float>> record → field → amount
+     */
+    private function modelAmountsOf(array $records, array $fields): array
+    {
+        return $records === [] || $fields === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->amountsOf($records, $fields));
+    }
+
+    private function modelPutAmount(int $record, int $field, float $base): void
+    {
+        $this->ask(static fn (ModelDoor $door): int => $door->putAmount($record, $field, $base));
+    }
+
+    /** @return array<string, float> D-1612: symbol → factor to seconds of the field's units */
+    private function modelDurationUnits(int $field): array
+    {
+        return $this->ask(static fn (ModelDoor $door): array => $door->durationUnits($field));
+    }
+
+    /** D-1612: the field that holds since when the stopwatch runs; null: the field has none. */
+    private function modelStopwatchPartner(int $field): ?int
+    {
+        return $this->ask(static fn (ModelDoor $door): ?int => $door->stopwatchPartner($field));
+    }
+
+    /**
+     * @param list<int> $records
+     * @return array<int, array{seconds: float, since: ?string}>
+     */
+    private function modelStopwatchesOf(array $records, int $field): array
+    {
+        return $this->ask(static fn (ModelDoor $door): array => $door->stopwatchesOf($records, $field));
+    }
+
+    /** D-1612: start or stop, one change each; null when it ran already or was stopped already. */
+    private function modelStopwatch(int $record, int $field, bool $start, string $now): ?int
+    {
+        return $this->ask(static fn (ModelDoor $door): ?int => $start ? $door->startStopwatch($record, $field, $now) : $door->stopStopwatch($record, $field, $now));
+    }
+
+    /** D-1612: a typed time into the duration field; refused when not understood, never read as 0. */
+    private function modelPutDuration(int $record, int $field, string $typed): void
+    {
+        try {
+            $this->ask(static fn (ModelDoor $door): mixed => $door->putDuration($record, $field, $typed));
+        } catch (\Taxmod\Core\Exception\NotADuration) {
+            throw ManufacturingError::notADuration($typed);
+        }
+    }
+
+    /**
+     * D-1540: which candidates carry the same key values of their category as the record — one call for all records (CD-7).
+     *
+     * @param array<int, list<int>> $candidates record → candidates
+     * @return array<int, list<int>> record → the candidates that match
+     */
+    private function modelSameKeyValuesOf(array $candidates): array
+    {
+        return $candidates === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->sameKeyValuesOf($candidates));
+    }
+
+    /**
+     * D-1642: the candidates that fit a position of a bill of materials under its demands — one call for all positions (CD-7).
+     *
+     * @param array<int, array{record: int, candidates: list<int>, demands: list<array{field: int, rule: string, value: ?string}>}> $positions
+     * @return array<int, list<int>> position → the candidates that fit
+     */
+    private function modelFittingKeyValuesOf(array $positions): array
+    {
+        return $positions === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->fittingKeyValuesOf($positions));
+    }
+
+    /**
+     * D-1619 F2: stand-ins that differ in one key value whose rule is «nearest», nearest first, with the deviation in words.
+     *
+     * @param array<int, list<int>> $candidates record → candidates
+     * @return array<int, array<int, array{have: string, want: string}>> record → candidate → the differing value of each
+     */
+    private function modelNearKeyValuesOf(array $candidates): array
+    {
+        return $candidates === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->nearKeyValuesOf($candidates));
+    }
+
+    /**
+     * «Review nötig» on records made with only what could be derived (D-1255).
+     *
+     * @param list<int> $records
+     */
+    private function modelMarkForReview(array $records): void
+    {
+        $this->ask(static fn (ModelDoor $door): mixed => $door->markForReview($records));
     }
 }
