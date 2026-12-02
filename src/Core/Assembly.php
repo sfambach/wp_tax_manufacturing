@@ -12,6 +12,8 @@ final class Assembly
      * @param array<int, array{part: int, boards: int}> $fitted position → the part record holding the count, and the count
      * @param list<int>                                  $unused optional positions this build leaves out
      * @param list<int>                                  $variantOut
+     * @param list<int>                                  $later
+     * @param list<int>                                  $notSupplied
      */
     public function __construct(
         public readonly int $id,
@@ -28,17 +30,32 @@ final class Assembly
         public readonly array $variantOut = [],
         // D-1598: the variant this assembly builds (the chosen one or the revision's default); 0 when the revision names none.
         public readonly int $variant = 0,
+        // D-1652: positions that belong to the board but are fitted later; open until refilled or, at the test's end, not supplied.
+        public readonly array $later = [],
+        // D-1653: positions the finished boards are delivered without; back to «later» with «Zurück in Test».
+        public readonly array $notSupplied = [],
     ) {
     }
 
     /**
-     * D-1384 and D-1598: left out by choice or by the variant built.
+     * D-1384 and D-1598: left out by choice or by the variant built; D-1652/D-1653: nor does a position fitted later, or one the
+     * boards go without, take anything at «Fertig».
      *
      * @return list<int>
      */
     public function leftOut(): array
     {
-        return array_values(array_unique([...$this->unused, ...$this->variantOut]));
+        return array_values(array_unique([...$this->unused, ...$this->variantOut, ...$this->later, ...$this->notSupplied]));
+    }
+
+    /**
+     * D-1652: what still waits for its part — fitted later or, after the test, delivered without (D-1653).
+     *
+     * @return list<int>
+     */
+    public function deferred(): array
+    {
+        return array_values(array_unique([...$this->later, ...$this->notSupplied]));
     }
 
     /** D-1572: the bare board material of this assembly — its own record under «Platinen»; 0 while the revision has none. */

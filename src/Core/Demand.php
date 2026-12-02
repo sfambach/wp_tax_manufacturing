@@ -29,8 +29,8 @@ final class Demand
      * @param array<int, list<array{id: int, thing: int, count: float, fitting: string}>> $positions revision → positions;
      *        fitting: '' (fitted), 'optional' or 'no'
      * @param array<int, float> $present thing → pieces in the box
-     * @return array<int, list<array{position: int, thing: int, count: float, needed: float, boards: int, open: float, present: float, missing: float, optional: bool, unused: bool}>>
-     *         assembly id → rows, the board itself first (position 0); `boards`: on how many boards it is fitted, `open`: still to fit
+     * @return array<int, list<array{position: int, thing: int, count: float, needed: float, boards: int, open: float, present: float, missing: float, optional: bool, unused: bool, later: bool}>>
+     *         assembly id → rows, the board itself first (position 0); `boards`: on how many boards it is fitted, `open`: still to fit, `later`: fitted later (D-1652)
      */
     public static function of(array $assemblies, array $positions, int $pieces, array $present): array
     {
@@ -52,16 +52,19 @@ final class Demand
                 // His word 2026-11-15: any position can be left out at «Angelegt» (a socket when the IC is soldered directly), not only an option.
                 $optional = $position['fitting'] === 'optional';
                 $unused   = in_array($position['id'], $assembly->unused, true);
-                $boards   = $unused ? 0 : min($pieces, $assembly->fittedOn($position['id']));
+                // D-1652: fitted later counts like left out — nothing needed, nothing missing — but stays marked as open.
+                $later    = ! $unused && in_array($position['id'], $assembly->deferred(), true);
+                $skip     = $unused || $later;
+                $boards   = $skip ? 0 : min($pieces, $assembly->fittedOn($position['id']));
                 $most     = max($most, $boards);
-                $rows[]   = self::row($position['id'], $position['thing'], $position['count'], $unused ? 0.0 : $position['count'] * $pieces, $boards, $unused ? 0 : $done, $optional, $unused, $left);
+                $rows[]   = self::row($position['id'], $position['thing'], $position['count'], $skip ? 0.0 : $position['count'] * $pieces, $boards, $skip ? 0 : $done, $optional, $unused, $left, $later);
             }
 
             // D-1572: the bare board is its own material pointing at the revision. A revision without one has no board row
             // (Prüftor 21.11., step 3: the revision itself is no material any more).
             if ($assembly->boardThing() > 0) {
                 // Live-Check 21.11. (88226): with nothing to fit every piece of the board counts as fitted (package assumption §4, 7).
-                $most = array_filter($rows, static fn (array $row): bool => ! $row['unused']) === [] ? $pieces : $most;
+                $most = array_filter($rows, static fn (array $row): bool => ! $row['unused'] && ! $row['later']) === [] ? $pieces : $most;
                 array_unshift($rows, self::row(0, $assembly->boardThing(), 1.0, (float) $pieces, $most, $done, false, false, $left));
             }
             $out[$assembly->id] = $rows;
@@ -143,11 +146,11 @@ final class Demand
     /**
      * Boards with every used position fitted: the smallest count over them (D-1146).
      *
-     * @param list<array{position: int, boards: int, unused: bool}> $rows of one assembly
+     * @param list<array{position: int, boards: int, unused: bool, later?: bool}> $rows of one assembly
      */
     public static function boardsFitted(array $rows): int
     {
-        $counts = array_column(array_filter($rows, static fn (array $row): bool => $row['position'] > 0 && ! $row['unused']), 'boards');
+        $counts = array_column(array_filter($rows, static fn (array $row): bool => $row['position'] > 0 && ! $row['unused'] && ! ($row['later'] ?? false)), 'boards');
 
         if ($counts !== []) {
             return min($counts);
@@ -403,12 +406,12 @@ final class Demand
         return array_filter($out, static fn (float $n): bool => $n !== 0.0);
     }
 
-    private static function row(int $position, int $thing, float $count, float $needed, int $boards, int $done, bool $optional, bool $unused, array &$left): array
+    private static function row(int $position, int $thing, float $count, float $needed, int $boards, int $done, bool $optional, bool $unused, array &$left, bool $later = false): array
     {
         $open         = max(0.0, $needed - $done * $count);
         $there        = min($open, $left[$thing] ?? 0.0);
         $left[$thing] = ($left[$thing] ?? 0.0) - $there;
 
-        return ['position' => $position, 'thing' => $thing, 'count' => $count, 'needed' => $needed, 'boards' => $boards, 'open' => $open, 'present' => $there, 'missing' => max(0.0, $open - $there), 'optional' => $optional, 'unused' => $unused];
+        return ['position' => $position, 'thing' => $thing, 'count' => $count, 'needed' => $needed, 'boards' => $boards, 'open' => $open, 'present' => $there, 'missing' => max(0.0, $open - $there), 'optional' => $optional, 'unused' => $unused, 'later' => $later];
     }
 }

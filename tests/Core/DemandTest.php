@@ -241,4 +241,33 @@ final class DemandTest extends TestCase
         self::assertSame($lists, Demand::withFitting($lists, [], [60929 => 40.0]), 'without demands nothing changes');
         self::assertSame($lists, Demand::withFitting($lists, [700 => [60929]], []), 'nothing fitting in the box, the guide is needed as before');
     }
+
+    /**
+     * D-1652: a position fitted later is neither needed nor missing, does not hold the board back from «voll bestückt» and takes
+     * nothing at «Fertig» — but stays marked as open.
+     */
+    public function testAPositionFittedLaterBlocksNothingAndStaysOpen(): void
+    {
+        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'boards' => 2]], [703], bareBoard: self::BOARD, later: [701]);
+        $rows     = Demand::of([$assembly], self::POSITIONS, 2, [self::BOARD => 2.0, 9001 => 6.0])[600];
+        $byId     = array_column($rows, null, 'position');
+
+        self::assertTrue($byId[701]['later']);
+        self::assertFalse($byId[701]['unused']);
+        self::assertSame(0.0, $byId[701]['needed']);
+        self::assertSame(0.0, $byId[701]['missing']);
+        self::assertSame(0, Demand::missingRows([600 => $rows]));
+        self::assertSame(2, Demand::boardsFitted($rows));
+        self::assertSame([9001 => 6.0, self::BOARD => 2.0], Demand::finished($assembly, 2, self::POSITIONS[305], $assembly->leftOut()));
+    }
+
+    /** D-1653: a position the boards are delivered without counts like one fitted later until «Zurück in Test» reopens it. */
+    public function testNotSuppliedCountsLikeLater(): void
+    {
+        $assembly = new Assembly(600, 305, [], [], bareBoard: self::BOARD, notSupplied: [701]);
+
+        self::assertSame([701], $assembly->deferred());
+        self::assertContains(701, $assembly->leftOut());
+        self::assertTrue(array_column(Demand::of([$assembly], self::POSITIONS, 1, [])[600], null, 'position')[701]['later']);
+    }
 }

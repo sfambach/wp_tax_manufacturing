@@ -31,6 +31,9 @@ final class Plugin
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
 
+    /** D-1653: material → what its boards are delivered without, read by the Verkauf. */
+    public const NOT_SUPPLIED_FILTER = 'taxmod_manufacturing_not_supplied';
+
     public function bootWhenModellerIsThere(): void
     {
         // The one door into the model (D-1186), its bracket for one act over several bookings (D-1419) and the shared page blocks button/iconButton/money (D-1500, 0.2.172). D-1501: fields through ListPage::field, 0.2.175.
@@ -94,6 +97,10 @@ final class Plugin
 
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.
         add_filter(self::REVISION_STATUS_FILTER, static fn (mixed $given, mixed $revisions): array => (new ManufacturingService())->revisionStatuses(array_values(array_filter(array_map('intval', (array) $revisions)))), 10, 2);
+
+        // D-1653: what boards of a material are delivered without, for the Verkauf — `apply_filters(NOT_SUPPLIED_FILTER, null, ['materials' => [ids]])`.
+        add_filter(self::NOT_SUPPLIED_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
+            : (new ManufacturingService())->notSuppliedOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['materials'] ?? []) : []))))), 10, 2);
 
         // ⚠️ *Only where admin-post.php answers: `OrdersPage::ACTIONS` alone compiled the orders page on every page view (D-1187).*
         if (self::handlesAdminActions()) {

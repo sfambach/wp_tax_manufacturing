@@ -74,7 +74,9 @@ final class Structure
         // D-1618: a revision's packaging — material, quantity (a unit value) and the arts of order it is for.
         'revision_packing', 'packing_part', 'packing_count', 'packing_art',
         // D-1642: a position's demands — the key field, the rule and an optional value in the base unit.
-        'position_demands', 'demand_field', 'demand_rule', 'demand_value'];
+        'position_demands', 'demand_field', 'demand_rule', 'demand_value',
+        // D-1652: the positions fitted later; D-1653: those the finished boards are delivered without.
+        'assembly_later', 'assembly_not_supplied'];
 
     /** D-954: the «Best.» values that matter here — «optional» may be left out, «nein» is never needed. */
     private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed'];
