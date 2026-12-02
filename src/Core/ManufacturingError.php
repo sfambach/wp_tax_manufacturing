@@ -202,6 +202,18 @@ final class ManufacturingError extends \RuntimeException
         return new self('assemblies_not_done', (string) $order);
     }
 
+    /** D-1652: «später bestücken» only before the first board is finished — else the finished ones would be charged twice. */
+    public static function laterAfterDone(int $assembly): self
+    {
+        return new self('later_after_done', (string) $assembly);
+    }
+
+    /** D-1653: «Fertiggestellt» asks each open position «Nachbestücken» or «Nicht im Lieferumfang». */
+    public static function deferredUndecided(string $refs): self
+    {
+        return new self('deferred_undecided', $refs);
+    }
+
     public static function fromModel(string $message): self
     {
         return new self('model_refused', $message);

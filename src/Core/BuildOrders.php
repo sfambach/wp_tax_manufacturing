@@ -86,6 +86,8 @@ final class BuildOrders
                 $bareBoards[$revision] ?? 0,
                 [...Variants::leftOut($variants[$revision]['positions'] ?? [], $named, $chosen), ...Packing::leftOut($packing[$revision] ?? [], $art)],
                 Variants::effective($named, $chosen),
+                $s->hasField('assembly_later') ? array_map('intval', $assemblies->all($part, $s->field('assembly_later'))) : [],
+                $s->hasField('assembly_not_supplied') ? array_map('intval', $assemblies->all($part, $s->field('assembly_not_supplied'))) : [],
             );
         }
 

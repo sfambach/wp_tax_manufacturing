@@ -99,6 +99,8 @@ final class OrderActions
                 $back['msg'] = $this->scrap(absint($_POST['order'] ?? 0), $today, $back);
             } elseif ($action === OrdersPage::CANCEL_SCRAP) {
                 $back['msg'] = $this->cancelScrap(absint($_POST['order'] ?? 0), $back);
+            } elseif (in_array($action, LaterSection::ACTIONS, true)) {
+                $back['msg'] = $this->later(absint($_POST['order'] ?? 0), $action, $today, $back);
             } elseif (in_array($action, TestSection::ACTIONS, true)) {
                 $back['msg'] = $this->test(absint($_POST['order'] ?? 0), $action, $today, $back);
             } elseif ($action === StagingSection::CHANGE || $action === StagingSection::RELEASE) {
@@ -123,7 +125,7 @@ final class OrderActions
                     'finish'   => $this->finish($order, $today, $back),
                     'fit_finish' => $this->finish($order, $today, $back, true),
                     'done'     => $this->step($order, 'order_done', $today, $back),
-                    'finish_all' => $this->positions($order, $back, fn (): int => $this->service->finishAll($order, $today, $this->testMinutes(count($this->service->unfinishedLots($order)))), 'finished_all'),
+                    'finish_all' => $this->positions($order, $back, fn (): int => $this->service->finishAll($order, $today, $this->testMinutes(count($this->service->unfinishedLots($order))), LaterSection::chosen()), 'finished_all'),
                     'back_test'  => $this->positions($order, $back, fn (): int => $this->service->backToTest($order, $today), 'back_to_test'),
                     'back_build' => $this->positions($order, $back, fn (): int => $this->service->backToBuild($order, $today), 'back_to_build'),
                     'failed'   => $this->markFailed($order, $back),
@@ -260,6 +262,40 @@ final class OrderActions
     }
 
     /**
+     * D-1652, D-1611: «Nachbestücken» on the ticked open positions, or the Storno of ticked refills.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function later(int $order, string $action, string $today, array &$back): string
+    {
+        $back['auftrag'] = $order;
+
+        if ($action === LaterSection::REFILL) {
+            $picks = LaterSection::picked();
+
+            if ($picks === []) {
+                return 'nothing_picked';
+            }
+
+            $act = $this->service->refill($order, $picks, $today);
+            $act === null || $back['act'] = $act;
+
+            return 'refilled';
+        }
+
+        $deals = array_values(array_filter(array_map('absint', (array) ($_POST['refill_deal'] ?? []))));
+
+        if ($deals === []) {
+            return 'nothing_picked';
+        }
+
+        $act = $this->service->cancelRefills($order, $deals);
+        $act === null || $back['act'] = $act;
+
+        return 'refill_cancelled';
+    }
+
+    /**
      * D-1615, D-1611: «Stornieren» on the head's scrap lines — one (`row`) or the ticked ones — with their replacement, one act.
      *
      * @param array<string, string|int> $back
@@ -351,7 +387,7 @@ final class OrderActions
 
         // D-1433 C: «Bestanden» finishes the board and moves it to «Wareneingang Produktion», one act.
         if ($action === TestSection::PASSED) {
-            $back['act'] = $this->service->passBoards($order, $lots, $today, $this->testMinutes(count($lots)));
+            $back['act'] = $this->service->passBoards($order, $lots, $today, $this->testMinutes(count($lots)), LaterSection::chosen());
 
             return 'passed_moved';
         }
@@ -447,6 +483,20 @@ final class OrderActions
 
         if ($selected === []) {
             return 'nothing_picked';
+        }
+
+        // D-1652: «Später bestücken»; «Doch jetzt bestücken» is a refill — the finished boards' parts are booked.
+        if ($action === OrdersPage::BULK_LATER) {
+            $this->service->deferPositions($order, $assembly, $selected);
+
+            return 'deferred';
+        }
+
+        if ($action === OrdersPage::BULK_NOW) {
+            $act = $this->service->refill($order, array_map(static fn (int $position): array => [$assembly, $position], $selected), $today);
+            $act === null || $back['act'] = $act;
+
+            return 'refilled';
         }
 
         if ($action === OrdersPage::BULK_UNUSE || $action === OrdersPage::BULK_USE) {

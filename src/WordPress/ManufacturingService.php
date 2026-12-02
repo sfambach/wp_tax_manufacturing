@@ -990,6 +990,352 @@ final class ManufacturingService
         })['act'];
     }
 
+    /** D-1652: the model holds «Später bestücken» and «Nicht im Lieferumfang» at the assembly. */
+    public function canDefer(): bool
+    {
+        $s = $this->structure();
+
+        return $s->hasField('assembly_later') && $s->hasField('assembly_not_supplied');
+    }
+
+    /**
+     * D-1652 «Später bestücken»: the ticked positions belong to the board but are fitted later — «Fertig» neither needs nor
+     * takes them, a reservation stays. Only before the assembly's first finished board: those took their parts already, and
+     * «Nachbestücken» would charge them twice.
+     *
+     * @param list<int> $positions
+     */
+    public function deferPositions(int $order, int $assembly, array $positions): void
+    {
+        $built = $this->order($order);
+        $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
+
+        if ($positions === []) {
+            throw ManufacturingError::nothingSelected();
+        }
+
+        if ($part->done > 0) {
+            throw ManufacturingError::laterAfterDone($assembly);
+        }
+
+        $all     = array_column($this->partsLists([$part->revision])[$part->revision] ?? [], 'id');
+        $changes = (new OrderChanges($this->structure()))->setDeferred($built, $assembly, [...$part->later, ...array_diff($positions, $part->unused)], array_diff($part->notSupplied, $positions), $all);
+
+        if ($changes !== []) {
+            $this->modelWrite($changes);
+        }
+    }
+
+    /**
+     * D-1652 «Nachbestücken» (and «Doch jetzt bestücken»): the chosen open positions are fitted now. Their parts for the boards
+     * already finished are booked from the box and the order's reservations (D-1302), one Vorgang per position, so its Storno
+     * finds it; the position leaves «später» or «nicht im Lieferumfang». Boards still to finish take the part at «Fertig» as
+     * any other. One act.
+     *
+     * @param list<array{0: int, 1: int}> $picks assembly, position
+     */
+    public function refill(int $order, array $picks, string $today): ?int
+    {
+        if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
+            throw ManufacturingError::noActBracket();
+        }
+
+        if ($picks === []) {
+            throw ManufacturingError::nothingSelected();
+        }
+
+        return \Taxmod\WordPress\ModelDoor::inAct(function () use ($order, $picks, $today): void {
+            $this->refillNow($this->order($order), $picks, $today);
+        })['act'];
+    }
+
+    /** @param list<array{0: int, 1: int}> $picks */
+    private function refillNow(BuildOrder $built, array $picks, string $today): void
+    {
+        $lists = $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies));
+        $lists = $this->assignedLists($built, $lists);
+        $refs  = [];
+        $use   = [];
+        $by    = [];
+
+        foreach ($picks as [$assembly, $position]) {
+            $part = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $built->id);
+
+            if (! in_array($position, $part->deferred(), true)) {
+                continue;
+            }
+
+            $by[$assembly][] = $position;
+
+            foreach ($lists[$part->revision] ?? [] as $row) {
+                if ((int) $row['id'] === $position && (int) $row['thing'] > 0 && $part->done > 0) {
+                    $use[$position] = [(int) $row['thing'] => $part->done * (float) $row['count']];
+                    $refs[$position] = (string) $row['ref'];
+                }
+            }
+        }
+
+        if ($by === []) {
+            throw ManufacturingError::nothingSelected();
+        }
+
+        if ($use !== []) {
+            if (! has_filter(self::BOOK_FILTER) || $built->box === null) {
+                throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
+            }
+
+            $all   = [];
+
+            foreach ($use as $lines) {
+                foreach ($lines as $thing => $n) {
+                    $all[$thing] = ($all[$thing] ?? 0.0) + $n;
+                }
+            }
+
+            $short = Demand::shortfall($all, Demand::together($this->presentIn($built->box), $this->reservedFor([$built->id], [$built->id => $built->box])[$built->id] ?? []));
+
+            if ($short !== []) {
+                $names = $this->labelsOf(array_keys($short));
+
+                throw ManufacturingError::shortAtFinish(implode(', ', array_map(static fn (int $thing, float $n): string => ListPage::number($n, 2) . ' × ' . ($names[$thing] ?? '#' . $thing), array_keys($short), $short)));
+            }
+
+            foreach ($use as $position => $lines) {
+                $this->stockAnswer(apply_filters(self::BOOK_FILTER, null, ['reference' => $built->id, 'place' => $built->box, 'lines' => $lines, 'title' => $this->refillTitle($built, $position, $refs[$position] ?? ''), 'date' => $today]));
+            }
+        }
+
+        $changes = [];
+
+        foreach ($by as $assembly => $positions) {
+            $part    = $built->assembly($assembly);
+            $all     = array_column($lists[$part->revision] ?? [], 'id');
+            $changes = [...$changes, ...(new OrderChanges($this->structure()))->setDeferred($built, $assembly, array_diff($part->later, $positions), array_diff($part->notSupplied, $positions), $all)];
+        }
+
+        if ($changes !== []) {
+            $this->modelWrite($changes);
+        }
+    }
+
+    /**
+     * D-1652: the title of a «Nachbestücken» Vorgang — one per position, so «Stornieren» knows which position goes back to «später».
+     */
+    public function refillTitle(BuildOrder $order, int $position, string $ref): string
+    {
+        /* translators: 1: the order, 2: the reference designators of the position, 3: its id */
+        return sprintf(__('%1$s · Nachbestücken %2$s (#%3$d)', 'taxmod-manufacturing'), $order->label, $ref === '' ? '—' : $ref, $position);
+    }
+
+    /**
+     * D-1652, D-1611: the order's «Nachbestücken» Vorgänge — those whose title is a position's {@see refillTitle()}.
+     *
+     * @return list<array{deal: int, date: string, assembly: int, position: int, lines: array<int, float>, cancelled: bool}>
+     */
+    public function refillsOf(BuildOrder $order): array
+    {
+        $titles = [];
+
+        foreach ($this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies)) as $revision => $rows) {
+            foreach ($order->assemblies as $part) {
+                if ($part->revision === $revision) {
+                    foreach ($rows as $row) {
+                        $titles[$this->refillTitle($order, (int) $row['id'], (string) $row['ref'])] = [$part->id, (int) $row['id']];
+                    }
+                }
+            }
+        }
+
+        $out = [];
+
+        foreach ($this->bookingsOf($order->id) as $deal) {
+            if ($deal['kind'] === 'consumption' && isset($titles[$deal['title']])) {
+                $out[] = ['deal' => $deal['deal'], 'date' => $deal['date'], 'assembly' => $titles[$deal['title']][0], 'position' => $titles[$deal['title']][1], 'lines' => $deal['lines'], 'cancelled' => $deal['cancelled']];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1652, D-1611: «Nachbestückung stornieren» — the chosen Vorgänge taken back as a Storno (D-1036, the parts return where
+     * they were taken) and their positions open again as «später». One act.
+     *
+     * @param list<int> $deals
+     */
+    public function cancelRefills(int $order, array $deals): ?int
+    {
+        if (! $this->canCancelScrap()) {
+            throw ManufacturingError::stockRefused(__('Das Lager bietet das Stornieren von Buchungen noch nicht an.', 'taxmod-manufacturing'));
+        }
+
+        $built = $this->order($order);
+        $own   = array_filter($this->refillsOf($built), static fn (array $r): bool => ! $r['cancelled'] && in_array($r['deal'], $deals, true));
+
+        if ($own === []) {
+            throw ManufacturingError::nothingSelected();
+        }
+
+        $who = wp_get_current_user()->display_name;
+
+        return \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $own, $who): void {
+            $back = [];
+
+            foreach ($own as $refill) {
+                $this->stockAnswer(apply_filters(self::CANCEL_LOSS_FILTER, null, ['deal' => $refill['deal'], 'who' => $who]));
+                $back[$refill['assembly']][] = $refill['position'];
+            }
+
+            $this->reopenDeferred($built, $back, false);
+        })['act'];
+    }
+
+    /**
+     * Positions back to «später»: from a Storno (they were refilled) or from «Zurück in Test» (they were not supplied).
+     *
+     * @param array<int, list<int>> $back assembly → positions
+     */
+    private function reopenDeferred(BuildOrder $built, array $back, bool $fromNotSupplied): void
+    {
+        $lists   = $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies));
+        $changes = [];
+
+        foreach ($back as $assembly => $positions) {
+            $part    = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $built->id);
+            $changes = [...$changes, ...(new OrderChanges($this->structure()))->setDeferred($built, $assembly, [...$part->later, ...$positions],
+                $fromNotSupplied ? array_diff($part->notSupplied, $positions) : $part->notSupplied, array_column($lists[$part->revision] ?? [], 'id'))];
+        }
+
+        if ($changes !== []) {
+            $this->modelWrite($changes);
+        }
+    }
+
+    /**
+     * D-1653: the positions still «später» at «Fertiggestellt» — each must be answered «Nachbestücken» or «Nicht im Lieferumfang».
+     *
+     * @return list<array{assembly: int, position: int, ref: string, thing: int}>
+     */
+    public function openLater(BuildOrder $order): array
+    {
+        if (! $this->canDefer() || array_filter($order->assemblies, static fn (Assembly $a): bool => $a->later !== []) === []) {
+            return [];
+        }
+
+        $lists = $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies));
+        $out   = [];
+
+        foreach ($order->assemblies as $part) {
+            foreach ($lists[$part->revision] ?? [] as $row) {
+                if (in_array((int) $row['id'], $part->later, true)) {
+                    $out[] = ['assembly' => $part->id, 'position' => (int) $row['id'], 'ref' => (string) $row['ref'], 'thing' => (int) $row['thing']];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1653, inside the act of «Fertiggestellt»: each open position refilled (booked) or moved to «Nicht im Lieferumfang».
+     *
+     * @param array<string, string> $choices "assembly:position" → 'refill' | 'omit'
+     */
+    private function settleLater(int $order, array $choices, string $today): void
+    {
+        $built = $this->order($order);
+        $open  = $this->openLater($built);
+
+        if ($open === []) {
+            return;
+        }
+
+        $undecided = array_filter($open, static fn (array $o): bool => ! in_array($choices[$o['assembly'] . ':' . $o['position']] ?? '', ['refill', 'omit'], true));
+
+        if ($undecided !== []) {
+            throw ManufacturingError::deferredUndecided(implode(', ', array_map(static fn (array $o): string => $o['ref'] === '' ? '#' . $o['position'] : $o['ref'], $undecided)));
+        }
+
+        $refill = array_values(array_map(static fn (array $o): array => [$o['assembly'], $o['position']], array_filter($open, static fn (array $o): bool => $choices[$o['assembly'] . ':' . $o['position']] === 'refill')));
+        $omit   = [];
+
+        foreach ($open as $o) {
+            if ($choices[$o['assembly'] . ':' . $o['position']] === 'omit') {
+                $omit[$o['assembly']][] = $o['position'];
+            }
+        }
+
+        if ($refill !== []) {
+            $this->refillNow($built, $refill, $today);
+            $built = $this->order($order);
+        }
+
+        $lists   = $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies));
+        $changes = [];
+
+        foreach ($omit as $assembly => $positions) {
+            $part    = $built->assembly($assembly);
+            $changes = [...$changes, ...(new OrderChanges($this->structure()))->setDeferred($built, $assembly, array_diff($part->later, $positions), [...$part->notSupplied, ...$positions], array_column($lists[$part->revision] ?? [], 'id'))];
+        }
+
+        if ($changes !== []) {
+            $this->modelWrite($changes);
+        }
+    }
+
+    /**
+     * D-1653 for the Verkauf: what boards of these materials are delivered without — read from their orders, nothing stored
+     * twice. One read of the orders and one of the materials (CD-7); an order cancelled or failed says nothing.
+     *
+     * ⚠️ *INFERRED (beim Bau): by material, not by the lot sold — the sale knows the material until it books a lot. Each order
+     * with such boards is named, so a sale of several orders' boards shows each.*
+     *
+     * @param list<int> $materials
+     * @return array<int, list<string>> material → «Auftrag …: Nicht im Lieferumfang: JP1 (Jumper)»
+     */
+    public function notSuppliedOf(array $materials): array
+    {
+        if ($materials === [] || ! $this->canDefer()) {
+            return [];
+        }
+
+        $orders = array_filter($this->orders(), static fn (BuildOrder $o): bool => ! in_array($o->step, ['order_cancelled', 'order_failed'], true)
+            && array_filter($o->assemblies, static fn (Assembly $a): bool => $a->notSupplied !== []) !== []);
+
+        if ($orders === []) {
+            return [];
+        }
+
+        $revisions = array_values(array_unique(array_merge(...array_map(static fn (BuildOrder $o): array => array_column($o->assemblies, 'revision'), array_values($orders)))));
+        $made      = $this->existingMaterials($revisions);
+        $lists     = $this->partsLists($revisions);
+        $names     = $this->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $l): array => array_column($l, 'thing'), array_values($lists))))));
+        $out       = [];
+
+        foreach ($orders as $order) {
+            foreach ($order->assemblies as $part) {
+                $material = (int) ($made[$part->revision] ?? 0);
+
+                if ($part->notSupplied === [] || ! in_array($material, $materials, true)) {
+                    continue;
+                }
+
+                $what = [];
+
+                foreach ($lists[$part->revision] ?? [] as $row) {
+                    if (in_array((int) $row['id'], $part->notSupplied, true)) {
+                        $what[] = trim(((string) $row['ref'] ?: '#' . $row['id']) . ' (' . ($names[(int) $row['thing']] ?? '#' . $row['thing']) . ')');
+                    }
+                }
+
+                /* translators: 1: the build order, 2: the positions, «JP1 (Jumper)» */
+                $out[$material][] = sprintf(__('%1$s: Nicht im Lieferumfang: %2$s', 'taxmod-manufacturing'), $order->label, implode(', ', $what));
+            }
+        }
+
+        return $out;
+    }
+
     /** The stock's answer to a booking: its Vorgang's id, else the refusal as the order's error. */
     private function stockAnswer(mixed $answer): int // mixed: whatever the stock's filter answers, checked here
     {
@@ -1209,7 +1555,8 @@ final class ManufacturingService
         $changes = (new OrderChanges($this->structure()))->updateAssembly($built, $assembly, $fitted, $unused, $all, $all, $tested, $done, $note, $today);
         $made    = $done === null ? 0 : $done - $part->done;
         // D-1598: positions of another variant drop out like a left-out one, but are never stored as «unused».
-        $out     = array_values(array_unique([...$unused, ...$part->variantOut]));
+        // D-1652/D-1653: nor does one fitted later or delivered without.
+        $out     = array_values(array_unique([...$unused, ...$part->variantOut, ...$part->deferred()]));
         $boards  = $this->boardsAfter($part, $fitted, $out, $list);
 
         // D-1304/D-1342 replace D-1177: the test is a report at the board's lot on «Test», so «Fertig» only needs the board fully fitted.
@@ -2077,8 +2424,9 @@ final class ManufacturingService
      * D-1433 C/D: boards passed — «Fertiggestellt» — and moved from «Test» to «Wareneingang Produktion», one act.
      *
      * @param list<int> $lots
+     * @param array<string, string> $later D-1653: "assembly:position" → 'refill' | 'omit' for each position still «später»
      */
-    public function passBoards(int $order, array $lots, string $today, ?float $testMinutes = null): int
+    public function passBoards(int $order, array $lots, string $today, ?float $testMinutes = null, array $later = []): int
     {
         $inbound = has_filter('taxmod_stock_production_inbound') ? (int) apply_filters('taxmod_stock_production_inbound', null) : 0;
 
@@ -2090,7 +2438,9 @@ final class ManufacturingService
 
         // D-1624: the price becomes final when the boards pass — the test time joins it, the parts at today's values — in
         // the same act as the move, so one undo takes both back.
-        return $this->inOneAct(function () use ($order, $own, $inbound, $today, $testMinutes): int {
+        return $this->inOneAct(function () use ($order, $own, $inbound, $today, $testMinutes, $later): int {
+            // D-1653: an open «später» is answered first — refilled or not supplied — in the same act.
+            $this->settleLater($order, $later, $today);
             $act = $this->moveLots($order, $own, $inbound, 'passed', '', $today);
             // D-1625 (Stefan 12:47 «wenn das in Retest geht oder nochmal bearbeitet wird»): «Fertig» always prices again.
             $this->priceTest($order, $own, $testMinutes);
@@ -2183,8 +2533,10 @@ final class ManufacturingService
 
     /**
      * D-1433 D: «Fertigstellen» — every open board (in test or in rework) passed and moved, one act.
+     *
+     * @param array<string, string> $later D-1653, {@see passBoards()}
      */
-    public function finishAll(int $order, string $today, ?float $testMinutes = null): int
+    public function finishAll(int $order, string $today, ?float $testMinutes = null, array $later = []): int
     {
         $open = $this->unfinishedLots($order);
 
@@ -2192,7 +2544,7 @@ final class ManufacturingService
             throw ManufacturingError::nothingSelected();
         }
 
-        return $this->passBoards($order, $open, $today, $testMinutes);
+        return $this->passBoards($order, $open, $today, $testMinutes, $later);
     }
 
     /**
@@ -2226,6 +2578,9 @@ final class ManufacturingService
         return $this->inOneAct(function () use ($order, $done, $place, $today): int {
             $act = $this->moveLots($order, $done, $place, 'untested', __('Auftrag zurück in Bau', 'taxmod-manufacturing'), $today);
             $this->priceTest($order, $done, null, true);
+            // D-1653: back in test, what the boards were delivered without is open again.
+            $built = $this->order($order);
+            $this->reopenDeferred($built, array_filter(array_combine(array_map(static fn (Assembly $a): int => $a->id, $built->assemblies), array_map(static fn (Assembly $a): array => $a->notSupplied, $built->assemblies)) ?: []), true);
 
             return $act;
         });

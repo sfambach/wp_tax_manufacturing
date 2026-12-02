@@ -108,14 +108,19 @@ final class OrdersPage
 
     public const BULK_USE = 'taxmod_manufacturing_use';
 
-    public const FITTING = [self::BULK_FIT_FULL, self::BULK_FIT_NONE, self::BULK_UNUSE, self::BULK_USE];
+    /** D-1652: «Später bestücken» and its way back «Doch jetzt bestücken» (a refill: the finished boards' parts are booked). */
+    public const BULK_LATER = 'taxmod_manufacturing_later';
+
+    public const BULK_NOW = 'taxmod_manufacturing_now';
+
+    public const FITTING = [self::BULK_FIT_FULL, self::BULK_FIT_NONE, self::BULK_UNUSE, self::BULK_USE, self::BULK_LATER, self::BULK_NOW];
 
     /** D-1615: scrap of positions in a dialog, and its Storno with the replacement from the head's «Gebucht». */
     public const BULK_SCRAP = 'taxmod_manufacturing_scrap_parts';
 
     public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
 
-    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP];
+    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -409,7 +414,9 @@ final class OrdersPage
             $order->step === 'order_test' => $this->dialogForm('finish_all', $order, __('Fertigstellen', 'taxmod-manufacturing') . ' →', __('Alle offenen Stücke fertigstellen', 'taxmod-manufacturing'),
                 esc_html(sprintf(_n('%d offenes Stück gilt als bestanden und geht auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', '%d offene Stück gelten als bestanden und gehen auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', $counts[Positions::TEST] + $counts[Positions::REWORK], 'taxmod-manufacturing'), $counts[Positions::TEST] + $counts[Positions::REWORK])),
                 tooltip: __('Alle offenen Stücke gelten als bestanden und gehen in den Wareneingang Produktion.', 'taxmod-manufacturing'),
-                fields: $this->testSection()->testTime('', $unfinished, (int) ($lots[$unfinished[0] ?? 0]['thing'] ?? 0), true, $order->id)),
+                fields: $this->testSection()->testTime('', $unfinished, (int) ($lots[$unfinished[0] ?? 0]['thing'] ?? 0), true, $order->id)
+                    // D-1653: each position still «später» is answered here — refilled or not supplied.
+                    . (new LaterSection($this->service, self::NONCE, $this->tab()))->choices($order, '')),
             default => '',
         };
 
@@ -727,6 +734,13 @@ final class OrdersPage
                 'hint' => __('«Stornieren» bucht den Ausschuss zurück ins Gebinde und den Ersatz zurück an seinen Platz, in einem Schritt.', 'taxmod-manufacturing')];
         }
 
+        // D-1652, D-1653: the positions fitted later or delivered without, with «Nachbestücken» and its Storno.
+        [$laterRow, $laterForm] = (new LaterSection($this->service, self::NONCE, $this->tab()))->headRow($order, $this->service->partsLists(array_column($order->assemblies, 'revision')), $labels);
+
+        if ($laterRow !== null) {
+            $rows[] = $laterRow;
+        }
+
         if ($this->service->structure()->hasField('order_due')) {
             $rows[] = ['label' => __('Wunschtermin', 'taxmod-manufacturing'), 'for' => $locked ? '' : $id . '-due', 'control' => $locked
                 ? $text($order->due ?? '—')
@@ -808,7 +822,7 @@ final class OrdersPage
         return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab()])
             . ListPage::form($rows)
-            . '</form>' . $scrapForm;
+            . '</form>' . $scrapForm . $laterForm;
     }
 
     /**
@@ -999,7 +1013,8 @@ final class OrdersPage
         $cells = [
             // Stefan 30.11. «der Name für den Bauplan … mach den doch einfach unter Fertigungsauftrag»: one cell, the column's room to the name.
             self::named('<strong><a href="' . esc_url($this->url(['auftrag' => $order->id, 'tab' => $this->tab()])) . '">' . esc_html($order->label) . '</a></strong>',
-                implode(', ', array_map(static fn (Assembly $a): string => $made[$a->revision] ?? '#' . $a->revision, $order->assemblies))),
+                // D-1652: «Nachbestückung offen: JP1» under the plans, so the list shows it without opening the order.
+                trim(implode(', ', array_map(static fn (Assembly $a): string => $made[$a->revision] ?? '#' . $a->revision, $order->assemblies)) . ' · ' . LaterSection::note($order, $lists), ' ·')),
             esc_html($labels[$order->project] ?? '#' . $order->project),
             esc_html((string) $order->count),
             $this->stepCell($order, $order->box === null ? 0 : Demand::missingRows($demand)),
@@ -1196,7 +1211,8 @@ final class OrdersPage
         foreach ($rows as $row) {
             $position = (string) $row['position'];
             // His report 17.11. «button chaos»: the fields join the master data's form, whose one 💾 saves both.
-            $fit      = $row['position'] === 0 || $row['unused'] || $closed
+            $later    = (bool) ($row['later'] ?? false);
+            $fit      = $row['position'] === 0 || $row['unused'] || $later || $closed
                 ? esc_html($count($row['boards'] * $row['count']))
                 : ListPage::field(InputKind::Number, 'fitted[' . $a . '][' . $position . ']', $count($row['boards'] * $row['count']), ['form' => $form, 'label' => __('Bestückt (Teile)', 'taxmod-manufacturing'), 'min' => '0', 'max' => $count($row['needed']), 'step' => $count($row['count'])]);
             // D-1403: what acts on rows is a bulk choice («Nicht verwenden», «Wieder verwenden»); the save keeps what is left out.
@@ -1210,7 +1226,12 @@ final class OrdersPage
                 '<span class="taxmod-mf-nowrap">' . $fit . '</span>',
                 esc_html($boxed ? $count($row['present']) : '—'),
                 $boxed && $row['missing'] > 0.0 ? '<span class="taxmod-mf-status taxmod-mf-status-warn">' . esc_html($count($row['missing'])) . '</span>' : '',
-                $row['unused'] ? '<span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('nicht verwendet', 'taxmod-manufacturing') . '</span>' . $kept : ($row['optional'] ? esc_html__('optional', 'taxmod-manufacturing') : ''),
+                match (true) {
+                    $row['unused'] => '<span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('nicht verwendet', 'taxmod-manufacturing') . '</span>' . $kept,
+                    // D-1652: open, not missing — «Fertig» goes without it.
+                    $later         => '<span class="taxmod-mf-status taxmod-mf-status-warn">' . esc_html(in_array($row['position'], $assembly->notSupplied, true) ? __('nicht im Lieferumfang', 'taxmod-manufacturing') : __('später bestücken', 'taxmod-manufacturing')) . '</span>',
+                    default        => $row['optional'] ? esc_html__('optional', 'taxmod-manufacturing') : '',
+                },
             ];
 
             if ($functions) {
@@ -1240,6 +1261,10 @@ final class OrdersPage
             self::BULK_FIT_NONE => __('Bestückt auf 0', 'taxmod-manufacturing'),
             self::BULK_UNUSE    => __('Nicht verwenden', 'taxmod-manufacturing'),
             self::BULK_USE      => __('Wieder verwenden', 'taxmod-manufacturing'),
+            ...($this->service->canDefer() ? [
+                self::BULK_LATER => __('Später bestücken', 'taxmod-manufacturing'),
+                self::BULK_NOW   => __('Doch jetzt bestücken', 'taxmod-manufacturing'),
+            ] : []),
         ], '', '', false, $scrap ? [$bulk . '-scrap' => [__('Ausschuss …', 'taxmod-manufacturing'), ListPage::dialogAction($bulk . '-scrap', __('Ausschuss …', 'taxmod-manufacturing'),
             __('Ausschuss: ausgewählte Positionen', 'taxmod-manufacturing'), $this->scrapBody($bulk, null, true) . '<p class="description">' . esc_html__('Gilt für jede ausgewählte Position mit derselben Anzahl.', 'taxmod-manufacturing') . '</p>',
             'action', self::BULK_SCRAP, __('Ausschuss buchen', 'taxmod-manufacturing'), $bulk, tooltip: __('Ausschuss der ausgewählten Positionen buchen, mit Grund', 'taxmod-manufacturing'))]] : [])
@@ -1889,6 +1914,9 @@ final class OrdersPage
             /* translators: %s: pieces for which no replacement was found in stock */
             'scrapped_short'    => sprintf(__('Ausschuss gebucht; für %s Stück fand sich kein Ersatz am Lager.', 'taxmod-manufacturing'), ListPage::number((float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($_GET['ohne'] ?? '0')))))),
             'scrap_cancelled'   => __('Ausschuss storniert, Ersatz zurück an seinen Platz.', 'taxmod-manufacturing'),
+            'deferred'          => __('Später bestücken vermerkt. «Fertig» geht ohne diese Positionen.', 'taxmod-manufacturing'),
+            'refilled'          => __('Nachbestückt: Verbrauch für die fertigen Stücke gebucht, Vermerk entfernt.', 'taxmod-manufacturing'),
+            'refill_cancelled'  => __('Nachbestückung storniert; die Positionen sind wieder «später bestücken».', 'taxmod-manufacturing'),
             'passed_moved'  => __('Bestanden: fertig und auf «Wareneingang Produktion» umgebucht.', 'taxmod-manufacturing'),
             'retested'      => __('Nacharbeit erledigt: das Stück ist wieder in Test, ungetestet.', 'taxmod-manufacturing'),
             'price_recalculated'     => __('Preis neu berechnet: Teile zu heutigen Werten, Zeiten unverändert, nichts gebucht.', 'taxmod-manufacturing'),
@@ -1968,6 +1996,9 @@ final class OrdersPage
             'foreign_variant'          => __('Diese Variante gehört nicht zum Bauplan der Platine.', 'taxmod-manufacturing'),
             'readd_after_use'          => __('Von dieser Baugruppe ist schon etwas verbraucht; die Position kommt nur noch über eine Nachbuchung dazu.', 'taxmod-manufacturing'),
             'no_step_back'             => __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing'),
+            'later_after_done'         => __('«Später bestücken» geht nur, solange von dieser Baugruppe noch kein Stück fertig ist. Erst die Fertigmeldung zurücknehmen.', 'taxmod-manufacturing'),
+            /* translators: %s: the open positions, «JP1, JP2» */
+            'deferred_undecided'       => sprintf(__('Für jede offene Position bitte «Nachbestücken» oder «Nicht im Lieferumfang» wählen: %s. Nichts gebucht.', 'taxmod-manufacturing'), $error->detail),
             'model_refused'            => sprintf(__('Das Modell hat abgelehnt: %s', 'taxmod-manufacturing'), $error->detail),
             default                    => __('Unbekannte Aktion.', 'taxmod-manufacturing'),
         };

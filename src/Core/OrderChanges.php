@@ -182,6 +182,46 @@ final class OrderChanges
     }
 
     /**
+     * D-1652, D-1653: the positions an assembly fits later and those its boards are delivered without — written only where
+     * they changed. A position stands in at most one of them; one left out («nicht verwenden») in neither.
+     *
+     * @param list<int> $later
+     * @param list<int> $notSupplied
+     * @param list<int> $positions every position of the revision
+     * @return list<array<string, mixed>>
+     */
+    public function setDeferred(BuildOrder $order, int $assembly, array $later, array $notSupplied, array $positions): array
+    {
+        $s    = $this->s;
+        $part = $order->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order->id);
+        $norm = static function (array $ids): array {
+            $ids = array_values(array_unique(array_map('intval', $ids)));
+            sort($ids);
+
+            return $ids;
+        };
+        // «nicht verwenden» wins: a left-out position is not part of the board, so it is neither open nor missing from delivery.
+        $later       = $norm(array_diff($later, $part->unused));
+        $notSupplied = $norm(array_diff($notSupplied, $later, $part->unused));
+
+        foreach ([...$later, ...$notSupplied] as $position) {
+            if (! in_array($position, $positions, true)) {
+                throw ManufacturingError::positionNotOnRevision($position, $part->revision);
+            }
+        }
+
+        $values = [];
+
+        foreach (['assembly_later' => [$part->later, $later], 'assembly_not_supplied' => [$part->notSupplied, $notSupplied]] as $key => [$before, $now]) {
+            if ($norm($before) !== $now) {
+                $values[(string) $s->field($key)] = ['values' => array_map('strval', $now)];
+            }
+        }
+
+        return $values === [] ? [] : [['op' => 'set_values', 'record' => (string) $assembly, 'values' => $values]];
+    }
+
+    /**
      * D-1598: the variant an assembly builds; 0 (or the default itself) stores nothing, so the default follows the revision.
      *
      * @param list<int> $variants the revision's variants, in their order

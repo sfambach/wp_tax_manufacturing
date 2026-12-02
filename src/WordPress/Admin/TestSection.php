@@ -115,7 +115,7 @@ final class TestSection
         // D-1624: «Bestanden» asks the test time of all ticked boards; the price becomes final with it.
         $open    = array_keys(array_filter($lots, static fn (array $row): bool => in_array(Positions::ofLot($row['state']), Positions::OPEN, true)));
         $dialogs = [$form . '-passed' => [__('Bestanden …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-passed', __('Bestanden …', 'taxmod-manufacturing'), __('Bestanden: ausgewählte Stücke', 'taxmod-manufacturing'),
-            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . '<p class="description">' . esc_html__('Die Stücke sind fertig und gehen auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</p>',
+            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form, false) . '<p class="description">' . esc_html__('Die Stücke sind fertig und gehen auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</p>',
             'action', self::PASSED, __('Bestanden', 'taxmod-manufacturing'), $form)]] + $dialogs;
         $actions = ListPage::bulkBar($form, $this->nonce, [], '', '', false, $dialogs)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], $form);
@@ -181,7 +181,7 @@ final class TestSection
         $act    = static fn (string $id, string $opener, string $title, string $body, string $value, string $submit): string => ListPage::dialogAction($id . '-dialog', $opener, $title, $body, 'action', $value, $submit, $id);
         $inner  = match ($status) {
             Positions::TEST => $form($base, $act($base, __('Bestanden', 'taxmod-manufacturing'), sprintf(__('Bestanden: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $this->testTime($base, [$lot], $thing, false, $order->id), self::PASSED, __('Bestanden', 'taxmod-manufacturing')))
+                    $this->testTime($base, [$lot], $thing, false, $order->id) . $this->later()->choices($order, $base), self::PASSED, __('Bestanden', 'taxmod-manufacturing')))
                 . $form($base . '-failed', $act($base . '-failed', __('Nacharbeit …', 'taxmod-manufacturing'), sprintf(__('Nacharbeit: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
                     $text($base . '-failed', 'note', __('Befund', 'taxmod-manufacturing'), $note, __('Das Stück wartet auf Nacharbeit; danach zurück in den Test.', 'taxmod-manufacturing'), true, $findings), self::FAILED, __('Eintragen', 'taxmod-manufacturing'))),
             Positions::REWORK => $form($base . '-retest', $act($base . '-retest', __('Zurück in Test …', 'taxmod-manufacturing'), sprintf(__('Zurück in Test: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
@@ -247,6 +247,14 @@ final class TestSection
      * act needs can be `required` without blocking the others — an empty «Befund» is stopped in the dialog, not refused at
      * the server with a message far up the page.
      */
+    private ?LaterSection $later = null;
+
+    /** D-1653: «Bestanden» asks each position still «später» — refilled or not supplied. */
+    private function later(): LaterSection
+    {
+        return $this->later ??= new LaterSection($this->service, $this->nonce, $this->tab);
+    }
+
     private function rowForm(BuildOrder $order, int $lot, string $id, string $inner): string
     {
         return '<form method="post" id="' . esc_attr($id) . '" action="' . esc_url(admin_url('admin-post.php')) . '">'

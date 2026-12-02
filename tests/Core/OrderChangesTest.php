@@ -146,6 +146,24 @@ final class OrderChangesTest extends TestCase
         (new OrderChanges($this->s()))->updateAssembly($this->order('40', [[[], 0]]), 600, [], [700], [700, 701], [701], null, null, null, '2026-11-04');
     }
 
+    /** D-1652, D-1653: «später» and «nicht im Lieferumfang» are written only where they change; «nicht verwenden» wins. */
+    public function testDeferredPositionsAreWrittenOnlyWhereTheyChange(): void
+    {
+        $s       = Structure::fromArray(array_merge_recursive(self::S, ['fields' => ['assembly_later' => 60, 'assembly_not_supplied' => 61]]));
+        $order   = new BuildOrder(500, 'A', 100, 1, 'order_test', null, null, null, [new Assembly(600, 305, [], [702], later: [700])]);
+        $changes = (new OrderChanges($s))->setDeferred($order, 600, [], [700], [700, 701, 702]);
+
+        self::assertSame([['op' => 'set_values', 'record' => '600', 'values' => ['60' => ['values' => []], '61' => ['values' => ['700']]]]], $changes);
+        self::assertSame([], (new OrderChanges($s))->setDeferred($order, 600, [700, 702], [], [700, 701, 702]));
+    }
+
+    public function testADeferredPositionMustBeOnTheRevision(): void
+    {
+        $s = Structure::fromArray(array_merge_recursive(self::S, ['fields' => ['assembly_later' => 60, 'assembly_not_supplied' => 61]]));
+        $this->expectException(ManufacturingError::class);
+        (new OrderChanges($s))->setDeferred(new BuildOrder(500, 'A', 100, 1, 'order_building', null, null, null, [new Assembly(600, 305, [], [])]), 600, [999], [], [700]);
+    }
+
     public function testOrderClosesOnlyWhenEveryBoardIsDone(): void
     {
         $changes = new OrderChanges($this->s());

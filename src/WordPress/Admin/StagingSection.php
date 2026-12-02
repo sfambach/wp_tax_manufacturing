@@ -57,6 +57,16 @@ final class StagingSection
     public function render(BuildOrder $order, array $demand, array $plain, array $box, array $reservations, array $labels, array $takers = [], array $take = []): string
     {
         $this->takers = $takers;
+        // D-1652: a material only open positions need is «später», not «nicht mehr nötig» or «fehlt».
+        $this->later  = [];
+
+        foreach ($demand as $rows) {
+            foreach ($rows as $row) {
+                if ($row['later'] ?? false) {
+                    $this->later[$row['thing']] = true;
+                }
+            }
+        }
 
         if ($order->box === null || $order->isClosed()) {
             return '';
@@ -254,6 +264,9 @@ final class StagingSection
     /** @var array<int, array<int, float>> thing → other order → pieces it was given in the box (D-1582) */
     private array $takers = [];
 
+    /** @var array<int, true> D-1652: materials of positions fitted later */
+    private array $later = [];
+
     /** Stefan 22.11. (Atari): «davon 2 für Auftrag 68478» — why what lies in the box is not this order's. */
     private function takenBy(int $thing): string
     {
@@ -272,7 +285,7 @@ final class StagingSection
     {
         $covered = $line['missing'] <= 1e-9;
         $status  = $line['needed'] <= 0.0
-            ? $this->status('info', __('nicht mehr nötig', 'taxmod-manufacturing'))
+            ? $this->status('info', isset($this->later[$line['thing']]) ? __('später bestücken', 'taxmod-manufacturing') : __('nicht mehr nötig', 'taxmod-manufacturing'))
             : ($covered ? $this->status('ok', __('abgedeckt', 'taxmod-manufacturing')) : $this->status('warn', sprintf(__('fehlt %s', 'taxmod-manufacturing'), $this->count($line['missing']))));
 
         return [
