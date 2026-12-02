@@ -2619,12 +2619,11 @@ final class ManufacturingService
 
     /**
      * One stock service per request (review F1): its cache hangs on the object, so a new one per call never hits it. Like the
-     * stock's own reader it is renewed once the stock has written since.
+     * stock's own reader it is renewed once the request has written into the model since (`ModelDoor::writes()`, D-1644).
      */
     private function stock(): \TaxmodStock\WordPress\StockService
     {
-        $gateway = \TaxmodStock\WordPress\ModelGateway::class;
-        $writes  = class_exists($gateway) && property_exists($gateway, 'writes') ? (int) $gateway::$writes : 0;
+        $writes = ModelDoor::writes();
 
         if (self::$stock === null || self::$stockReadAt !== $writes) {
             self::$stock       = new \TaxmodStock\WordPress\StockService();
