@@ -1229,7 +1229,8 @@ final class ManufacturingService
             }
 
             // His word 16.11.: the box serves several orders; when the parts are gone, say which, before anything is booked.
-            $short = Demand::shortfall($use, $this->presentIn($built->box));
+            // D-1302: the consumption takes from the box and from the order's own reservations — the stock's plan does both.
+            $short = Demand::shortfall($use, Demand::together($this->presentIn($built->box), $this->reservedFor([$built->id], [$built->id => $built->box])[$built->id] ?? []));
 
             if ($short !== []) {
                 $names = $this->labelsOf(array_keys($short));

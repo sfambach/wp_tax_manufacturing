@@ -212,6 +212,15 @@ final class DemandTest extends TestCase
         self::assertSame([], Demand::shortfall([305 => 4.0], [305 => 4.0]));
     }
 
+    public function testReservationsOutsideTheBoxCoverAFinish(): void
+    {
+        // D-1302: a part reserved where it lies counts for «Fertig» like one in the box.
+        $held = Demand::together([305 => 1.0], [305 => 1.0, 310 => 2.0]);
+
+        self::assertSame([], Demand::shortfall([305 => 2.0, 310 => 2.0], $held));
+        self::assertSame([310 => 1.0], Demand::shortfall([310 => 3.0], $held));
+    }
+
     /** D-1566: J1 asks for a 12-pin strip and its part is a 12-pin strip — pieces; a long strip stays in pins (D-1398). */
     public function testACutStripCountsInPieces(): void
     {
