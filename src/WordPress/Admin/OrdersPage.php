@@ -1137,7 +1137,8 @@ final class OrdersPage
         }
 
         // Stefan 21.11. 10:28: one «In Bau geben»; when something is missing it warns, and the user decides (D-1301: with a reason).
-        if (in_array($order->step, ['order_planned', 'order_staging'], true)) {
+        // D-1300: only out of «Bereitstellung», out of «Planung» only where the model has no «Bereitstellung» (Stefan 02.12.).
+        if ($order->step === ($this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned')) {
             $buttons .= $missing === 0 || $order->box === null
                 ? $this->dialogForm('building', $order, $name['order_building'] . ' →', __('In Bau geben', 'taxmod-manufacturing'),
                     esc_html__('Alle Teile sind bereit.', 'taxmod-manufacturing'), tooltip: __('Der Auftrag geht in den Bau.', 'taxmod-manufacturing'))

@@ -299,7 +299,10 @@ final class OrderChanges
         }
 
         if ($to === 'order_building') {
-            if (! in_array($order->step, ['order_planned', 'order_staging'], true)) {
+            // D-1300: Angelegt → Bereitstellung → In Fertigung; straight from «Planung» only where the model has no «Bereitstellung».
+            $from = $this->s->hasValue('order_staging') ? ['order_staging'] : ['order_planned'];
+
+            if (! in_array($order->step, $from, true)) {
                 throw ManufacturingError::unknownStatus($to);
             }
 
