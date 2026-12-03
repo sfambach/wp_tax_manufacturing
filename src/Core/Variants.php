@@ -57,4 +57,61 @@ final class Variants
 
         return $out;
     }
+    /**
+     * D-1644 S3: the parts-list positions {@see ofRevisions()} needs — those of the revisions that name variants, the only
+     * ones it reads (an order page read all 5 043 for a handful of variant boards).
+     *
+     * @return list<int>
+     */
+    public static function positionsToRead(Table $revisions, int $variantsField, int $positionsField): array
+    {
+        $out = [];
+
+        foreach (self::named($revisions, $variantsField) as $revision => $variants) {
+            foreach ($revisions->all($revision, $positionsField) as $position) {
+                $out[(int) $position] = (int) $position;
+            }
+        }
+
+        return array_values($out);
+    }
+
+    /**
+     * Each revision that names variants — its variants in their order and the variant of each of its positions (0 = always
+     * fitted). `$positions` needs to hold only {@see positionsToRead()}.
+     *
+     * @return array<int, array{variants: list<int>, positions: array<int, int>}>
+     */
+    public static function ofRevisions(Table $revisions, Table $positions, int $variantsField, int $positionsField, int $variantField): array
+    {
+        $out = [];
+
+        foreach (self::named($revisions, $variantsField) as $revision => $variants) {
+            $of = [];
+
+            foreach ($revisions->all($revision, $positionsField) as $position) {
+                $of[(int) $position] = (int) ($positions->first((int) $position, $variantField) ?? 0);
+            }
+
+            $out[$revision] = ['variants' => $variants, 'positions' => $of];
+        }
+
+        return $out;
+    }
+
+    /** @return array<int, list<int>> revision → its variants, only the revisions that name some */
+    private static function named(Table $revisions, int $variantsField): array
+    {
+        $out = [];
+
+        foreach ($revisions->ids() as $revision) {
+            $variants = array_values(array_filter(array_map('intval', $revisions->all($revision, $variantsField))));
+
+            if ($variants !== []) {
+                $out[$revision] = $variants;
+            }
+        }
+
+        return $out;
+    }
 }

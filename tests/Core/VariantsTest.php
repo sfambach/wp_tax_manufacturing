@@ -112,4 +112,28 @@ final class VariantsTest extends TestCase
         $this->expectException(ManufacturingError::class);
         (new OrderChanges($this->structure()))->setVariant(new BuildOrder(500, 'A', 100, 1, 'order_building', null, null, null, []), new Assembly(600, 305, [], []), 9002, [9001, 9002]);
     }
+    /** D-1644 S3: reading only the positions of variant revisions gives what the whole parts-list node gives. */
+    public function testOnlyThePositionsOfVariantRevisionsAreReadAndTheAnswerIsTheSame(): void
+    {
+        [$variantsField, $positionsField, $variantField] = [41, 42, 43];
+        $revisions = new Table([
+            305 => [$variantsField => [(string) self::ROUND, (string) self::ORIGINAL], $positionsField => ['701', '702', '703', '704']],
+            306 => [$positionsField => ['801', '802']],
+        ]);
+        $rows  = [
+            701 => [], 702 => [$variantField => [(string) self::ROUND]], 703 => [$variantField => [(string) self::ROUND]],
+            704 => [$variantField => [(string) self::ORIGINAL]], 801 => [$variantField => ['77']], 802 => [],
+        ];
+        $whole = new Table($rows);
+        $read  = Variants::positionsToRead($revisions, $variantsField, $positionsField);
+        $only  = new Table(array_intersect_key($rows, array_flip($read)));
+
+        self::assertSame([701, 702, 703, 704], $read, 'the revision without variants is not read');
+        self::assertSame(
+            Variants::ofRevisions($revisions, $whole, $variantsField, $positionsField, $variantField),
+            Variants::ofRevisions($revisions, $only, $variantsField, $positionsField, $variantField)
+        );
+        self::assertSame([305 => ['variants' => [self::ROUND, self::ORIGINAL], 'positions' => self::POSITIONS]],
+            Variants::ofRevisions($revisions, $only, $variantsField, $positionsField, $variantField));
+    }
 }
