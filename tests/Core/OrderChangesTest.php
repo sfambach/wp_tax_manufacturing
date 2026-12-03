@@ -315,6 +315,24 @@ final class OrderChangesTest extends TestCase
         self::assertSame('', $changes->setStep($order, 'order_building', '2026-11-13', 0, 'egal')[0]['values']['26']);
     }
 
+    public function testBuildingComesOnlyOutOfStagingWhereTheModelHasIt(): void
+    {
+        $planned = new \TaxmodManufacturing\Core\BuildOrder(9, 'A', 1, 2, 'order_planned', 70, null, null, []);
+
+        try {
+            (new OrderChanges($this->s()))->setStep($planned, 'order_building', '2026-12-03');
+            self::fail('D-1300: «Planung» → «Bau» skips «Bereitstellung»');
+        } catch (ManufacturingError $e) {
+            self::assertSame('unknown_status', $e->reason);
+        }
+
+        $values = self::S['values'];
+        unset($values['order_staging']);
+        $withoutStaging = Structure::fromArray(['values' => $values] + self::S);
+
+        self::assertSame('41', (new OrderChanges($withoutStaging))->setStep($planned, 'order_building', '2026-12-03')[0]['values']['22']);
+    }
+
     public function testHeadChangesOnlyWhilePlannedAndSwapsTheOneRevision(): void
     {
         $changes = new OrderChanges($this->s());
