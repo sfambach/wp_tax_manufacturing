@@ -128,6 +128,9 @@ final class OrdersPage
     private const FORM = 'taxmod-mf-bulk';
 
     /** @var array<int, string>|null read once per page, however many «+ Auftrag» dialogs it draws (CD-7) */
+    /** The process bar of the list, drawn by {@see self::content()} and placed by the page into its first card. */
+    private string $processBar = '';
+
     private ?array $projects = null;
 
     /** @var array<int, array<int, string>>|null */
@@ -160,7 +163,10 @@ final class OrdersPage
         $view  = absint($_GET['auftrag'] ?? 0) === 0 ? $this->tab() : '';
         $title = in_array($view, ['boxes', 'revisions'], true) ? self::viewLabels()[$view] : __('Aufträge', 'taxmod-manufacturing');
 
-        return ListPage::page($title, [], [['html' => $this->content()]], (string) TAXMOD_MANUFACTURING_VERSION, __('Fertigung', 'taxmod-manufacturing'));
+        $content = $this->content();
+
+        // D-1675: the process bar stands in the first card, under the head with the log line.
+        return ListPage::page($title, [], [['html' => $content]], (string) TAXMOD_MANUFACTURING_VERSION, __('Fertigung', 'taxmod-manufacturing'), '', $this->processBar);
     }
 
     private function content(): string
@@ -253,8 +259,8 @@ final class OrdersPage
         $shown = array_values(array_filter($orders, fn (BuildOrder $o): bool => $this->inTab($o, $tab)));
 
         // D-1526 (his word 20.11. 18:21 «eine Toolbar»): the bar, then the one row — bulk actions, «Neuer Auftrag», the count.
+        $this->processBar = ListPage::steps($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('Alle', 'taxmod-manufacturing'), count($orders)]);
         $html .= $this->chooseBoards()
-            . ListPage::steps($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('Alle', 'taxmod-manufacturing'), count($orders)])
             . ListPage::bulkBar(self::FORM, self::NONCE, $this->bulkChoices($tab),
                 sprintf(_n('%d Auftrag', '%d Aufträge', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
                 // Live check 21.11. C3: the rows no longer open (Stefan 21.11. 10:32 «aufklappen weg»), so «Expand all» went with them (D-1183).
