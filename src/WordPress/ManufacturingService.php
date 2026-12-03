@@ -3172,27 +3172,12 @@ final class ManufacturingService
         }
 
         $revisions = $this->table('board_revision');
-        $positions = null;
-        $out       = [];
+        $fields    = [$s->field('revision_variants'), $s->field('revision_positions'), $s->field('position_variant')];
+        // D-1644 S3: only the positions of the revisions that name variants — profiled 03.12. on an order page: all parts-list
+        // positions (5 043 rows) for a handful of variant boards.
+        $positions = $this->modelRecords(Variants::positionsToRead($revisions, $fields[0], $fields[1]));
 
-        foreach ($revisions->ids() as $revision) {
-            $variants = array_values(array_filter(array_map('intval', $revisions->all($revision, $s->field('revision_variants')))));
-
-            if ($variants === []) {
-                continue;
-            }
-
-            $positions ??= $this->table('bom_position');
-            $of          = [];
-
-            foreach ($revisions->all($revision, $s->field('revision_positions')) as $position) {
-                $of[(int) $position] = (int) ($positions->first((int) $position, $s->field('position_variant')) ?? 0);
-            }
-
-            $out[$revision] = ['variants' => $variants, 'positions' => $of];
-        }
-
-        return $out;
+        return Variants::ofRevisions($revisions, $positions, ...$fields);
     }
 
     /**
