@@ -519,9 +519,7 @@ final class StagingSection
      */
     private function rowAction(string $action, string $key, string $icon, string $label): string
     {
-        $button = ListPage::iconButton($icon, $label, '', 'action', $action, self::FORM);
-
-        return preg_replace('/^<button /', '<button formaction="' . esc_url(add_query_arg('row', rawurlencode($key), admin_url('admin-post.php'))) . '" ', $button, 1) ?? $button;
+        return ListPage::iconButton($icon, $label, '', 'action', $action, self::FORM, formAction: add_query_arg('row', rawurlencode($key), admin_url('admin-post.php')));
     }
 
     /**
