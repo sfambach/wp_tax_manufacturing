@@ -14,6 +14,7 @@ use TaxmodManufacturing\Core\Findings;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\OrderChanges;
 use TaxmodManufacturing\Core\Positions;
+use TaxmodManufacturing\Core\PositionCounts;
 use TaxmodManufacturing\Core\RevisionStatus;
 use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
@@ -3325,6 +3326,7 @@ final class ManufacturingService
         }
 
         $demands = $this->demandsOf($all);
+        $counts  = $this->positionCounts($positions, $all);
 
         // D-1566: a part that already has the position's pins is a cut strip; it counts in pieces.
         $poles  = Demand::withoutCutStrips($this->piecePins($all), $partOf, $this->partPins(array_values(array_unique(array_filter($partOf)))));
@@ -3336,7 +3338,7 @@ final class ManufacturingService
                     'id'      => $position,
                     'thing'   => (int) $positions->first($position, $s->field('position_part')),
                     // D-1398: a line with «Polzahl» counts pieces of a strip counted in pins; the need is in pins.
-                    'count'   => (float) ($positions->first($position, $s->field('position_count')) ?? 1) * ($piece > 0 ? $piece : 1),
+                    'count'   => ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
                     'piece'   => $piece,
                     'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
@@ -3836,6 +3838,36 @@ final class ManufacturingService
      * @param list<int> $fields
      * @return list<int>
      */
+    /**
+     * D-1667: how many each of these positions needs, read through the modeller's own reader of unit values — one read for the
+     * parts, one for the few prefixes they name (CD-7).
+     *
+     * @param list<int> $positions
+     * @return array<int, float> position → how many
+     */
+    private function positionCounts(Table $table, array $positions): array
+    {
+        $field  = $this->structure()->field('position_count');
+        $values = [];
+
+        foreach ($positions as $position) {
+            $values[$position] = $table->first($position, $field);
+        }
+
+        $amount = method_exists(ModelDoor::class, 'unitValueParts') && $this->modelAmountFields([$field]) !== [];
+
+        if (! $amount) {
+            return PositionCounts::of($values, false);
+        }
+
+        $ids      = PositionCounts::partsIn($values);
+        $parts    = $ids === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->unitValueParts($ids));
+        $prefixes = PositionCounts::prefixesIn($parts);
+        $factors  = $prefixes === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->factorsOf($prefixes));
+
+        return PositionCounts::of($values, true, $parts, $factors);
+    }
+
     private function modelAmountFields(array $fields): array
     {
         return $fields === [] ? [] : array_map('intval', $this->ask(static fn (ModelDoor $door): array => $door->amountFields($fields)));
