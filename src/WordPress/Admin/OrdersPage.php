@@ -1152,8 +1152,7 @@ final class OrdersPage
 
         if (! $order->isClosed() && $order->isFinished() && $settled === false) {
             $open     = $this->service->openTestsOf($order);
-            $buttons .= '<button type="button" class="button" disabled title="' . esc_attr(sprintf(_n('%d Stück hat den Test noch nicht bestanden und ist nicht verschrottet.', '%d Stück haben den Test noch nicht bestanden und sind nicht verschrottet.', $open, 'taxmod-manufacturing'), $open)) . '">'
-                . esc_html__('Abschließen', 'taxmod-manufacturing') . '</button>';
+            $buttons .= self::refused(__('Abschließen', 'taxmod-manufacturing'), sprintf(_n('%d Stück hat den Test noch nicht bestanden und ist nicht verschrottet.', '%d Stück haben den Test noch nicht bestanden und sind nicht verschrottet.', $open, 'taxmod-manufacturing'), $open));
         } elseif (! $order->isClosed() && $order->isFinished()) {
             $buttons .= $this->dialogForm('done', $order, __('Abschließen', 'taxmod-manufacturing'), __('Abschließen', 'taxmod-manufacturing'),
                 esc_html__('Alle Stücke aller Baugruppen sind fertig. Der Auftrag wird als fertig markiert; «Wieder aufnehmen» macht das rückgängig.', 'taxmod-manufacturing'), tooltip: __('Auftrag als fertig markieren.', 'taxmod-manufacturing'));
@@ -1753,10 +1752,8 @@ final class OrdersPage
     /** D-1308: «Speichern» with the diskette, first in the toolbar above its form. */
     private function saveButton(string $form = ''): string
     {
-        $button = ControlMarkup::button(Control::saving('submit', '1', __('Speichern', 'taxmod-manufacturing'), __('Speichern', 'taxmod-manufacturing')));
-
         // A save that stands in a bar outside its form joins it by `form=` (D-1403: one row).
-        return $form === '' ? $button : preg_replace('/^<button /', '<button form="' . esc_attr($form) . '" ', $button, 1) ?? $button;
+        return ControlMarkup::button(Control::saving('submit', '1', __('Speichern', 'taxmod-manufacturing'), __('Speichern', 'taxmod-manufacturing'), form: $form));
     }
 
     /** @param array<int, string> $boards newest revision id => label; a single board comes ticked when `$tickSingle` */
@@ -1813,7 +1810,7 @@ final class OrdersPage
     /** D-1611: a way back that cannot go now stays visible, greyed out, with its reason as tooltip. */
     private static function refused(string $label, string $reason): string
     {
-        return '<button type="button" class="button" disabled title="' . esc_attr($reason) . '">' . esc_html($label) . '</button>';
+        return ListPage::button($label, attributes: ['type' => 'button', 'disabled' => '', 'title' => $reason]);
     }
 
     public static function isFitted(BuildOrder $order): bool
@@ -1825,7 +1822,7 @@ final class OrdersPage
     {
         $url = $this->service->placeUrl($box);
 
-        return $url === null ? '' : '<a class="button" href="' . esc_url($url) . '" title="' . esc_attr__('Öffnet den Bestand des Gebindes im Lager; dort jeden Posten an seinen Platz umbuchen.', 'taxmod-manufacturing') . '">' . esc_html($label) . '</a>';
+        return $url === null ? '' : ListPage::button($label, $url, attributes: ['title' => __('Öffnet den Bestand des Gebindes im Lager; dort jeden Posten an seinen Platz umbuchen.', 'taxmod-manufacturing')]);
     }
 
     private function dialogForm(string $do, BuildOrder $order, string $opener, string $title, string $body, string $icon = '', string $submit = '', string $back = '', string $tooltip = '', string $fields = ''): string

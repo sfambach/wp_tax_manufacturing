@@ -26,7 +26,7 @@ final class Plugin
     public const STOCK_VERSION = '0.64.120';
 
     /** The modeller this module boots on; below it nothing is registered (see bootWhenModellerIsThere). */
-    public const MODELLER_VERSION = '0.2.303'; // R1 (D-1501): DecimalText::typed
+    public const MODELLER_VERSION = '0.2.305'; // R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
