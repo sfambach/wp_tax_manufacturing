@@ -2,6 +2,7 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\Core\Renderer\DecimalText;
 use Taxmod\Core\Renderer\Control;
 use Taxmod\WordPress\Draw\ControlMarkup;
 use Taxmod\WordPress\Draw\GridMarkup;
@@ -1907,7 +1908,7 @@ final class OrdersPage
             'scrapped_parts'    => __('Ausschuss gebucht (Defekt/Ausschuss aus dem Gebinde). «Stornieren» steht unter «Gebucht».', 'taxmod-manufacturing'),
             'scrapped_replaced' => __('Ausschuss gebucht und Ersatz ins Gebinde umgebucht. «Stornieren» unter «Gebucht» nimmt beides zurück.', 'taxmod-manufacturing'),
             /* translators: %s: pieces for which no replacement was found in stock */
-            'scrapped_short'    => sprintf(__('Ausschuss gebucht; für %s Stück fand sich kein Ersatz am Lager.', 'taxmod-manufacturing'), ListPage::number((float) str_replace(',', '.', sanitize_text_field(wp_unslash((string) ($_GET['ohne'] ?? '0')))))),
+            'scrapped_short'    => sprintf(__('Ausschuss gebucht; für %s Stück fand sich kein Ersatz am Lager.', 'taxmod-manufacturing'), ListPage::number((float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_GET['ohne'] ?? '0')))))),
             'scrap_cancelled'   => __('Ausschuss storniert, Ersatz zurück an seinen Platz.', 'taxmod-manufacturing'),
             'deferred'          => __('Später bestücken vermerkt. «Fertig» geht ohne diese Positionen.', 'taxmod-manufacturing'),
             'refilled'          => __('Nachbestückt: Verbrauch für die fertigen Stücke gebucht, Vermerk entfernt.', 'taxmod-manufacturing'),

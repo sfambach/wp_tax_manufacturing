@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "388e390494f3312d8128d63f0569edf9",
+    "content-hash": "4e3e567a7607d4b2fb6ae4464a4075de",
     "packages": [],
     "packages-dev": [
         {
@@ -655,6 +655,56 @@
                 }
             ],
             "time": "2026-10-05T05:46:26+00:00"
+        },
+        {
+            "name": "psr/event-dispatcher",
+            "version": "1.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/php-fig/event-dispatcher.git",
+                "reference": "dbefd12671e8a14ec7f180cab83036ed26714bb0"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/php-fig/event-dispatcher/zipball/dbefd12671e8a14ec7f180cab83036ed26714bb0",
+                "reference": "dbefd12671e8a14ec7f180cab83036ed26714bb0",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=7.2.0"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-master": "1.0.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Psr\\EventDispatcher\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "PHP-FIG",
+                    "homepage": "http://www.php-fig.org/"
+                }
+            ],
+            "description": "Standard interfaces for event handling.",
+            "keywords": [
+                "events",
+                "psr",
+                "psr-14"
+            ],
+            "support": {
+                "issues": "https://github.com/php-fig/event-dispatcher/issues",
+                "source": "https://github.com/php-fig/event-dispatcher/tree/1.0.0"
+            },
+            "time": "2019-01-08T18:20:26+00:00"
         },
         {
             "name": "sebastian/cli-parser",
@@ -1610,6 +1660,58 @@
             "time": "2023-02-07T11:34:05+00:00"
         },
         {
+            "name": "sfambach/wp-taxonomy-modeler",
+            "version": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/sfambach/wp-taxonomy-modeler.git",
+                "reference": "f666062b5903814eb91fcdb760a689d4446f058f"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/sfambach/wp-taxonomy-modeler/zipball/f666062b5903814eb91fcdb760a689d4446f058f",
+                "reference": "f666062b5903814eb91fcdb760a689d4446f058f",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.2",
+                "psr/event-dispatcher": "^1.0"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^10"
+            },
+            "default-branch": true,
+            "type": "wordpress-plugin",
+            "autoload": {
+                "psr-4": {
+                    "Taxmod\\Core\\": "src/Core/",
+                    "Taxmod\\WordPress\\": "src/WordPress/"
+                },
+                "files": [
+                    "src/WordPress/Draw/register.php"
+                ]
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Taxmod\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit"
+                ]
+            },
+            "license": [
+                "GPL-2.0-or-later"
+            ],
+            "description": "Taxonomy Modeller — build data models as a tree of nodes and relations.",
+            "support": {
+                "source": "https://github.com/sfambach/wp-taxonomy-modeler/tree/main",
+                "issues": "https://github.com/sfambach/wp-taxonomy-modeler/issues"
+            },
+            "time": "2026-12-02T22:41:00+00:00"
+        },
+        {
             "name": "theseer/tokenizer",
             "version": "1.3.1",
             "source": {
@@ -1662,7 +1764,9 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "sfambach/wp-taxonomy-modeler": 20
+    },
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {
