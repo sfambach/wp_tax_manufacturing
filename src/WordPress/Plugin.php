@@ -78,6 +78,9 @@ final class Plugin
             return $pages;
         });
 
+        // Stefan 04.12.2026: a build order's steps over MCP (OrderAbility), the same service as the page's buttons.
+        add_action('wp_abilities_api_init', static fn () => (new OrderAbility())->register());
+
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 3);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
