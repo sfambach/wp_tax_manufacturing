@@ -16,6 +16,9 @@ final class Plugin
     /** The orders page's address, owned here so the boot names it without compiling the page (D-1187). */
     public const ORDERS_PAGE = 'taxmod-fertigung';
 
+    /** W2-14: the letter of a build order's number (`F-<record>`), registered with the modeller's kinds of object number. */
+    public const ORDER_KIND = 'F';
+
     public function boot(): void
     {
         // Checked at runtime rather than with «Requires Plugins», for the same reason as the stock module: the modeller lives in
@@ -77,6 +80,10 @@ final class Plugin
 
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 3);
+        // W2-14: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
+        add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::ORDER_KIND => __('Fertigungsauftrag', 'taxmod-manufacturing')]);
+        add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
+            + ($kind === self::ORDER_KIND && (int) $record > 0 ? [__('Auftrag öffnen', 'taxmod-manufacturing') => (new OrdersPage())->url(['auftrag' => (int) $record])] : []), 10, 3);
 
         // D-1572, D-1600: the pages behind «Platinenmaterial / Fertigmaterial / Kit-Material erzeugen» on a revision's page.
         Admin\BareBoardPage::boot();
