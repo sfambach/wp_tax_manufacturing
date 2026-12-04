@@ -1,0 +1,219 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodManufacturing\WordPress;
+
+use TaxmodManufacturing\Core\Assembly;
+use TaxmodManufacturing\Core\BuildOrder;
+use TaxmodManufacturing\Core\Demand;
+use TaxmodManufacturing\Core\ManufacturingError;
+use TaxmodManufacturing\Core\Staging;
+use TaxmodManufacturing\WordPress\Admin\OrdersPage;
+
+/**
+ * Stefan 04.12.2026 «Fertigungsauftrag anlegen … durchprozessieren»: a build order over MCP — the same steps as the buttons of Logistik › Fertigung, each through the service the page
+ * uses, nothing of its own. One call, one step; each step that books stays one act, so its undo or the step back is the
+ * page's own (D-1611).
+ */
+final class OrderAbility
+{
+    public const NAME = 'taxmod-manufacturing/order';
+
+    /** step → what the call needs besides `order` */
+    public const ACTIONS = ['read', 'create', 'set_box', 'staging', 'building', 'back', 'fit_finish', 'finish', 'pass', 'back_to_test', 'back_to_build', 'done', 'cancel', 'reopen'];
+
+    public function register(): void
+    {
+        if (! function_exists('wp_register_ability')) {
+            return;
+        }
+
+        $id = ['type' => 'integer', 'minimum' => 1];
+
+        wp_register_ability(self::NAME, [
+            'label'               => __('Build order (Fertigung)', 'taxmod-manufacturing'),
+            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box, title, optional revisions, kit), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories, place), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, cancel, reopen. Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
+            'category'            => 'taxmod',
+            'input_schema'        => [
+                'type'       => 'object',
+                'properties' => [
+                    'action'       => ['type' => 'string', 'enum' => self::ACTIONS],
+                    'order'        => $id,
+                    'project'      => $id,
+                    'count'        => ['type' => 'string', 'description' => 'Boards to build, e.g. "10"'],
+                    'box'          => $id,
+                    'title'        => ['type' => 'string'],
+                    'revisions'    => ['type' => 'array', 'items' => $id, 'description' => 'Revisions to build; default every board of the project'],
+                    'kit'          => ['type' => 'boolean'],
+                    'reason'       => ['type' => 'string', 'description' => 'building: why it starts with parts missing (D-1301)'],
+                    'boards'       => ['type' => 'integer', 'minimum' => 1, 'description' => 'fit_finish/finish: boards to complete; default all ready'],
+                    'minutes'      => ['type' => 'number', 'minimum' => 0, 'description' => 'Build time per board (D-1425)'],
+                    'test_minutes' => ['type' => 'number', 'minimum' => 0],
+                    'categories'   => ['type' => 'object', 'additionalProperties' => ['type' => 'integer'], 'description' => 'assembly id → Material-Kategorie of a board material not there yet'],
+                    'place'        => $id,
+                    'lots'         => ['type' => 'array', 'items' => $id],
+                    'date'         => ['type' => 'string', 'description' => 'YYYY-MM-DD, default today'],
+                    'request_key'  => ['type' => 'string', 'description' => 'Optional; a repeat with the same key writes nothing and answers the first answer.'],
+                ],
+                'required'             => ['action'],
+                'additionalProperties' => false,
+            ],
+            'execute_callback'    => fn (mixed $input = null): mixed => $this->run(is_array($input) ? $input : []),
+            // The same rights as the page: «Fertigung», and to cancel its own right (D-1632).
+            'permission_callback' => static fn (mixed $input = null): bool => current_user_can(ManufacturingRights::MANUFACTURE)
+                && (! is_array($input) || ($input['action'] ?? '') !== 'cancel' || current_user_can(ManufacturingRights::CANCEL)),
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+        ]);
+    }
+
+    /** @param array<string, mixed> $input */
+    public function run(array $input): mixed
+    {
+        $action = (string) ($input['action'] ?? '');
+
+        if ($action === 'read') {
+            return $this->guarded(fn (): array => $this->read(absint($input['order'] ?? 0)));
+        }
+
+        $work = fn (): mixed => $this->guarded(fn (): array => $this->step($action, $input));
+        $work = static fn (): mixed => class_exists(\TaxmodStock\WordPress\Plugin::class) && method_exists(\TaxmodStock\WordPress\Plugin::class, 'booking')
+            ? \TaxmodStock\WordPress\Plugin::booking($work)
+            : $work();
+
+        return class_exists(\TaxmodStock\WordPress\Plugin::class) && method_exists(\TaxmodStock\WordPress\Plugin::class, 'once')
+            ? \TaxmodStock\WordPress\Plugin::once(self::NAME, $input, $work)
+            : $work();
+    }
+
+    /** @param callable(): array<string, mixed> $work */
+    private function guarded(callable $work): array|\WP_Error
+    {
+        try {
+            return $work();
+        } catch (ManufacturingError $error) {
+            return new \WP_Error('taxmod_manufacturing_' . $error->reason, (new OrdersPage())->message($error));
+        } catch (\InvalidArgumentException | \RuntimeException $error) {
+            return new \WP_Error('taxmod_manufacturing_refused', $error->getMessage());
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private function step(string $action, array $input): array
+    {
+        $service = new ManufacturingService();
+        $date    = (string) ($input['date'] ?? '');
+        $today   = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : current_time('Y-m-d');
+        $order   = absint($input['order'] ?? 0);
+        $minutes = isset($input['minutes']) && is_numeric($input['minutes']) ? (float) $input['minutes'] : null;
+        $tests   = isset($input['test_minutes']) && is_numeric($input['test_minutes']) ? (float) $input['test_minutes'] : null;
+        $cats    = [];
+        $act     = null;
+
+        foreach ((array) ($input['categories'] ?? []) as $assembly => $category) {
+            $cats[(int) $assembly] = absint($category);
+        }
+
+        if ($action !== 'create' && $order <= 0) {
+            throw new \InvalidArgumentException(__('order fehlt.', 'taxmod-manufacturing'));
+        }
+
+        switch ($action) {
+            case 'create':
+                $box   = absint($input['box'] ?? 0);
+                $order = $service->create(
+                    absint($input['project'] ?? 0),
+                    trim((string) ($input['count'] ?? '1')),
+                    $box > 0 ? $box : null,
+                    trim((string) ($input['title'] ?? '')),
+                    isset($input['revisions']) ? array_values(array_filter(array_map('absint', (array) $input['revisions']))) : null,
+                    (bool) ($input['kit'] ?? false)
+                );
+                break;
+            case 'set_box':
+                $service->setBox($order, absint($input['box'] ?? 0));
+                break;
+            case 'staging':
+                $service->setStep($order, 'order_staging', $today);
+                break;
+            case 'building':
+                $service->setStep($order, 'order_building', $today, $this->missing($service, $order), trim((string) ($input['reason'] ?? '')));
+                break;
+            case 'back':
+                $built = $service->order($order);
+                $service->stepBack($order);
+
+                if ($built->step === 'order_staging' && $service->canRelease()) {
+                    $service->release($order, null);
+                }
+                break;
+            case 'fit_finish':
+                $built = $service->order($order);
+                $act   = $service->fitAllAndFinish($order, absint($input['boards'] ?? 0) ?: $built->count - $built->doneBoards(), $today, $cats, $minutes)['act'];
+                break;
+            case 'finish':
+                $built = $service->order($order);
+                $ready = $service->readyToFinish($built);
+                $act   = $service->finishBuild($order, absint($input['boards'] ?? 0) ?: (int) min($ready ?: [0]), $today, $cats, $minutes, absint($input['place'] ?? 0) ?: null)['act'];
+                break;
+            case 'pass':
+                $lots = array_values(array_filter(array_map('absint', (array) ($input['lots'] ?? []))));
+                $act  = $lots === [] ? $service->finishAll($order, $today, $tests) : $service->passBoards($order, $lots, $today, $tests);
+                break;
+            case 'back_to_test':
+                $act = $service->backToTest($order, $today);
+                break;
+            case 'back_to_build':
+                $act = $service->backToBuild($order, $today);
+                break;
+            case 'done':
+                $service->setStep($order, 'order_done', $today);
+                break;
+            case 'cancel':
+                $service->setStep($order, 'order_cancelled', $today);
+                break;
+            case 'reopen':
+                $service->setStep($order, 'reopen', $today);
+                break;
+            default:
+                throw new \InvalidArgumentException(sprintf(/* translators: %s: action */ __('Unbekannte Aktion %s.', 'taxmod-manufacturing'), $action));
+        }
+
+        return ['action' => $action, 'act' => $act ?: null] + $this->read($order);
+    }
+
+    /** D-1301: the parts still missing, counted as the page counts them before «In Fertigung». */
+    private function missing(ManufacturingService $service, int $order): int
+    {
+        $page    = new OrdersPage();
+        $built   = $service->order($order);
+        [$lists] = $page->context([$built]);
+        $lists   = $service->assignedLists($built, $lists);
+        $share   = $page->boxShare($service->orders(), $built) ?? $service->presentIn($built->box);
+
+        return Demand::missingRows(Demand::of($built->assemblies, $lists, $built->count, Staging::available($share, $service->reservationRows($order), $built->box)));
+    }
+
+    /** @return array<string, mixed> */
+    private function read(int $order): array
+    {
+        $service = new ManufacturingService();
+        $built   = $service->order($order);
+        $step    = $service->derived([$built])[0]->step;
+        $ready   = in_array($step, ['order_building', 'order_test'], true) ? $service->readyToFinish($built) : [];
+
+        return [
+            'order'      => $built->id,
+            'label'      => $built->label,
+            'step'       => $step,
+            'project'    => $built->project,
+            'count'      => $built->count,
+            'box'        => $built->box,
+            'kit'        => $built->kit,
+            'assemblies' => array_map(static fn (Assembly $a): array => ['id' => $a->id, 'revision' => $a->revision, 'done' => $a->done, 'tested' => $a->tested, 'ready' => $ready[$a->id] ?? 0, 'board_thing' => $a->boardThing()], $built->assemblies),
+            'lots'       => $service->testLots($order),
+            'url'        => (new OrdersPage())->url(['auftrag' => $built->id]),
+        ];
+    }
+}
