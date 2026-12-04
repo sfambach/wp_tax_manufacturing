@@ -46,7 +46,17 @@ $user  = static fn (string $login, string $role): int => (int) wp_insert_user(['
 $maker = $user('__mr_maker', 'taxmod_manufacture');
 $stock = $user('__mr_stock', 'taxmod_stock');
 $pruefe(user_can($maker, ManufacturingRights::MANUFACTURE) && ! user_can($stock, ManufacturingRights::MANUFACTURE), 'the manufacturing role holds it, the stock role does not');
-$pruefe(isset(Rights::all()[ManufacturingRights::MANUFACTURE]) && (Rights::roles()['taxmod_manufacture']['rights'] ?? []) === [Rights::VIEW, Rights::WRITE_DATA, ManufacturingRights::MANUFACTURE], 'D-1632: the right and the role Fertigung come from this module');
+$pruefe(isset(Rights::all()[ManufacturingRights::MANUFACTURE]) && (Rights::roles()['taxmod_manufacture']['rights'] ?? []) === [Rights::VIEW, Rights::WRITE_DATA, ManufacturingRights::MANUFACTURE, ManufacturingRights::CANCEL], 'D-1632, D-1693: the right and the role Fertigung come from this module, the role keeps cancelling');
+
+// D-1693: cancelling is a right of its own; the ticked ones at once (scrap, refills) need mass change too.
+$pruefe(isset(Rights::all()[ManufacturingRights::CANCEL], Rights::all()[ManufacturingRights::BULK]), 'D-1693: the module names «Fertigung stornieren» and, for an older modeller, mass change through taxmod_rights');
+$pruefe(user_can($maker, ManufacturingRights::CANCEL) && ! user_can($stock, ManufacturingRights::CANCEL), 'D-1693: the Fertigung role cancels, the stock role does not');
+wp_set_current_user($maker);
+$pruefe(! ManufacturingRights::mayCancelMany(), 'D-1693: the Fertigung role alone may not cancel the ticked ones at once');
+wp_set_current_user((int) (get_users(['role' => 'administrator', 'number' => 1, 'fields' => 'ID'])[0] ?? 1));
+$pruefe(ManufacturingRights::mayCancelMany(), 'D-1693: the administrator may');
+$code = (string) file_get_contents(__DIR__ . '/../../src/WordPress/Admin/OrderActions.php');
+$pruefe(substr_count($code, 'ManufacturingRights::mayCancelMany()') >= 2 && str_contains($code, 'ManufacturingRights::CANCEL)'), 'D-1693, D-1586: the scrap and refill Storno handlers check the same rights the buttons are drawn with');
 
 echo $bad === 0 ? "\nAll green.\n" : "\n$bad failed.\n";
 exit($bad === 0 ? 0 : 1);

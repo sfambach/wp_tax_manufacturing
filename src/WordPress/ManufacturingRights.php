@@ -14,9 +14,22 @@ final class ManufacturingRights
 {
     public const MANUFACTURE = 'taxmod_manufacture';
 
+    /** Cancel a booking of the manufacturing by its Gegenbuchung — scrap with its replacement, a refill (D-1693 (1)). */
+    public const CANCEL = 'taxmod_manufacture_cancel';
+
+    /**
+     * The modeller's right to change many records at once (D-1693 (2)); named as a string and offered through the filter too,
+     * so this module — played in before the modeller — runs and its administrator holds it on a modeller that has it not yet.
+     */
+    public const BULK = 'taxmod_bulk';
+
     public static function boot(): void
     {
-        add_filter(Rights::FILTER, static fn (array $rights): array => $rights + [self::MANUFACTURE => __('Fertigung', 'taxmod-manufacturing')]);
+        add_filter(Rights::FILTER, static fn (array $rights): array => $rights + [
+            self::MANUFACTURE => __('Fertigung', 'taxmod-manufacturing'),
+            self::CANCEL      => __('Fertigung stornieren', 'taxmod-manufacturing'),
+            self::BULK        => __('Mehrere Sätze auf einmal ändern', 'taxmod-manufacturing'),
+        ]);
         add_filter('taxmod_user_roles', [self::class, 'roles']);
     }
 
@@ -28,6 +41,13 @@ final class ManufacturingRights
      */
     public static function roles(array $roles): array
     {
-        return $roles + ['taxmod_manufacture' => ['name' => __('Taxmod: Fertigung', 'taxmod-manufacturing'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::MANUFACTURE]]];
+        // D-1693 (1): the base role keeps cancelling, so nothing changes for whoever holds it.
+        return $roles + ['taxmod_manufacture' => ['name' => __('Taxmod: Fertigung', 'taxmod-manufacturing'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::MANUFACTURE, self::CANCEL]]];
+    }
+
+    /** D-1693 (2): a Storno of the ticked ones at once needs both rights, cancelling and changing many records. */
+    public static function mayCancelMany(): bool
+    {
+        return current_user_can(self::CANCEL) && current_user_can(self::BULK);
     }
 }
