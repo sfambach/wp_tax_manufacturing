@@ -109,6 +109,8 @@ final class LaterSection
         $names = $labels + $this->service->labelsOf(array_values(array_unique([...array_column($open, 3), ...array_merge([], ...array_map(static fn (array $r): array => array_keys($r['lines']), $refills))])));
         $tick  = static fn (string $name, string $value): string => ListPage::field(InputKind::Tick, $name . '[]', $value, ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) . ' ';
         $items = '';
+        // D-1693: the refills are taken back as the ticked ones — a Storno of many, both rights; without them no tick, no button.
+        $cancelMany = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
 
         foreach ($open as [$part, $position, $ref, $thing, $omitted]) {
             $items .= '<li>' . ($live ? $tick('pick', $part->id . ':' . $position) : '')
@@ -126,14 +128,14 @@ final class LaterSection
 
         foreach ($refills as $refill) {
             $parts  = implode(', ', array_map(static fn (int $thing, float $qty): string => ($names[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($refill['lines']), $refill['lines']));
-            $items .= '<li>' . ($live ? $tick('refill_deal', (string) $refill['deal']) : '')
+            $items .= '<li>' . ($live && $cancelMany ? $tick('refill_deal', (string) $refill['deal']) : '')
                 . '<strong>' . esc_html(($refRows[$refill['position']] ?? '') ?: '#' . $refill['position']) . '</strong> '
                 . esc_html(sprintf(__('nachbestückt am %1$s: %2$s', 'taxmod-manufacturing'), $refill['date'], $parts)) . '</li>';
         }
 
         $buttons = ! $live ? '' : '<p>'
             . ($open !== [] ? ListPage::button(__('Nachbestücken', 'taxmod-manufacturing'), '', false, 'action', self::REFILL, $form, ['title' => __('Die angehakten offenen Positionen jetzt bestücken: ihr Verbrauch für die fertigen Stücke wird gebucht, der Vermerk fällt weg.', 'taxmod-manufacturing')]) . ' ' : '')
-            . ($refills !== [] ? ListPage::button(__('Nachbestückung stornieren', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_REFILL, $form, ['title' => __('Die angehakten Nachbestückungen zurückbuchen; die Positionen sind wieder «später bestücken».', 'taxmod-manufacturing')]) : '')
+            . ($refills !== [] && $cancelMany ? ListPage::button(__('Nachbestückung stornieren', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_REFILL, $form, ['title' => __('Die angehakten Nachbestückungen zurückbuchen; die Positionen sind wieder «später bestücken».', 'taxmod-manufacturing')]) : '')
             . '</p>';
 
         $formHtml = ! $live ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)

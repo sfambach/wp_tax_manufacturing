@@ -619,7 +619,9 @@ final class OrdersPage
     {
         $form   = 'taxmod-mf-scrapcancel-' . $order->id;
         $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $scraps)))));
-        $can    = $this->service->canCancelScrap();
+        // D-1693: the row's Storno asks the right to cancel, the ticks and «Ausgewählte stornieren» also the right to change many.
+        $can    = $this->service->canCancelScrap() && current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
+        $many   = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
         $open   = 0;
         $parts  = static fn (array $lines): string => implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($lines), $lines));
         $items  = '';
@@ -629,7 +631,7 @@ final class OrdersPage
             $live     = $can && ! $scrap['cancelled'];
             $open    += $live ? 1 : 0;
             $items   .= '<li>'
-                . ($live ? '<input type="checkbox" name="scrap_deal[]" value="' . esc_attr((string) $scrap['deal']) . '" form="' . esc_attr($form) . '" aria-label="' . esc_attr__('Auswählen', 'taxmod-manufacturing') . '"> ' : '')
+                . ($live && $many ? '<input type="checkbox" name="scrap_deal[]" value="' . esc_attr((string) $scrap['deal']) . '" form="' . esc_attr($form) . '" aria-label="' . esc_attr__('Auswählen', 'taxmod-manufacturing') . '"> ' : '')
                 . '<strong>' . esc_html(ListPage::dateCell($scrap['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($scrap['date'])) : $scrap['date']) . ':</strong> '
                 . esc_html($parts($scrap['lines']) . ($scrap['reason'] === '' ? '' : ' · ' . $scrap['reason']))
                 . ($replaced > 0.0 ? ' · ' . esc_html(sprintf(__('Ersatz %s umgebucht', 'taxmod-manufacturing'), ListPage::number($replaced))) : '')
@@ -638,7 +640,7 @@ final class OrdersPage
                 . '</li>';
         }
 
-        $bulk = $open > 1 ? '<p>' . ListPage::button(__('Ausgewählte stornieren', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Die angehakten Ausschüsse samt Ersatz in einem Schritt stornieren.', 'taxmod-manufacturing')]) . '</p>' : '';
+        $bulk = $open > 1 && $many ? '<p>' . ListPage::button(__('Ausgewählte stornieren', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Die angehakten Ausschüsse samt Ersatz in einem Schritt stornieren.', 'taxmod-manufacturing')]) . '</p>' : '';
 
         return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
             $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)

@@ -99,6 +99,11 @@ final class OrderActions
             } elseif ($action === OrdersPage::BULK_SCRAP) {
                 $back['msg'] = $this->scrap(absint($_POST['order'] ?? 0), $today, $back);
             } elseif ($action === OrdersPage::CANCEL_SCRAP) {
+                // D-1693: the row's own Storno asks the right to cancel; the ticked ones at once the right to change many too.
+                if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (absint($_GET['row'] ?? 0) === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
+                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                }
+
                 $back['msg'] = $this->cancelScrap(absint($_POST['order'] ?? 0), $back);
             } elseif (in_array($action, LaterSection::ACTIONS, true)) {
                 $back['msg'] = $this->later(absint($_POST['order'] ?? 0), $action, $today, $back);
@@ -300,6 +305,11 @@ final class OrderActions
             $act === null || $back['act'] = $act;
 
             return 'refilled';
+        }
+
+        // D-1693: the refills are taken back as the ticked ones — a Storno of many, both rights.
+        if (! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany()) {
+            $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
         }
 
         $deals = array_values(array_filter(array_map('absint', (array) ($_POST['refill_deal'] ?? []))));
