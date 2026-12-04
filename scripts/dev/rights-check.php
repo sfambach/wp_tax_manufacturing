@@ -5,7 +5,7 @@
  *
  *     php scripts/dev/rights-check.php [path/to/wordpress]
  *
- * Needs the Taxonomy Modeller ab 0.2.237 active (WP_ROOT, TAXMOD_ROOT override the paths).
+ * Needs the Taxonomy Modeller (version: Plugin::MIN_MODELLER) active (WP_ROOT, TAXMOD_ROOT override the paths).
  */
 
 $wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
