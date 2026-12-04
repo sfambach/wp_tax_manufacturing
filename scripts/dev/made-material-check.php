@@ -5,7 +5,7 @@
  *
  *     php scripts/dev/made-material-check.php [path/to/wordpress]
  *
- * Needs the Taxonomy Modeller ab 0.2.237 and the stock module active (WP_ROOT, TAXMOD_ROOT override the paths).
+ * Needs the Taxonomy Modeller (version: Plugin::MIN_MODELLER) and the stock module active (WP_ROOT, TAXMOD_ROOT override the paths).
  */
 
 $wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');

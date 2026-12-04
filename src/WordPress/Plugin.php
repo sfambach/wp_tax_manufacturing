@@ -25,8 +25,11 @@ final class Plugin
 
     public const STOCK_VERSION = '0.64.120';
 
-    /** The modeller this module boots on; below it nothing is registered (see bootWhenModellerIsThere). */
-    public const MODELLER_VERSION = '0.2.320'; // D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
+    /**
+     * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
+     * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
+     */
+    public const MIN_MODELLER = '0.2.320'; // D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
@@ -37,10 +40,10 @@ final class Plugin
     public function bootWhenModellerIsThere(): void
     {
         // The one door into the model (D-1186), its bracket for one act over several bookings (D-1419) and the shared page blocks button/iconButton/money (D-1500, 0.2.172). D-1501: fields through ListPage::field, 0.2.175.
-        // Asked by version, not by loading the classes (D-1422). The opener tooltip of dialogAction came with 0.2.261.
-        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MODELLER_VERSION, '<')) {
+        // Asked by version, not by loading the classes (D-1422).
+        if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
             add_action('admin_notices', static function (): void {
-                echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Fertigung braucht den aktiven Taxonomy Modeller ab 0.2.261.', 'taxmod-manufacturing') . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(/* translators: %s: oldest supported Taxonomy Modeller version */ __('Taxmod Fertigung braucht den aktiven Taxonomy Modeller ab %s.', 'taxmod-manufacturing'), self::MIN_MODELLER)) . '</p></div>';
             });
 
             return;

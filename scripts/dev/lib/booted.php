@@ -17,11 +17,11 @@ function taxmod_mf_require_booted(string $check): void
 
     $loaded = class_exists(\Taxmod\WordPress\Plugin::class, false) ? \Taxmod\WordPress\Plugin::VERSION : null;
 
-    if ($loaded !== null && version_compare($loaded, Plugin::MODELLER_VERSION, '>=')) {
+    if ($loaded !== null && version_compare($loaded, Plugin::MIN_MODELLER, '>=')) {
         return;
     }
 
     $from = $loaded === null ? 'kein Modeller geladen' : 'Modeller ' . $loaded . ' aus ' . dirname((new ReflectionClass(\Taxmod\WordPress\Plugin::class))->getFileName(), 3);
-    echo "{$check}: nichts geprüft, Fertigung nicht gestartet ({$from}; braucht ab " . Plugin::MODELLER_VERSION . ")\n";
+    echo "{$check}: nichts geprüft, Fertigung nicht gestartet ({$from}; braucht ab " . Plugin::MIN_MODELLER . ")\n";
     exit(2);
 }
