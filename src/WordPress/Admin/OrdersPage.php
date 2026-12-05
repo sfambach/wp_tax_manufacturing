@@ -1832,8 +1832,8 @@ final class OrdersPage
     private function deleteDialog(BuildOrder $order, string $icon = self::ICON_DELETE): string
     {
         return $this->dialogForm('delete', $order, __('Löschen', 'taxmod-manufacturing'), __('Auftrag löschen', 'taxmod-manufacturing'),
-            esc_html__('Der Auftrag wird gelöscht, seine Reservierungen werden freigegeben. Was schon im Gebinde liegt, bleibt dort. Zurückholen über die Änderungsnummer.', 'taxmod-manufacturing'), $icon,
-            __('Auftrag löschen', 'taxmod-manufacturing'), __('Zurück', 'taxmod-manufacturing'), __('Auftrag löschen; Reservierungen werden freigegeben.', 'taxmod-manufacturing'));
+            esc_html__('Der Auftrag wird gelöscht, seine Reservierungen werden storniert. Was schon im Gebinde liegt, bleibt dort. Die Änderungsnummer holt den Auftrag zurück, ohne Reservierungen; die müssen dann neu gesetzt werden.', 'taxmod-manufacturing'), $icon,
+            __('Auftrag löschen', 'taxmod-manufacturing'), __('Zurück', 'taxmod-manufacturing'), __('Auftrag löschen; Reservierungen werden storniert.', 'taxmod-manufacturing'));
     }
 
     /**
@@ -1917,7 +1917,7 @@ final class OrdersPage
             'whole_pieces' => __('Ablängen geht nur in ganzen Stück, nichts gebucht.', 'taxmod-manufacturing'),
             'closed'    => __('Auftrag abgeschlossen. «Wieder aufnehmen» macht das rückgängig.', 'taxmod-manufacturing'),
             'cancelled' => __('Abgebrochen. «Wieder aufnehmen» macht das rückgängig.', 'taxmod-manufacturing'),
-            'deleted'   => __('Gelöscht; Reservierungen freigegeben. Zurückholen über die Änderungsnummer.', 'taxmod-manufacturing'),
+            'deleted'   => __('Auftrag gelöscht, Reservierungen storniert. Die Änderungsnummer holt den Auftrag zurück, ohne Reservierungen.', 'taxmod-manufacturing'),
             'delete_refused' => __('Nicht gelöscht, bitte einzeln öffnen, der Grund steht am Knopf:', 'taxmod-manufacturing'),
             'reopened'  => __('Wieder aufgenommen.', 'taxmod-manufacturing'),
             'failed'    => __('Fehlgeschlagen eingetragen; die Revision gilt als «Nicht bestätigt».', 'taxmod-manufacturing'),

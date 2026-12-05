@@ -3667,9 +3667,9 @@ final class ManufacturingService
     public const DELETABLE = ['order_planned', 'order_staging', 'order_cancelled'];
 
     /**
-     * Stefan 05.12.2026: deletes the order — its reservations are given free, what was moved into the box stays there (D-1384),
-     * the order goes with its own parts. Refused while a booking of its own stands (cancel it first) and, by the modeller, while
-     * another record refers to it. One act: the change number takes it back (D-1611).
+     * Stefan 05.12.2026: deletes the order — its reservations are cancelled (Storno, D-1701), what was moved into the box stays
+     * there (D-1384), the order goes with its own parts. Refused while a booking of its own stands (cancel it first) and, by the
+     * modeller, while another record refers to it. The change number brings the order back, without its reservations (D-1611).
      *
      * @return int|null the change number, null with a modeller without acts
      */
@@ -3685,11 +3685,13 @@ final class ManufacturingService
             throw ManufacturingError::bookingsLeft($order);
         }
 
-        $remove = function () use ($order): void {
-            if ($this->canRelease()) {
-                $this->release($order, null);
-            }
+        // e2e 05.12.: a reservation is a booking, its way back is the Storno (D-1701) — an act holding it cannot be undone. So
+        // the reservations are cancelled first, on their own; the act of the deletion holds the order alone and takes it back.
+        if ($this->canRelease()) {
+            $this->release($order, null);
+        }
 
+        $remove = function () use ($order): void {
             $this->modelWrite([['op' => 'remove_record', 'record' => (string) $order]]);
         };
 
