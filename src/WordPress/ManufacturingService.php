@@ -369,7 +369,7 @@ final class ManufacturingService
 
         $nodes = array_map('intval', $this->modelNodesOf(array_values(array_unique([...array_keys($missing), ...array_keys($content)]))));
 
-        // D-XXXX (Stefan 05.12., box first): in the box a stand-in may also differ in one choice — «THT allgemein» for «radial RM 2 mm».
+        // D-1718 (Stefan 05.12., box first): in the box a stand-in may also differ in one choice — «THT allgemein» for «radial RM 2 mm».
         return Staging::substitutes($missing, $nodes, $content, $needed, $this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed), true));
     }
 
@@ -381,7 +381,7 @@ final class ManufacturingService
      * nearest first — their deviation is kept for {@see self::deviationOf()}.
      *
      * @param array<int, list<int>> $candidates missing thing → candidates
-     * @param bool                  $choice     D-XXXX: the box's few materials may also differ in one choice (a package)
+     * @param bool                  $choice     D-1718: the box's few materials may also differ in one choice (a package)
      * @return array<int, list<int>>
      */
     private function alikeOrNear(array $candidates, bool $choice = false): array
