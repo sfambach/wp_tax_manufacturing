@@ -64,7 +64,7 @@ final class ProjectPages
             . ($form === '' ? ListPage::toolbar($groups) . self::editorMissing() : $form);
     }
 
-    /** The project's head, «+ Auftrag», its record in the modeller's editor, and below it its revisions and open orders. */
+    /** The project's head, «Neuer Auftrag», its record in the modeller's editor, and below it its revisions and open orders. */
     public function project(int $project, string $createAction, string $revisions, string $orders): string
     {
         $name = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
