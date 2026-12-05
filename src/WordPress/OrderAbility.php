@@ -19,7 +19,7 @@ final class OrderAbility
     public const NAME = 'taxmod-manufacturing/order';
 
     /** step → what the call needs besides `order` */
-    public const ACTIONS = ['read', 'create', 'set_box', 'staging', 'building', 'back', 'fit_finish', 'finish', 'pass', 'back_to_test', 'back_to_build', 'done', 'cancel', 'reopen'];
+    public const ACTIONS = ['read', 'create', 'set_box', 'staging', 'building', 'back', 'fit_finish', 'finish', 'pass', 'back_to_test', 'back_to_build', 'done', 'delete', 'reopen'];
 
     public function register(): void
     {
@@ -31,7 +31,7 @@ final class OrderAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Build order (Fertigung)', 'taxmod-manufacturing'),
-            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box, title, optional revisions, kit), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories, place), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, cancel, reopen. Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
+            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box, title, optional revisions, kit), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories, place), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations freed, the order removed; undo by its act), reopen. Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'       => 'object',
@@ -58,9 +58,9 @@ final class OrderAbility
                 'additionalProperties' => false,
             ],
             'execute_callback'    => fn (mixed $input = null): mixed => $this->run(is_array($input) ? $input : []),
-            // The same rights as the page: «Fertigung», and to cancel its own right (D-1632).
+            // The same rights as the page: «Fertigung», and to delete its own right (D-1632; Stefan 05.12.2026: delete replaces cancel).
             'permission_callback' => static fn (mixed $input = null): bool => current_user_can(ManufacturingRights::MANUFACTURE)
-                && (! is_array($input) || ($input['action'] ?? '') !== 'cancel' || current_user_can(ManufacturingRights::CANCEL)),
+                && (! is_array($input) || ($input['action'] ?? '') !== 'delete' || current_user_can(ManufacturingRights::CANCEL)),
             'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
         ]);
     }
@@ -170,9 +170,8 @@ final class OrderAbility
             case 'done':
                 $service->setStep($order, 'order_done', $today);
                 break;
-            case 'cancel':
-                $service->setStep($order, 'order_cancelled', $today);
-                break;
+            case 'delete':
+                return ['action' => $action, 'act' => $service->delete($order), 'deleted' => $order];
             case 'reopen':
                 $service->setStep($order, 'reopen', $today);
                 break;

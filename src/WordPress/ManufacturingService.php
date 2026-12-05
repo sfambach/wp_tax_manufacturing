@@ -3660,6 +3660,50 @@ final class ManufacturingService
         return count($release);
     }
 
+    /**
+     * Stefan 05.12.2026: «Abbrechen» gives way to «Löschen». An order is deleted only out of «Planung» or «Bereitstellung» (or
+     * an old «Abgebrochen»); from «Bau» on it goes back to «Bereitstellung» first — one rule instead of one per step.
+     */
+    public const DELETABLE = ['order_planned', 'order_staging', 'order_cancelled'];
+
+    /**
+     * Stefan 05.12.2026: deletes the order — its reservations are given free, what was moved into the box stays there (D-1384),
+     * the order goes with its own parts. Refused while a booking of its own stands (cancel it first) and, by the modeller, while
+     * another record refers to it. One act: the change number takes it back (D-1611).
+     *
+     * @return int|null the change number, null with a modeller without acts
+     */
+    public function delete(int $order): ?int
+    {
+        $built = $this->order($order);
+
+        if (! in_array($built->step, self::DELETABLE, true)) {
+            throw ManufacturingError::notDeletable($order);
+        }
+
+        if (array_filter($this->bookingsOf($order), static fn (array $b): bool => ! $b['cancelled']) !== []) {
+            throw ManufacturingError::bookingsLeft($order);
+        }
+
+        $remove = function () use ($order): void {
+            if ($this->canRelease()) {
+                $this->release($order, null);
+            }
+
+            $this->modelWrite([['op' => 'remove_record', 'record' => (string) $order]]);
+        };
+
+        if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
+            $remove();
+
+            return null;
+        }
+
+        $act = \Taxmod\WordPress\ModelDoor::inAct($remove)['act'] ?? null;
+
+        return $act === null ? null : (int) $act;
+    }
+
     /** D-1373: one step back, until the first fitted board. */
     public function stepBack(int $order): void
     {

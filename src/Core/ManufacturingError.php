@@ -30,6 +30,18 @@ final class ManufacturingError extends \RuntimeException
         return new self('foreign_variant', (string) $variant);
     }
 
+    /** Stefan 05.12.2026: deleting goes only out of «Planung» or «Bereitstellung». */
+    public static function notDeletable(int $order): self
+    {
+        return new self('not_deletable', (string) $order);
+    }
+
+    /** Stefan 05.12.2026: an order with a booking of its own still standing is not deleted; the booking is cancelled first. */
+    public static function bookingsLeft(int $order): self
+    {
+        return new self('bookings_left', (string) $order);
+    }
+
     public static function noBoardChosen(int $project): self
     {
         return new self('no_board_chosen', (string) $project);
