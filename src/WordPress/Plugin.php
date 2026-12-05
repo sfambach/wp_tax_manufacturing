@@ -82,7 +82,8 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new OrderAbility())->register());
 
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
-        add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 4);
+        // Stefan 05.12.: before the stock module's catch-all «Datensatz» page (D-1666), so a plan never leaves Fertigung.
+        add_filter('taxmod_record_home', [self::class, 'recordHome'], 5, 4);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
         // D-1705: the list «Nummernkreise» names the module of this letter.
         add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::ORDER_KIND => ['module' => __('Fertigung', 'taxmod-manufacturing'), 'printed' => false]]);
@@ -198,15 +199,21 @@ final class Plugin
             default               => self::ownedKind($service, $record),
         };
 
-        // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: a project and a revision open on Fertigung's own pages; a plan has
-        // no page of its own and opens its project.
+        // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: a project and a revision open on Fertigung's own pages.
+        // Stefan 05.12. «Absprungpunkt … geht in die Taxonomie»: a plan (Bauplan) opens its project, where its revisions are listed.
         return match ($kind) {
             'order'          => (new OrdersPage())->url(['auftrag' => $record]),
             'project'        => Admin\ProjectPages::projectUrl($record),
-            'board'          => ($project = $service->projectOfBoard($record)) > 0 ? Admin\ProjectPages::projectUrl($project) : $url,
+            'board'          => self::boardHome($service->projectOfBoard($record)),
             'board_revision' => Admin\ProjectPages::revisionUrl($record),
             default          => $url,
         };
+    }
+
+    /** A plan's page is its project's; a plan no project lists opens the list of all revisions. */
+    private static function boardHome(int $project): string
+    {
+        return $project > 0 ? Admin\ProjectPages::projectUrl($project) : (new OrdersPage())->url(['tab' => 'revisions']);
     }
 
     /** Which of Fertigung's kinds a record is, from its own tables; '' for a record Fertigung does not hold. */
