@@ -71,7 +71,7 @@ final class OrdersPage
 
     public const ACTION = 'taxmod_manufacturing';
 
-    public const BULK_CANCEL = 'taxmod_manufacturing_cancel';
+    public const BULK_DELETE = 'taxmod_manufacturing_delete';
 
     public const BULK_REOPEN = 'taxmod_manufacturing_reopen';
 
@@ -86,7 +86,7 @@ final class OrdersPage
     /** Stefan 01.12. 06:59: the row's steps as icons — dashicons, each with its tooltip. */
     private const ICON_BACK    = 'arrow-left-alt';
     private const ICON_FORWARD = 'arrow-right-alt';
-    private const ICON_CANCEL  = 'dismiss';
+    private const ICON_DELETE  = 'trash';
     /** D-1611: every step has its way back, as a button and as a bulk action — here «Test» → «Bau». */
     public const BULK_BACK_BUILD = 'taxmod_manufacturing_back_build';
     /** D-1616 with D-1611 (Live-Check 80): «In Test →» as a button and as a bulk action — every open piece fitted, then finished. */
@@ -121,7 +121,7 @@ final class OrdersPage
 
     public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
 
-    public const ACTIONS = [self::ACTION, self::BULK_CANCEL, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, ...LaterSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -252,7 +252,8 @@ final class OrdersPage
                 : null,
         ]));
         $ends   = array_values(array_filter([['order_done', $name['order_done'], $in('order_done')],
-            $this->service->canFail() ? ['order_failed', $name['order_failed'], $in('order_failed')] : null, ['cancelled', $name['cancelled'], $in('order_cancelled')]]));
+            // Stefan 05.12.2026: no more cancelling; «Abgebrochen» stays only while old cancelled orders are there.
+            $this->service->canFail() ? ['order_failed', $name['order_failed'], $in('order_failed')] : null, $in('order_cancelled') > 0 || $tab === 'cancelled' ? ['cancelled', $name['cancelled'], $in('order_cancelled')] : null]));
         // D-1346: the two ends side by side came with the modeller 0.2.86; before it «Abgebrochen» stands beside as a tab.
         $stacked = version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.86', '>=');
         $steps[] = $stacked ? $ends : $ends[0];
@@ -372,7 +373,7 @@ final class OrdersPage
             $staging ? ['order_staging', $name['order_staging']] : null,
             ['order_building', $name['order_building']],
             $this->service->structure()->hasValue('order_test') && ! $order->kit ? [['order_test', $name['order_test']], ['order_rework', $name['order_rework']]] : null,
-            array_values(array_filter([['order_done', $name['order_done']], $this->service->canFail() ? ['order_failed', $name['order_failed']] : null, ['order_cancelled', $name['cancelled']]])),
+            array_values(array_filter([['order_done', $name['order_done']], $this->service->canFail() ? ['order_failed', $name['order_failed']] : null, $order->step === 'order_cancelled' ? ['order_cancelled', $name['cancelled']] : null])),
         ]));
 
         // D-1376: the step back while nothing is fitted; else the left place leads to the list.
@@ -451,11 +452,17 @@ final class OrdersPage
 
         // Stefan 30.11. 20:29 «wieder aufnehmen, der Text ist perfekt für abgebrochen»: a finished order goes back step by step
         // («← Zurück in Test», then «← Zurück in Bau»), not by «Wieder aufnehmen», which its boards would undo at once.
-        if ($order->step !== 'order_done') {
-            $actions[] = $order->isClosed()
-                ? $this->dialogForm('reopen', $order, __('Wieder aufnehmen', 'taxmod-manufacturing'), __('Wieder aufnehmen', 'taxmod-manufacturing'),
-                    esc_html__('Der Auftrag kommt zurück, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'), tooltip: __('Abgebrochenen oder fehlgeschlagenen Auftrag zurückholen, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'))
-                : $this->cancelDialog($order, '');
+        if ($order->step !== 'order_done' && $order->isClosed()) {
+            $actions[] = $this->dialogForm('reopen', $order, __('Wieder aufnehmen', 'taxmod-manufacturing'), __('Wieder aufnehmen', 'taxmod-manufacturing'),
+                esc_html__('Der Auftrag kommt zurück, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'), tooltip: __('Abgebrochenen oder fehlgeschlagenen Auftrag zurückholen, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'));
+        }
+
+        // Stefan 05.12.2026: «Löschen» instead of «Abbrechen» — only out of «Planung» or «Bereitstellung» (or an old «Abgebrochen»);
+        // in «Bau», «Test» and «Nacharbeit» it stays greyed out with the way back as its reason (D-1611).
+        if (in_array($order->step, ManufacturingService::DELETABLE, true)) {
+            $actions[] = $this->deleteDialog($order, '');
+        } elseif (! $order->isClosed()) {
+            $actions[] = self::refused(__('Löschen', 'taxmod-manufacturing'), $this->deleteRefusal());
         }
 
         $sections = [];
@@ -1075,15 +1082,17 @@ final class OrdersPage
     private function bulkChoices(string $tab): array
     {
         $name   = self::viewLabels();
-        $cancel = [self::BULK_CANCEL => __('Abbrechen', 'taxmod-manufacturing')];
+        // Stefan 05.12.2026: «Löschen» instead of «Abbrechen», where the orders may be deleted.
+        $cancel = [self::BULK_DELETE => __('Löschen', 'taxmod-manufacturing')];
 
         return match ($tab) {
             'order_planned' => [...($this->service->structure()->hasValue('order_staging') ? [self::BULK_STAGING => $name['order_staging'] . ' →'] : []), self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
             'order_staging' => [self::BULK_BACK => '← ' . $name['order_planned'], self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
-            'order_building' => [self::BULK_BACK => '← ' . $name[$this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned'], ...$cancel],
-            'order_test' => [self::BULK_BACK_BUILD => '← ' . $name['order_building'], ...$cancel],
+            'order_building' => [self::BULK_BACK => '← ' . $name[$this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned']],
+            'order_test' => [self::BULK_BACK_BUILD => '← ' . $name['order_building']],
             'done', 'order_done' => $this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => '← ' . __('Zurück in Test', 'taxmod-manufacturing')] : [],
-            'cancelled', 'order_failed' => [self::BULK_REOPEN => __('Wieder aufnehmen', 'taxmod-manufacturing')],
+            'cancelled' => [...$cancel, self::BULK_REOPEN => __('Wieder aufnehmen', 'taxmod-manufacturing')],
+            'order_failed' => [self::BULK_REOPEN => __('Wieder aufnehmen', 'taxmod-manufacturing')],
             default => [...$cancel, self::BULK_REOPEN => __('Wieder aufnehmen', 'taxmod-manufacturing')],
         };
     }
@@ -1188,12 +1197,18 @@ final class OrdersPage
         }
 
         if ($order->isClosed()) {
+            // Stefan 05.12.2026: an old «Abgebrochen» can still be deleted.
+            $buttons .= $order->step === 'order_cancelled' ? $this->deleteDialog($order) : '';
+
             return $buttons . $this->dialogForm('reopen', $order, __('Wieder aufnehmen', 'taxmod-manufacturing'), __('Wieder aufnehmen', 'taxmod-manufacturing'),
                 esc_html__('Der Auftrag kommt zurück in «Offen», mit dem Stand seiner Stücke.', 'taxmod-manufacturing'), tooltip: __('Abgebrochenen oder fehlgeschlagenen Auftrag zurückholen, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'));
         }
 
-        // Prüftor 21.11. (a): «Abbrechen» asks first. Stefan 01.12. 06:59 «Kreuz oder so für Abbrechen»: nothing is deleted, so no bin.
-        return $buttons . $this->cancelDialog($order, self::ICON_CANCEL);
+        // Stefan 05.12.2026: «Löschen» instead of «Abbrechen», only out of «Planung» or «Bereitstellung»; later steps go back to
+        // «Bereitstellung» first — the bin stays visible, greyed out, with the way as its tooltip (D-1611).
+        return $buttons . (in_array($order->step, ManufacturingService::DELETABLE, true)
+            ? $this->deleteDialog($order)
+            : ListPage::iconButton(self::ICON_DELETE, __('Löschen', 'taxmod-manufacturing'), disabled: $this->deleteRefusal()));
     }
 
     /**
@@ -1806,11 +1821,19 @@ final class OrdersPage
      * ⚠️ *Prüftor 21.11., live check C1: the dialog had two buttons «Abbrechen», and the one that cancels the order held the
      * focus. Now «Zurück» is primary and focused, «Auftrag abbrechen» says what it does.*
      */
-    private function cancelDialog(BuildOrder $order, string $icon): string
+    /** Stefan 05.12.2026: why a later step is not deleted, and the way to it. */
+    private function deleteRefusal(): string
     {
-        return $this->dialogForm('cancel', $order, __('Abbrechen', 'taxmod-manufacturing'), __('Abbrechen', 'taxmod-manufacturing'),
-            esc_html__('Nichts wird gelöscht; «Wieder aufnehmen» holt ihn zurück.', 'taxmod-manufacturing'), $icon,
-            __('Auftrag abbrechen', 'taxmod-manufacturing'), __('Zurück', 'taxmod-manufacturing'), __('Auftrag abbrechen; nichts wird gelöscht.', 'taxmod-manufacturing'));
+        $name = self::viewLabels();
+
+        return sprintf(__('Löschen geht nur in «%1$s» oder «%2$s»: erst zurück nach «%2$s».', 'taxmod-manufacturing'), $name['order_planned'], $name['order_staging']);
+    }
+
+    private function deleteDialog(BuildOrder $order, string $icon = self::ICON_DELETE): string
+    {
+        return $this->dialogForm('delete', $order, __('Löschen', 'taxmod-manufacturing'), __('Auftrag löschen', 'taxmod-manufacturing'),
+            esc_html__('Der Auftrag wird gelöscht, seine Reservierungen werden freigegeben. Was schon im Gebinde liegt, bleibt dort. Zurückholen über die Änderungsnummer.', 'taxmod-manufacturing'), $icon,
+            __('Auftrag löschen', 'taxmod-manufacturing'), __('Zurück', 'taxmod-manufacturing'), __('Auftrag löschen; Reservierungen werden freigegeben.', 'taxmod-manufacturing'));
     }
 
     /**
@@ -1894,6 +1917,8 @@ final class OrdersPage
             'whole_pieces' => __('Ablängen geht nur in ganzen Stück, nichts gebucht.', 'taxmod-manufacturing'),
             'closed'    => __('Auftrag abgeschlossen. «Wieder aufnehmen» macht das rückgängig.', 'taxmod-manufacturing'),
             'cancelled' => __('Abgebrochen. «Wieder aufnehmen» macht das rückgängig.', 'taxmod-manufacturing'),
+            'deleted'   => __('Gelöscht; Reservierungen freigegeben. Zurückholen über die Änderungsnummer.', 'taxmod-manufacturing'),
+            'delete_refused' => __('Nicht gelöscht, bitte einzeln öffnen, der Grund steht am Knopf:', 'taxmod-manufacturing'),
             'reopened'  => __('Wieder aufgenommen.', 'taxmod-manufacturing'),
             'failed'    => __('Fehlgeschlagen eingetragen; die Revision gilt als «Nicht bestätigt».', 'taxmod-manufacturing'),
             'staging'   => __('In Bereitstellung.', 'taxmod-manufacturing'),
@@ -1989,6 +2014,8 @@ final class OrdersPage
             'boards_tested'            => __('Zurück in Bau geht nur, solange kein Stück getestet ist und alle auf «Test» liegen. Erst «← Zurück in Test».', 'taxmod-manufacturing'),
             'tests_open'               => __('Erst wenn jedes Stück den Test bestanden hat oder verschrottet ist.', 'taxmod-manufacturing'),
             'nothing_selected'         => __('Kein Stück dieses Auftrags angehakt.', 'taxmod-manufacturing'),
+            'not_deletable'            => __('Löschen geht nur in Planung oder Bereitstellung: erst zurück nach Bereitstellung.', 'taxmod-manufacturing'),
+            'bookings_left'            => __('Der Auftrag hat noch eigene Buchungen (Verbrauch, Zugang oder Ausschuss): erst stornieren, dann löschen.', 'taxmod-manufacturing'),
             'stock_refused'            => sprintf(__('Das Lager hat die Buchung abgelehnt, nichts gespeichert: %s', 'taxmod-manufacturing'), $error->detail),
             'assemblies_not_done'      => __('Erst wenn alle Stücke fertig sind, lässt sich der Auftrag abschließen.', 'taxmod-manufacturing'),
             'position_not_on_revision' => __('Nur optionale Positionen der Stückliste lassen sich weglassen.', 'taxmod-manufacturing'),

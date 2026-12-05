@@ -80,12 +80,18 @@ final class OrderActions
         $back  = ['tab' => $tab];
 
         try {
-            if ($action === OrdersPage::BULK_CANCEL || $action === OrdersPage::BULK_REOPEN) {
-                foreach (array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))) as $order) {
-                    $this->service->setStep($order, $action === OrdersPage::BULK_CANCEL ? 'order_cancelled' : 'reopen', $today);
+            if ($action === OrdersPage::BULK_DELETE) {
+                if (! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany()) {
+                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
                 }
 
-                $back['msg'] = $action === OrdersPage::BULK_CANCEL ? 'cancelled' : 'reopened';
+                $back['msg'] = $this->deleteBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $back);
+            } elseif ($action === OrdersPage::BULK_REOPEN) {
+                foreach (array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))) as $order) {
+                    $this->service->setStep($order, 'reopen', $today);
+                }
+
+                $back['msg'] = 'reopened';
             } elseif ($action === OrdersPage::BULK_BACK_TEST || $action === OrdersPage::BULK_BACK_BUILD) {
                 $back['msg'] = $this->backBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_FIT_FINISH) {
@@ -139,7 +145,7 @@ final class OrderActions
                     'timer_stop'  => $this->timer($order, false, $back),
                     'test_timer_start' => $this->timer($order, true, $back, true),
                     'test_timer_stop'  => $this->timer($order, false, $back, true),
-                    'cancel'   => $this->step($order, 'order_cancelled', $today, $back),
+                    'delete'   => $this->delete($order, $back),
                     'reopen'   => $this->step($order, 'reopen', $today, $back),
                     default    => throw ManufacturingError::unknownStatus($do),
                 };
@@ -1144,6 +1150,58 @@ final class OrderActions
      * @param 'order_staging'|'order_done'|'order_cancelled'|'reopen' $to
      * @param array<string, string|int> $back
      */
+    /**
+     * Stefan 05.12.2026: the order is deleted, its reservations given free; the page goes back to the list.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function delete(int $order, array &$back): string
+    {
+        if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL)) {
+            $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+        }
+
+        $act = $this->service->delete($order);
+
+        if ($act !== null) {
+            $back['act'] = $act;
+        }
+
+        return 'deleted';
+    }
+
+    /**
+     * Stefan 05.12.2026: the selected orders deleted, as one act each; those that may not go (a later step, a booking left)
+     * stay and are named.
+     *
+     * @param list<int> $selected
+     * @param array<string, string|int> $back
+     */
+    private function deleteBulk(array $selected, array &$back): string
+    {
+        $short = [];
+
+        foreach ($selected as $order) {
+            try {
+                $act = $this->service->delete($order);
+
+                if ($act !== null) {
+                    $back['act'] = $act;
+                }
+            } catch (ManufacturingError) {
+                $short[] = $order;
+            }
+        }
+
+        if ($short === []) {
+            return 'deleted';
+        }
+
+        $back['short'] = implode(',', $short);
+
+        return 'delete_refused';
+    }
+
     private function step(int $order, string $to, string $today, array &$back): string
     {
         $this->service->setStep($order, $to, $today);
