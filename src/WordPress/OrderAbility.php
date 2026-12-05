@@ -19,7 +19,7 @@ final class OrderAbility
     public const NAME = 'taxmod-manufacturing/order';
 
     /** step → what the call needs besides `order` */
-    public const ACTIONS = ['read', 'create', 'set_box', 'staging', 'building', 'back', 'fit_finish', 'finish', 'pass', 'back_to_test', 'back_to_build', 'done', 'delete', 'reopen'];
+    public const ACTIONS = ['read', 'create', 'set_box', 'staging', 'building', 'back', 'fit_finish', 'finish', 'pass', 'back_to_test', 'back_to_build', 'done', 'delete', 'reopen', 'reserve'];
 
     public function register(): void
     {
@@ -31,7 +31,7 @@ final class OrderAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Build order (Fertigung)', 'taxmod-manufacturing'),
-            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box, title, optional revisions, kit), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories, place), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen. Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
+            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box, title, optional revisions, kit), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories, place), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'       => 'object',
@@ -51,6 +51,12 @@ final class OrderAbility
                     'categories'   => ['type' => 'object', 'additionalProperties' => ['type' => 'integer'], 'description' => 'assembly id → Material-Kategorie of a board material not there yet'],
                     'place'        => $id,
                     'lots'         => ['type' => 'array', 'items' => $id],
+                    'lines'        => ['type' => 'array', 'description' => 'reserve: what to reserve where', 'items' => [
+                        'type'                 => 'object',
+                        'properties'           => ['thing' => $id, 'place' => $id, 'quantity' => ['type' => 'number', 'exclusiveMinimum' => 0], 'position' => $id],
+                        'required'             => ['thing', 'place', 'quantity'],
+                        'additionalProperties' => false,
+                    ]],
                     'date'         => ['type' => 'string', 'description' => 'YYYY-MM-DD, default today'],
                     'request_key'  => ['type' => 'string', 'description' => 'Optional; a repeat with the same key writes nothing and answers the first answer.'],
                 ],
@@ -175,6 +181,9 @@ final class OrderAbility
             case 'reopen':
                 $service->setStep($order, 'reopen', $today);
                 break;
+            case 'reserve':
+                $service->reserve($order, self::reserveLines((array) ($input['lines'] ?? [])), $today);
+                break;
             default:
                 throw new \InvalidArgumentException(sprintf(/* translators: %s: action */ __('Unbekannte Aktion %s.', 'taxmod-manufacturing'), $action));
         }
@@ -182,8 +191,24 @@ final class OrderAbility
         return ['action' => $action, 'act' => $act ?: null] + $this->read($order);
     }
 
+    /**
+     * @param array<mixed> $lines
+     * @return list<array{thing: int, from: int, qty: float, position?: int}>
+     */
+    private static function reserveLines(array $lines): array
+    {
+        return \TaxmodManufacturing\Core\ReserveLines::of($lines)
+            ?? throw new \InvalidArgumentException(__('lines: jede Zeile braucht thing, place und quantity > 0.', 'taxmod-manufacturing'));
+    }
+
     /** D-1301: the parts still missing, counted as the page counts them before «In Fertigung». */
     private function missing(ManufacturingService $service, int $order): int
+    {
+        return Demand::missingRows($this->demand($service, $order));
+    }
+
+    /** @return array<int, list<array<string, mixed>>> */
+    private function demand(ManufacturingService $service, int $order): array
     {
         $page    = new OrdersPage();
         $built   = $service->order($order);
@@ -191,7 +216,7 @@ final class OrderAbility
         $lists   = $service->assignedLists($built, $lists);
         $share   = $page->boxShare($service->orders(), $built) ?? $service->presentIn($built->box);
 
-        return Demand::missingRows(Demand::of($built->assemblies, $lists, $built->count, Staging::available($share, $service->reservationRows($order), $built->box)));
+        return Demand::of($built->assemblies, $lists, $built->count, Staging::available($share, $service->reservationRows($order), $built->box));
     }
 
     /** @return array<string, mixed> */
@@ -212,6 +237,7 @@ final class OrderAbility
             'kit'        => $built->kit,
             'assemblies' => array_map(static fn (Assembly $a): array => ['id' => $a->id, 'revision' => $a->revision, 'done' => $a->done, 'tested' => $a->tested, 'ready' => $ready[$a->id] ?? 0, 'board_thing' => $a->boardThing()], $built->assemblies),
             'lots'       => $service->testLots($order),
+            'missing'    => in_array($step, ['order_planned', 'order_staging', 'order_building'], true) ? Demand::shortRows($this->demand($service, $order)) : [],
             'url'        => (new OrdersPage())->url(['auftrag' => $built->id]),
         ];
     }

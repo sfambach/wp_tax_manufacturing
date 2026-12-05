@@ -304,6 +304,27 @@ final class Demand
     }
 
     /** @param array<int, list<array{missing: float}>> $rows from {@see of()} */
+    /**
+     * The rows still short, for the build-order ability's read (D-1301).
+     *
+     * @param array<int, list<array<string, mixed>>> $rows
+     * @return list<array{position: int, thing: int, missing: float}>
+     */
+    public static function shortRows(array $rows): array
+    {
+        $out = [];
+
+        foreach ($rows as $list) {
+            foreach ($list as $row) {
+                if ($row['missing'] > 0.0) {
+                    $out[] = ['position' => (int) $row['position'], 'thing' => (int) $row['thing'], 'missing' => (float) $row['missing']];
+                }
+            }
+        }
+
+        return $out;
+    }
+
     public static function missingRows(array $rows): int
     {
         $count = 0;
