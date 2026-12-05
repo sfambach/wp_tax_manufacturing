@@ -21,8 +21,13 @@ if (substr_count($staging, "defined(\\TaxmodStock\\WordPress\\Admin\\MaterialPic
 
 // D-1619 F2, Stefan 01.12. 13:47: a stand-in near the missing material (one key value «nearest») is offered with its deviation; the
 // rest of the group is no longer offered («ganz ohne macht keinen Sinn»).
-if (! str_contains($service, 'private function alikeOrNear(array $candidates): array') || substr_count($service, '$this->alikeOrNear(') !== 2) {
+if (! str_contains($service, 'private function alikeOrNear(array $candidates, bool $choice = false): array') || substr_count($service, '$this->alikeOrNear(') !== 2) {
     $fail[] = 'Gebinde und Lager fragen nicht beide nach nahem Ersatz';
+}
+
+// D-1718, Stefan 05.12. (box first): only the box may offer a stand-in differing in one choice («THT allgemein statt radial RM 2 mm»).
+if (substr_count($service, '$needed), true)') !== 1 || ! str_contains($service, '$this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed), true)')) {
+    $fail[] = 'nur die Box darf Ersatz mit abweichender Auswahl anbieten (D-1718)';
 }
 
 if (! str_contains($staging, "__('(Ersatz: %1\$s statt %2\$s)', 'taxmod-manufacturing')") || substr_count($staging, '$this->service->deviationOf($line[\'thing\'], $other)') !== 2) {
