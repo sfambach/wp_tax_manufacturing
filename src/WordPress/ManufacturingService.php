@@ -369,7 +369,8 @@ final class ManufacturingService
 
         $nodes = array_map('intval', $this->modelNodesOf(array_values(array_unique([...array_keys($missing), ...array_keys($content)]))));
 
-        return Staging::substitutes($missing, $nodes, $content, $needed, $this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed)));
+        // D-1718 (Stefan 05.12., box first): in the box a stand-in may also differ in one choice — «THT allgemein» for «radial RM 2 mm».
+        return Staging::substitutes($missing, $nodes, $content, $needed, $this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed), true));
     }
 
     /** @var array<int, array<int, array{have: string, want: string}>> missing thing → near stand-in → its deviation (D-1619 F2) */
@@ -380,12 +381,13 @@ final class ManufacturingService
      * nearest first — their deviation is kept for {@see self::deviationOf()}.
      *
      * @param array<int, list<int>> $candidates missing thing → candidates
+     * @param bool                  $choice     D-1718: the box's few materials may also differ in one choice (a package)
      * @return array<int, list<int>>
      */
-    private function alikeOrNear(array $candidates): array
+    private function alikeOrNear(array $candidates, bool $choice = false): array
     {
         $alike = $this->modelSameKeyValuesOf($candidates);
-        $near  = $this->modelNearKeyValuesOf(array_diff_key($candidates, $alike));
+        $near  = $this->modelNearKeyValuesOf(array_diff_key($candidates, $alike), $choice);
 
         foreach ($near as $thing => $others) {
             $alike[$thing] = array_keys($others);
@@ -4001,9 +4003,10 @@ final class ManufacturingService
      * @param array<int, list<int>> $candidates record → candidates
      * @return array<int, array<int, array{have: string, want: string}>> record → candidate → the differing value of each
      */
-    private function modelNearKeyValuesOf(array $candidates): array
+    private function modelNearKeyValuesOf(array $candidates, bool $choice = false): array
     {
-        return $candidates === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->nearKeyValuesOf($candidates));
+        // An older modeller takes no second argument; PHP leaves it out there.
+        return $candidates === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->nearKeyValuesOf($candidates, $choice));
     }
 
     /**
