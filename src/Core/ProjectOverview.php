@@ -48,7 +48,7 @@ final class ProjectOverview
     }
 
     /**
-     * The box «+ Auftrag» fills in: only when the project has exactly one, else the order is created without one.
+     * The box «Neuer Auftrag» fills in: only when the project has exactly one, else the order is created without one.
      *
      * @param array{boxes: array<int, string>} $row one of {@see rows()}
      */
