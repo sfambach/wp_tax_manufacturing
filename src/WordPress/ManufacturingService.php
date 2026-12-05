@@ -1801,7 +1801,10 @@ final class ManufacturingService
 
         $settings = \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings();
 
-        return Costing::perBoard($order->id, $today, $made, $use, (array) ($answer['parts'] ?? []), $minutes, $settings->wage, $settings->setupHours,
+        // Stefan 05.12.: the staging time recorded at the order, all of it, stands for the flat set-up hours; without any the setting holds.
+        $staged   = $this->timeEntries()?->logsOf([$order->id])[$order->id]->totals(self::now())['staging'] ?? 0.0;
+
+        return Costing::perBoard($order->id, $today, $made, $use, (array) ($answer['parts'] ?? []), $minutes, $settings->wage, self::setupHours($staged, $settings->setupHours),
             max(1, $order->count * count($order->assemblies)), array_map('floatval', (array) ($answer['scrap'] ?? [])));
     }
 
@@ -2192,11 +2195,21 @@ final class ManufacturingService
     public static function timeKindOf(string $step): string
     {
         return match (true) {
-            in_array($step, Stopwatch::STEPS, true) => 'build',
-            $step === 'order_test'                  => 'test',
-            default                                 => '',
+            $step === 'order_staging'  => 'staging',
+            $step === 'order_building' => 'build',
+            $step === 'order_test'     => 'test',
+            default                    => '',
         };
     }
+
+    /** The set-up hours of an order: its recorded staging seconds when there are any, else the flat hours of the settings. */
+    public static function setupHours(float $stagedSeconds, float $flatHours): float
+    {
+        return $stagedSeconds > 0.0 ? $stagedSeconds / 3600.0 : $flatHours;
+    }
+
+    /** Stefan 05.12. «zeiten kommen optional pro schritt dazu»: the kinds in the order of the steps — a row shows once its step is reached. */
+    private const TIME_KINDS = ['staging', 'build', 'test'];
 
     /** D-1629, filter `taxmod_record_status`: the kind of time a build order takes now; any other record keeps what was given. */
     public function recordStatus(mixed $given, int $record): mixed
@@ -2209,7 +2222,28 @@ final class ManufacturingService
     /** D-1629, filter `taxmod_time_kinds`: the rows of the block «Zeiten» of a build order. */
     public function timeKinds(mixed $given, int $record): mixed
     {
-        return $this->buildOrderOrNull($record) === null ? $given : ['build' => __('Bauzeit', 'taxmod-manufacturing'), 'test' => __('Testzeit', 'taxmod-manufacturing')];
+        $order = $this->buildOrderOrNull($record);
+
+        if ($order === null) {
+            return $given;
+        }
+
+        $words = ['staging' => __('Bereitstellungszeit', 'taxmod-manufacturing'), 'build' => __('Bauzeit', 'taxmod-manufacturing'), 'test' => __('Testzeit', 'taxmod-manufacturing')];
+
+        return array_intersect_key($words, array_flip(self::kindsReachedBy($order->step)));
+    }
+
+    /**
+     * The kinds of time an order in `$step` shows: one per step reached. Before staging and once finished none — the modeller
+     * adds a kind already recorded by itself.
+     *
+     * @return list<string>
+     */
+    public static function kindsReachedBy(string $step): array
+    {
+        $reached = array_search(self::timeKindOf($step), self::TIME_KINDS, true);
+
+        return $reached === false ? [] : array_slice(self::TIME_KINDS, 0, $reached + 1);
     }
 
     /** D-1629: the minutes of one kind not yet settled, a running entry up to now. */

@@ -132,7 +132,13 @@ echo "\n== 2. The filters ==\n";
 $kind = apply_filters('taxmod_record_status', '', $order->id);
 $pruefe($kind === ManufacturingService::timeKindOf($service->derived([$order])[0]->step), 'the order names the kind of its step', (string) $kind);
 $pruefe(apply_filters('taxmod_record_status', 'given', 999999999) === 'given', 'any other record keeps what was given');
-$pruefe(array_keys((array) apply_filters('taxmod_time_kinds', [], $order->id)) === ['build', 'test'], 'the block shows build and test time');
+// Stefan 05.12. «zeiten kommen optional pro schritt dazu»: a row per step reached — Bereitstellung, Bau, Test — not a fixed pair.
+$pruefe(array_keys((array) apply_filters('taxmod_time_kinds', [], $order->id)) === ManufacturingService::kindsReachedBy($service->derived([$order])[0]->step), 'the block shows a time per step reached');
+$pruefe(ManufacturingService::kindsReachedBy('order_planned') === [] && ManufacturingService::kindsReachedBy('order_staging') === ['staging']
+    && ManufacturingService::kindsReachedBy('order_building') === ['staging', 'build'] && ManufacturingService::kindsReachedBy('order_test') === ['staging', 'build', 'test']
+    && ManufacturingService::kindsReachedBy('order_done') === [], '… Bereitstellung, Bau, Test as each is reached');
+$pruefe(ManufacturingService::timeKindOf('order_staging') === 'staging' && ManufacturingService::timeKindOf('order_building') === 'build', 'staging has its own time, apart from the build');
+$pruefe(ManufacturingService::setupHours(5400.0, 0.5) === 1.5 && ManufacturingService::setupHours(0.0, 0.5) === 0.5, 'recorded staging time stands for the flat set-up, without any the setting holds');
 
 echo $bad === 0 ? "\nAll checks passed.\n" : "\n$bad check(s) FAILED.\n";
 exit($bad === 0 ? 0 : 1);
