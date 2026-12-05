@@ -32,7 +32,7 @@ final class Plugin
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    public const MIN_MODELLER = '0.2.320'; // D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
+    public const MIN_MODELLER = '0.2.348'; // ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
@@ -82,7 +82,8 @@ final class Plugin
         add_action('wp_abilities_api_init', static fn () => (new OrderAbility())->register());
 
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
-        add_filter('taxmod_record_home', [self::class, 'recordHome'], 10, 3);
+        // Stefan 05.12.: before the stock module's catch-all «Datensatz» page (D-1666), so a plan never leaves Fertigung.
+        add_filter('taxmod_record_home', [self::class, 'recordHome'], 5, 4);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
         // D-1705: the list «Nummernkreise» names the module of this letter.
         add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::ORDER_KIND => ['module' => __('Fertigung', 'taxmod-manufacturing'), 'printed' => false]]);
@@ -168,23 +169,82 @@ final class Plugin
         ]);
     }
 
-    /** D-1483: `(?string $url, int $record, int $node)` — a build order's link opens the order, another module's answer stays. */
-    public static function recordHome(mixed $url, mixed $record, mixed $node): mixed
+    /** @var array{project: array<int, true>, board: array<int, true>, board_revision: array<int, true>}|null the records Fertigung owns, read once per request (CD-7) */
+    private static ?array $owned = null;
+
+    /**
+     * D-1483: `(?string $url, int $record, int $node, int $own)` — a build order, a project, a plan and a revision open on
+     * Fertigung's own pages; another module's answer stays.
+     *
+     * Stefan 05.12. «Absprung … nach Revision geht in den Taxonomie»: `$node` is the node a field points to, which need not be the
+     * record's own (a revision under «Platinen», a project in a sub-node); so the record's own node counts too, and failing both,
+     * whether Fertigung holds the record at all.
+     */
+    public static function recordHome(mixed $url, mixed $record, mixed $node, mixed $own = 0): mixed
     {
         // mixed: a WordPress filter passes whatever the previous callback returned.
         if (is_string($url) && $url !== '' || (int) $record <= 0) {
             return $url;
         }
 
-        $structure = (new ManufacturingService())->structure();
-        $is        = static fn (string $key): bool => $structure->hasNode($key) && $structure->node($key) === (int) $node;
+        $service   = new ManufacturingService();
+        $structure = $service->structure();
+        $record    = (int) $record;
+        $is        = static fn (string $key): bool => $structure->hasNode($key) && in_array($structure->node($key), [(int) $node, (int) $own], true);
+        $kind      = match (true) {
+            $is('order')          => 'order',
+            $is('project')        => 'project',
+            $is('board')          => 'board',
+            $is('board_revision') => 'board_revision',
+            default               => self::ownedKind($service, $record),
+        };
 
         // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: a project and a revision open on Fertigung's own pages.
-        return match (true) {
-            $is('order')          => (new OrdersPage())->url(['auftrag' => (int) $record]),
-            $is('project')        => Admin\ProjectPages::projectUrl((int) $record),
-            $is('board_revision') => Admin\ProjectPages::revisionUrl((int) $record),
-            default               => $url,
+        // Stefan 05.12. «Absprungpunkt … geht in die Taxonomie»: a plan (Bauplan) opens its project, where its revisions are listed.
+        return match ($kind) {
+            'order'          => (new OrdersPage())->url(['auftrag' => $record]),
+            'project'        => Admin\ProjectPages::projectUrl($record),
+            'board'          => self::boardHome($service->projectOfBoard($record)),
+            'board_revision' => Admin\ProjectPages::revisionUrl($record),
+            default          => $url,
         };
+    }
+
+    /** A plan's page is its project's; a plan no project lists opens the list of all revisions. */
+    private static function boardHome(int $project): string
+    {
+        return $project > 0 ? Admin\ProjectPages::projectUrl($project) : (new OrdersPage())->url(['tab' => 'revisions']);
+    }
+
+    /** Which of Fertigung's kinds a record is, from its own tables; '' for a record Fertigung does not hold. */
+    private static function ownedKind(ManufacturingService $service, int $record): string
+    {
+        if (self::$owned === null) {
+            $s      = $service->structure();
+            $owned  = ['project' => [], 'board' => [], 'board_revision' => []];
+
+            if ($s->missing() === []) {
+                $owned['project'] = array_fill_keys($service->table('project')->ids(), true);
+                $boards           = $service->table('board');
+
+                foreach ($boards->ids() as $board) {
+                    $owned['board'][$board] = true;
+
+                    foreach ($boards->all($board, $s->field('board_revisions')) as $revision) {
+                        $owned['board_revision'][(int) $revision] = true;
+                    }
+                }
+            }
+
+            self::$owned = $owned;
+        }
+
+        foreach (self::$owned as $kind => $ids) {
+            if (isset($ids[$record])) {
+                return $kind;
+            }
+        }
+
+        return '';
     }
 }

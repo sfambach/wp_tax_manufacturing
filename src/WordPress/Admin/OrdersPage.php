@@ -87,6 +87,7 @@ final class OrdersPage
     private const ICON_BACK    = 'arrow-left-alt';
     private const ICON_FORWARD = 'arrow-right-alt';
     private const ICON_DELETE  = 'trash';
+    private const ICON_CREATE  = 'plus-alt2';
     /** D-1611: every step has its way back, as a button and as a bulk action — here «Test» → «Bau». */
     public const BULK_BACK_BUILD = 'taxmod_manufacturing_back_build';
     /** D-1616 with D-1611 (Live-Check 80): «In Test →» as a button and as a bulk action — every open piece fitted, then finished. */
@@ -127,7 +128,7 @@ final class OrdersPage
 
     private const FORM = 'taxmod-mf-bulk';
 
-    /** @var array<int, string>|null read once per page, however many «+ Auftrag» dialogs it draws (CD-7) */
+    /** @var array<int, string>|null read once per page, however many «Neuer Auftrag» dialogs it draws (CD-7) */
     /** The process bar of the list, drawn by {@see self::content()} and placed by the page into its first card. */
     private string $processBar = '';
 
@@ -1592,7 +1593,7 @@ final class OrdersPage
 
     /**
      * Stefan 26.11. «A»: one row per project, every project — its boxes («—» without), what lies in them, the revisions of its
-     * plans (each opens its form in the model), its open orders, and «+ Auftrag» with the project filled in (D-1325: and the
+     * plans (each opens its form in the model), its open orders, and «Neuer Auftrag» with the project filled in (D-1325: and the
      * box, when it has exactly one).
      *
      * @param list<BuildOrder> $orders
@@ -1618,7 +1619,9 @@ final class OrdersPage
                 esc_html($row['pieces'] === null ? '—' : ListPage::number($row['pieces'], 2)),
                 $revisionLinks === '' ? '—' : $revisionLinks,
                 $orderLinks === '' ? '—' : $orderLinks,
-            ], ListPage::openButton(ProjectPages::projectUrl($project)) . (isset($this->boards[$project]) ? ' ' . $this->createAction($project, ProjectOverview::onlyBox($row)) : ''), '');
+            ], ListPage::openButton(ProjectPages::projectUrl($project)) . ' ' . (isset($this->boards[$project])
+                ? $this->createAction($project, ProjectOverview::onlyBox($row), true)
+                : ListPage::iconButton(self::ICON_CREATE, self::createWord(), disabled: self::noPlanWord(), primary: true)), '');
         }
 
         if ($rows === '') {
@@ -1683,7 +1686,7 @@ final class OrdersPage
         return new ProjectPages($this->service, $this);
     }
 
-    /** «+ Auftrag» for one project, its box filled in when it has exactly one (D-1325); nothing for a project without a plan. */
+    /** «Neuer Auftrag» for one project, its box filled in when it has exactly one (D-1325); greyed with its reason for a project without a plan. */
     private function createFor(int $project): string
     {
         if ($project <= 0) {
@@ -1691,19 +1694,40 @@ final class OrdersPage
         }
 
         $this->boards ??= $this->service->boardsOfProjects(array_keys($this->projects ??= $this->service->projects()));
-        $boxes        = $this->service->boxesOf($project);
 
-        return isset($this->boards[$project]) ? $this->createAction($project, count($boxes) === 1 ? (int) array_key_first($boxes) : 0) : '';
+        if (! isset($this->boards[$project])) {
+            return ListPage::button(self::createWord(), attributes: ['type' => 'button', 'disabled' => '', 'title' => self::noPlanWord()], icon: self::ICON_CREATE);
+        }
+
+        $boxes = $this->service->boxesOf($project);
+
+        return $this->createAction($project, count($boxes) === 1 ? (int) array_key_first($boxes) : 0);
     }
 
-    /** «+ Auftrag»; from a project box (D-1325) with its project and the box filled in. */
-    private function createAction(int $project = 0, int $box = 0): string
+    /** Stefan 05.12.: one word for the action everywhere, in the bar, on a page and on a row. */
+    private static function createWord(): string
+    {
+        return __('Neuer Auftrag', 'taxmod-manufacturing');
+    }
+
+    /** Stefan 05.12. «Warum fehlt denn da überall neuer Auftrag?»: the button stays, greyed, and says why and where to go. */
+    private static function noPlanWord(): string
+    {
+        return __('Kein Bauplan mit Revision – erst unter «Revisionen» anlegen, dann Neuer Auftrag.', 'taxmod-manufacturing');
+    }
+
+    /**
+     * «Neuer Auftrag»; from a project (D-1325) with its project and its only box filled in. On a project row it is the row's
+     * main function: a round blue icon with its word as tooltip (D-1683), its dialog named by the project so rows don't share one.
+     */
+    private function createAction(int $project = 0, int $box = 0, bool $row = false): string
     {
         $this->projects ??= $this->service->projects();
         $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
         $projects       = $project > 0 ? array_intersect_key($this->projects, [$project => true]) : $this->projects;
 
-        $formId = 'taxmod-mf-new-form' . ($box > 0 ? '-' . $box : '');
+        $suffix = ($project > 0 ? '-p' . $project : '') . ($box > 0 ? '-' . $box : '');
+        $formId = 'taxmod-mf-new-form' . $suffix;
         // His word 2026-11-15: «nimm … tree chooser der hat das ja alles schon und schränke auf die projekte ein» — the modeller's
         // record chooser, limited to the projects; its choice is a radio «project», which the board parts below follow (D-1311).
         $chooser = $project === 0 && has_filter('taxmod_record_chooser')
@@ -1741,7 +1765,8 @@ final class OrdersPage
 
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()] + ($box > 0 ? ['box' => (string) $box] : []))
-            . ListPage::dialogAction('taxmod-mf-new' . ($box > 0 ? '-' . $box : ''), $box > 0 ? __('+ Auftrag', 'taxmod-manufacturing') : __('Neuer Auftrag', 'taxmod-manufacturing'), __('Anlegen: Fertigungsauftrag', 'taxmod-manufacturing'), $body, 'do', 'create', __('Anlegen', 'taxmod-manufacturing'))
+            . ListPage::dialogAction('taxmod-mf-new' . $suffix, self::createWord(), __('Anlegen: Fertigungsauftrag', 'taxmod-manufacturing'), $body, 'do', 'create', __('Anlegen', 'taxmod-manufacturing'),
+                icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('Neuer Fertigungsauftrag für dieses Projekt', 'taxmod-manufacturing') : '', primary: $row)
             . '</form>';
     }
 
