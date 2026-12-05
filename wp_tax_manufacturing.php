@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Taxmod Manufacturing
  * Description:       Manufacturing for the Taxonomy Modeller: build orders with a build status per board and per parts-list position.
- * Version: 0.0.186
+ * Version: 0.0.187
  * Requires at least: 6.4
  * Requires PHP:      8.2
  * Author:            Stefan Fambach (SteFam), Claude (Anthropic AI)
