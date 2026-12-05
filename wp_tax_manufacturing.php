@@ -18,7 +18,7 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
-define('TAXMOD_MANUFACTURING_VERSION', '0.0.186');
+define('TAXMOD_MANUFACTURING_VERSION', '0.0.187');
 
 $taxmodManufacturingAutoloader = __DIR__ . '/vendor/autoload.php';
 
