@@ -61,7 +61,7 @@ final class OrderAbility
             // The same rights as the page: «Fertigung», and to delete its own right (D-1632; Stefan 05.12.2026: delete replaces cancel).
             'permission_callback' => static fn (mixed $input = null): bool => current_user_can(ManufacturingRights::MANUFACTURE)
                 && (! is_array($input) || ($input['action'] ?? '') !== 'delete' || current_user_can(ManufacturingRights::CANCEL)),
-            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => false, 'idempotent' => false]],
+            'meta'                => ['public' => true, 'annotations' => ['readonly' => false, 'destructive' => true, 'idempotent' => false]],
         ]);
     }
 
