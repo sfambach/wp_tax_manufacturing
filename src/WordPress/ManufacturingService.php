@@ -739,10 +739,49 @@ final class ManufacturingService
     public function assignedLists(BuildOrder $order, array $lists, ?array $assigned = null, bool $fit = true): array
     {
         $assigned ??= $this->assignments([$order->id])[$order->id] ?? [];
-        $lists      = Demand::withAssigned($lists, array_map(static fn (array $rows): int => (int) ($rows[0]['thing'] ?? 0), $assigned));
+        $things     = array_map(static fn (array $rows): int => (int) ($rows[0]['thing'] ?? 0), $assigned);
+        $lists      = Demand::withAssigned($lists, $things, $this->assignedStrips($lists, $things));
 
         // D-1642: a position with demands takes what fits them from the box; lists of many orders do it once with fittingLists().
         return $fit && self::hasDemands($lists) ? ($this->fittingLists([$order->id => $lists], [$order->id => $this->presentIn($order->box)])[$order->id] ?? $lists) : $lists;
+    }
+
+    /**
+     * D-1724 (Auftrag 131636): per position assigned a longer strip than its own length material, the pieces one strip gives —
+     * read only when some position is assigned another material (CD-7).
+     *
+     * @param array<int, list<array<string, mixed>>> $lists revision → positions
+     * @param array<int, int> $assigned position → material
+     * @return array<int, int> position → pieces per strip
+     */
+    private function assignedStrips(array $lists, array $assigned): array
+    {
+        $own = [];
+
+        foreach ($lists as $positions) {
+            foreach ($positions as $position) {
+                $to = $assigned[(int) $position['id']] ?? 0;
+
+                // A piece already counted in pins (D-1398) or whole strips (#206) is not a length material.
+                if ($to > 0 && $to !== (int) $position['thing'] && (int) ($position['piece'] ?? 0) === 0 && (int) ($position['cut'] ?? 0) === 0) {
+                    $own[(int) $position['id']] = (int) $position['thing'];
+                }
+            }
+        }
+
+        if ($own === []) {
+            return [];
+        }
+
+        $both    = array_values(array_unique([...array_values($own), ...array_values(array_intersect_key($assigned, $own))]));
+        $pins    = $this->partPins($both);
+        $rows    = $this->partRows($both);
+        $partOf  = array_intersect_key($assigned, $own);
+        $piece   = array_filter(array_map(static fn (int $thing): int => $pins[$thing] ?? 0, $own));
+        $pRows   = array_map(static fn (int $thing): int => $rows[$thing] ?? 1, $own);
+        [$loss]  = $piece === [] ? [[]] : $this->stripStock(array_values(array_unique($partOf)));
+
+        return Demand::piecesPerStrip($piece, $pRows, $partOf, $pins, $rows, [], $loss);
     }
 
     /**
@@ -3336,21 +3375,23 @@ final class ManufacturingService
         $poles    = Demand::withoutCutStrips($this->piecePins($all), $partOf, $partPins);
         // Live 06.12. (Auftrag 131636): a strip kept in whole strips is needed in whole strips, not in pins.
         [$stripLoss, $inPins] = $poles === [] ? [[], []] : $this->stripStock($parts);
-        $perStrip = Demand::piecesPerStrip($poles, $partOf, $partPins, $inPins, $stripLoss);
+        $partRows = $poles === [] ? [] : $this->partRows($parts);
+        // The piece has the rows of its strip; cut only along its length (D-1596).
+        $perStrip = Demand::piecesPerStrip($poles, array_map(static fn (int $part): int => $partRows[$part] ?? 1, array_intersect_key($partOf, $poles)), $partOf, $partPins, $partRows, $inPins, $stripLoss);
 
         foreach ($revisions as $revision) {
             foreach ($this->positionsOf($revision) as $position) {
                 $piece            = $poles[$position] ?? 0;
-                $strips           = $perStrip[$position] ?? 0;
+                $strips           = $perStrip[$position] ?? 0.0;
                 $out[$revision][] = [
                     'id'      => $position,
                     'thing'   => (int) $positions->first($position, $s->field('position_part')),
                     // D-1398: a line with «Polzahl» counts pieces of a strip counted in pins; the need is in pins. A strip kept in
                     // whole strips is needed in whole strips (Auftrag 131636).
-                    'count'   => $strips > 0 ? ceil(($counts[$position] ?? 1.0) / $strips - 1e-9) : ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
-                    'piece'   => $strips > 0 ? 0 : $piece,
+                    'count'   => $strips > 0.0 ? ceil(($counts[$position] ?? 1.0) / $strips - 1e-9) : ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
+                    'piece'   => $strips > 0.0 ? 0 : $piece,
                     // The pins of one piece cut from a whole strip, for the screen only («· 12-polig»).
-                    'cut'     => $strips > 0 ? $piece : 0,
+                    'cut'     => $strips > 0.0 ? $piece : 0,
                     'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
@@ -3437,6 +3478,45 @@ final class ManufacturingService
 
             if ($pins > 0) {
                 $out[$part] = $pins;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1724: the rows of each strip («Reihen», a unit value), read like {@see partPins()} (CD-7); one where none is set.
+     *
+     * @param list<int> $parts
+     * @return array<int, int> part → rows, only where set
+     */
+    private function partRows(array $parts): array
+    {
+        $s = $this->structure();
+
+        if ($parts === [] || ! $s->hasField('part_rows') || ! $s->hasField('unit_amount')) {
+            return [];
+        }
+
+        $table  = $this->modelRecords($parts);
+        $values = [];
+
+        foreach ($parts as $part) {
+            $value = (int) $table->first($part, $s->field('part_rows'));
+
+            if ($value > 0) {
+                $values[$part] = $value;
+            }
+        }
+
+        $amounts = $values === [] ? null : $this->modelRecords(array_values(array_unique($values)));
+        $out     = [];
+
+        foreach ($values as $part => $value) {
+            $rows = (int) round((float) DecimalText::typed((string) $amounts?->first($value, $s->field('unit_amount'))));
+
+            if ($rows > 0) {
+                $out[$part] = $rows;
             }
         }
 

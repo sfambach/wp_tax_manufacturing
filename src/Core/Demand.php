@@ -77,11 +77,15 @@ final class Demand
      * D-1387: a position assigned from stock counts with the material assigned to it, a substitute too; the project's parts
      * list stays as it is (as D-1384).
      *
+     * D-1724 (Auftrag 131636): a longer strip assigned to a position of a length material («U1 · 1×12 · 2» on a reserved 1×40)
+     * counts with the pieces one strip gives, so the position needs ⌈count ÷ pieces per strip⌉ strips.
+     *
      * @param array<int, list<array<string, mixed>>> $lists revision → positions, from the parts lists
      * @param array<int, int> $assigned position → material
+     * @param array<int, float> $perStrip position → pieces one assigned strip gives ({@see piecesPerStrip})
      * @return array<int, list<array<string, mixed>>>
      */
-    public static function withAssigned(array $lists, array $assigned): array
+    public static function withAssigned(array $lists, array $assigned, array $perStrip = []): array
     {
         if ($assigned === []) {
             return $lists;
@@ -91,6 +95,11 @@ final class Demand
             foreach ($positions as $i => $position) {
                 if (isset($assigned[$position['id']]) && $assigned[$position['id']] > 0) {
                     $lists[$revision][$i]['thing'] = $assigned[$position['id']];
+                    $per                           = $perStrip[$position['id']] ?? 0;
+
+                    if ($per > 0 && abs($per - 1.0) > 1e-9) {
+                        $lists[$revision][$i]['count'] = ceil((float) $position['count'] / $per - 1e-9);
+                    }
                 }
             }
         }
@@ -351,33 +360,45 @@ final class Demand
     }
 
     /**
-     * Stiftleisten counted in whole strips: a position counting pieces of a longer strip («U1 · 2 × 12 polig» on a 1×40) whose
-     * stock is kept in whole strips — no «Packungsinhalt» at its Lager record (D-1178 «Leiste = Packung» names the pins) —
-     * needs whole strips: ⌈pieces ÷ pieces per strip⌉. Pieces per strip come from the strip's pins, the piece's pins and the
-     * pins lost per cut: k pieces take k × piece + (k − 1) × loss pins. Live 06.12. (Auftrag 131636): a reserved 1×40 counted as
-     * 1 of 24 pins.
+     * D-1724: Stiftleisten are kept in whole strips; pins count only when cutting. A position whose pieces are cut from a
+     * strip — its own longer strip with «Polzahl» at the position (Auftrag 131636), or a longer strip assigned to a length
+     * material — needs ⌈pieces ÷ pieces per strip⌉ strips. A strip is cut along its length only (D-1596): it gives
+     * ⌊(columns + loss) ÷ (piece columns + loss)⌋ pieces of its own rows. A piece of more rows is made of several single
+     * strips side by side (Stefan 06.12.: «2×40 mit 2 × 1×40 abdecken»), so a 1×40 gives half a 2×40.
+     * A strip whose Lager record names a pack is still counted in pins (D-1178) and left out.
      *
-     * ⚠️ *INFERRED: a multi-row strip is cut along its length (D-1596), so pins and columns give the same pieces per strip.*
-     *
-     * @param array<int, int> $piece    position → pins per piece (after {@see withoutCutStrips})
-     * @param array<int, int> $partOf   position → its part
-     * @param array<int, int> $partPins part → its own pins, where set
-     * @param array<int, bool> $inPins  part → its stock is counted in pins (a pack named at its Lager record)
-     * @param array<int, int> $loss     part → pins lost per cut
-     * @return array<int, int> position → pieces one strip gives, only for positions counted in whole strips
+     * @param array<int, int>  $piece     position → pins per piece
+     * @param array<int, int>  $pieceRows position → rows of a piece (none: one)
+     * @param array<int, int>  $partOf    position → the strip it is cut from
+     * @param array<int, int>  $partPins  strip → its pins
+     * @param array<int, int>  $partRows  strip → its rows (none: one)
+     * @param array<int, bool> $inPins    strip → its stock is counted in pins
+     * @param array<int, int>  $loss      strip → pins lost per cut
+     * @return array<int, float> position → pieces one strip gives, only where the strip is cut or doubled
      */
-    public static function piecesPerStrip(array $piece, array $partOf, array $partPins, array $inPins, array $loss): array
+    public static function piecesPerStrip(array $piece, array $pieceRows, array $partOf, array $partPins, array $partRows, array $inPins, array $loss): array
     {
         $out = [];
 
         foreach ($piece as $position => $pins) {
             $part  = $partOf[$position] ?? 0;
             $strip = $partPins[$part] ?? 0;
+            $rp    = max(1, $pieceRows[$position] ?? 1);
+            $rs    = max(1, $partRows[$part] ?? 1);
 
-            if ($pins > 0 && $strip > $pins && ! ($inPins[$part] ?? false)) {
-                $cut              = max(0, $loss[$part] ?? 0);
-                $out[$position] = max(1, intdiv($strip + $cut, $pins + $cut));
+            if ($pins < 1 || $strip < 1 || ($inPins[$part] ?? false) || $rp % $rs !== 0 || $pins % $rp !== 0 || $strip % $rs !== 0) {
+                continue;
             }
+
+            $c = intdiv($pins, $rp);
+            $C = intdiv($strip, $rs);
+
+            if ($C < $c || ($rs === $rp && $C === $c)) {
+                continue;
+            }
+
+            $cut            = max(0, $loss[$part] ?? 0);
+            $out[$position] = (float) (intdiv($C + $cut, $c + $cut) * $rs) / $rp;
         }
 
         return $out;

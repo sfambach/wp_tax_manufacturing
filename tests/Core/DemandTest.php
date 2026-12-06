@@ -231,11 +231,35 @@ final class DemandTest extends TestCase
     /** Live 06.12. (Auftrag 131636): «U1 · 2 × 12 polig» on a 1×40 kept in whole strips needs one strip, not 24 pins. */
     public function testAStripKeptInWholeStripsIsNeededInStrips(): void
     {
-        self::assertSame([131450 => 3], Demand::piecesPerStrip([131450 => 12], [131450 => 51307], [51307 => 40], [], []));
-        self::assertSame([], Demand::piecesPerStrip([131450 => 12], [131450 => 51307], [51307 => 40], [51307 => true], []), 'a strip counted in pins stays in pins');
-        self::assertSame([1 => 3], Demand::piecesPerStrip([1 => 12], [1 => 51301], [51301 => 40], [], [51301 => 1]), 'three 12s and two cuts take 38 pins');
-        self::assertSame([1 => 2], Demand::piecesPerStrip([1 => 13], [1 => 51301], [51301 => 40], [], [51301 => 1]), 'three 13s and two cuts would take 41');
-        self::assertSame([], Demand::piecesPerStrip([1 => 40], [1 => 51307], [51307 => 40], [], []), 'a whole strip is no piece of it');
+        self::assertSame([131450 => 3.0], Demand::piecesPerStrip([131450 => 12], [], [131450 => 51307], [51307 => 40], [], [], []));
+        self::assertSame([], Demand::piecesPerStrip([131450 => 12], [], [131450 => 51307], [51307 => 40], [], [51307 => true], []), 'a strip counted in pins stays in pins');
+        self::assertSame([1 => 3.0], Demand::piecesPerStrip([1 => 12], [], [1 => 51301], [51301 => 40], [], [], [51301 => 1]), 'three 12s and two cuts take 38 pins');
+        self::assertSame([1 => 2.0], Demand::piecesPerStrip([1 => 13], [], [1 => 51301], [51301 => 40], [], [], [51301 => 1]), 'three 13s and two cuts would take 41');
+        self::assertSame([], Demand::piecesPerStrip([1 => 40], [], [1 => 51307], [51307 => 40], [], [], []), 'a whole strip is no piece of it');
+        self::assertSame([1 => 3.0], Demand::piecesPerStrip([1 => 24], [1 => 2], [1 => 9], [9 => 80], [9 => 2], [], []), '2×12 from a 2×40: along its length');
+    }
+
+    /** D-1724 (Auftrag 131636): «U1 · 1×12 · 2» with a 1×40 reserved for it needs one strip, not two. */
+    public function testALongerStripAssignedCountsItsPieces(): void
+    {
+        $lists = [43524 => [['id' => 131450, 'thing' => 131709, 'count' => 2.0, 'fitting' => '']]];
+        $per   = Demand::piecesPerStrip([131450 => 12], [], [131450 => 51307], [51307 => 40], [], [], []);
+        $out   = Demand::withAssigned($lists, [131450 => 51307], $per);
+
+        self::assertSame(51307, $out[43524][0]['thing']);
+        self::assertSame(1.0, $out[43524][0]['count']);
+        self::assertSame(2.0, Demand::withAssigned($lists, [131450 => 51307])[43524][0]['count'], 'without pieces per strip as before');
+    }
+
+    /** D-1724, Stefan 06.12. 11:19 «2x40 mit 2x1x40 abdecken»: a double strip is made of two single ones. */
+    public function testADoubleStripIsMadeOfTwoSingleOnes(): void
+    {
+        self::assertSame([7 => 0.5], Demand::piecesPerStrip([7 => 80], [7 => 2], [7 => 51307], [51307 => 40], [], [], []));
+        self::assertSame([7 => 1.5], Demand::piecesPerStrip([7 => 24], [7 => 2], [7 => 51307], [51307 => 40], [], [], []), 'a 1×40 gives three 1×12, one and a half 2×12');
+        self::assertSame([], Demand::piecesPerStrip([7 => 12], [7 => 1], [7 => 9], [9 => 80], [9 => 2], [], []), 'a double strip is not split into rows');
+
+        $lists = [1 => [['id' => 7, 'thing' => 88845, 'count' => 1.0, 'fitting' => '']]];
+        self::assertSame(2.0, Demand::withAssigned($lists, [7 => 51307], [7 => 0.5])[1][0]['count']);
     }
 
     /** D-1642, his word 02.12. «1-3 ja»: 6×6 button «Höhe beliebig» — the 7 mm in the box fits, no stand-in; the 5 mm guide stays while there. */

@@ -63,6 +63,8 @@ final class Structure
         'position_poles', 'unit_amount',
         // D-1566: the pins of the part itself — a strip already cut to the position's length counts in pieces.
         'part_poles',
+        // D-1724: the rows of a strip — a 2×n piece can be made of single strips.
+        'part_rows',
         // D-1428: the art of an order and of its result material — «Bestücken» or «Kit».
         'order_art', 'assembled_art',
         // D-1475: the order's stopwatch — the minutes summed and since when it runs.
