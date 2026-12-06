@@ -747,8 +747,8 @@ final class ManufacturingService
     }
 
     /**
-     * D-1724 (Auftrag 131636): per position assigned a longer strip than its own length material, the pieces one strip gives —
-     * read only when some position is assigned another material (CD-7).
+     * D-1724: per position assigned single strips of its own length for a piece of more rows (2×40 from 2 × 1×40), the pieces
+     * one strip gives (½) — read only when some position is assigned another material (CD-7).
      *
      * @param array<int, list<array<string, mixed>>> $lists revision → positions
      * @param array<int, int> $assigned position → material
@@ -779,9 +779,11 @@ final class ManufacturingService
         $partOf  = array_intersect_key($assigned, $own);
         $piece   = array_filter(array_map(static fn (int $thing): int => $pins[$thing] ?? 0, $own));
         $pRows   = array_map(static fn (int $thing): int => $rows[$thing] ?? 1, $own);
-        [$loss]  = $piece === [] ? [[]] : $this->stripStock(array_values(array_unique($partOf)));
+        // D-1724, Prüftor 06.12.: only a strip of the piece's own length stands in uncut (2×40 from 2 × 1×40); a longer one is
+        // cut in the staging first ({@see reserve()}), so nothing is used up whole.
+        $piece   = array_filter($piece, static fn (int $p, int $position): bool => intdiv($p, max(1, $pRows[$position] ?? 1)) === intdiv($pins[$partOf[$position]] ?? 0, max(1, $rows[$partOf[$position]] ?? 1)), ARRAY_FILTER_USE_BOTH);
 
-        return Demand::piecesPerStrip($piece, $pRows, $partOf, $pins, $rows, [], $loss);
+        return Demand::piecesPerStrip($piece, $pRows, $partOf, $pins, $rows, [], []);
     }
 
     /**
@@ -866,6 +868,7 @@ final class ManufacturingService
     public function reserve(int $order, array $lines, string $today): void
     {
         $built = $this->order($order);
+        $lines = $this->cutInstead($built, $lines, $today);
         $rows  = [];
 
         foreach ($lines as $line) {
@@ -890,6 +893,81 @@ final class ManufacturingService
         if (is_wp_error($answer)) {
             throw ManufacturingError::stockRefused($answer->get_error_message());
         }
+    }
+
+    /**
+     * D-1724, Prüftor 06.12.: a longer strip chosen for a position of a length material («U1 · 1×12 · 2» from a 1×40) is not
+     * reserved whole — the staging cuts it at once (D-1328 «Ablängen»): the strip leaves, the pieces the position still
+     * needs come into the order's box, the rest stays as its own length (D-1596). Every other line is handed back as it is.
+     * A longer single strip for a piece of more rows cannot be cut into it here and is refused.
+     *
+     * @param list<array{thing: int, from: int, qty: float, position?: int}> $lines
+     * @return list<array{thing: int, from: int, qty: float, position?: int}> the lines still to reserve
+     */
+    private function cutInstead(BuildOrder $built, array $lines, string $today): array
+    {
+        $chosen = array_filter($lines, static fn (array $line): bool => ($line['position'] ?? 0) > 0 && $line['qty'] > 0.0);
+
+        if ($chosen === [] || $built->box === null || ! $this->canCut()) {
+            return $lines;
+        }
+
+        $own = [];
+        $need = [];
+
+        foreach ($this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies)) as $positions) {
+            foreach ($positions as $position) {
+                $own[(int) $position['id']]  = (int) $position['thing'];
+                $need[(int) $position['id']] = (int) ($position['piece'] ?? 0) === 0 && (int) ($position['cut'] ?? 0) === 0 ? (float) $position['count'] * $built->count : 0.0;
+            }
+        }
+
+        $things = array_values(array_unique([...array_values($own), ...array_column($chosen, 'thing')]));
+        $pins   = $this->partPins($things);
+        $rows   = $this->partRows($things);
+        [$loss] = $this->stripStock(array_values(array_unique(array_column($chosen, 'thing'))));
+        $keep   = [];
+        $cuts   = [];
+
+        foreach ($lines as $i => $line) {
+            $position = (int) ($line['position'] ?? 0);
+            $piece    = $own[$position] ?? 0;
+            $per      = isset($chosen[$i]) && $piece > 0 && $piece !== $line['thing'] && ($need[$position] ?? 0.0) > 0.0
+                ? Demand::piecesPerStrip([$position => $pins[$piece] ?? 0], [$position => $rows[$piece] ?? 1], [$position => $line['thing']], $pins, $rows, [], $loss)[$position] ?? 0.0
+                : 0.0;
+            $whole    = $per > 0.0 && intdiv($pins[$piece] ?? 0, max(1, $rows[$piece] ?? 1)) === intdiv($pins[$line['thing']] ?? 0, max(1, $rows[$line['thing']] ?? 1));
+
+            if ($per <= 0.0 || $whole) {
+                $keep[] = $line;
+                continue;
+            }
+
+            if (($rows[$piece] ?? 1) !== ($rows[$line['thing']] ?? 1)) {
+                throw ManufacturingError::stockRefused(__('Diese Leiste hat weniger Reihen und ist länger als das Stück: bitte zuerst im Lager zerlegen.', 'taxmod-manufacturing'));
+            }
+
+            $pieces = (int) min(floor($line['qty'] * $per + 1e-9), ceil($need[$position] - 1e-9));
+            $source = null;
+
+            foreach ($this->cutSources([$piece => (float) $pieces], $built->box)[$piece] ?? [] as $candidate) {
+                if ($candidate['thing'] === $line['thing'] && $candidate['place'] === $line['from']) {
+                    $source = $candidate;
+                    break;
+                }
+            }
+
+            if ($source === null || $pieces < 1) {
+                throw ManufacturingError::stockRefused(__('Aus dieser Leiste kann hier nicht abgelängt werden: bitte im Lager zerlegen.', 'taxmod-manufacturing'));
+            }
+
+            $cuts[] = ['from' => $source['lot'], 'thing' => $piece, 'pieces' => $pieces];
+        }
+
+        if ($cuts !== []) {
+            $this->bookCut($built->id, $cuts, $today);
+        }
+
+        return $keep;
     }
 
     /** «Box leer räumen» (his word 11.11.): everything in the box goes back to where it came from, one transfer. */

@@ -77,8 +77,8 @@ final class Demand
      * D-1387: a position assigned from stock counts with the material assigned to it, a substitute too; the project's parts
      * list stays as it is (as D-1384).
      *
-     * D-1724 (Auftrag 131636): a longer strip assigned to a position of a length material («U1 · 1×12 · 2» on a reserved 1×40)
-     * counts with the pieces one strip gives, so the position needs ⌈count ÷ pieces per strip⌉ strips.
+     * D-1724: strips assigned with pieces per strip count ⌈count ÷ pieces per strip⌉ — single strips of the piece's length for a
+     * piece of more rows (2×40 from 2 × 1×40, ½ each). A longer strip is cut in the staging instead (Prüftor 06.12.).
      *
      * @param array<int, list<array<string, mixed>>> $lists revision → positions, from the parts lists
      * @param array<int, int> $assigned position → material
