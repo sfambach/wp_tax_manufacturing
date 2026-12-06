@@ -576,7 +576,7 @@ final class OrdersPage
                 $piece = (int) ($line['piece'] ?? 0);
                 $ref   = trim((string) ($line['ref'] ?? ''));
                 $name  = ($labels[$row['thing']] ?? '#' . $row['thing'])
-                    . ($piece > 0 ? ' · ' . sprintf(__('%d-polig', 'taxmod-manufacturing'), $piece) : '')
+                    . (max($piece, (int) ($line['cut'] ?? 0)) > 0 ? ' · ' . sprintf(__('%d-polig', 'taxmod-manufacturing'), max($piece, (int) ($line['cut'] ?? 0))) : '')
                     . ($ref !== '' ? ' (' . $ref . ')' : '');
                 $list .= '<tr><th scope="row" class="check-column">' . ListPage::field(InputKind::Tick, 'build[' . $a . '][]', (string) $row['position'], ['checked' => (string) (! $row['unused']) === '1', 'form' => $formId])
                     . '<input type="hidden" name="optional[' . esc_attr($a) . '][]" form="' . esc_attr($formId) . '" value="' . esc_attr((string) $row['position']) . '"></th>'

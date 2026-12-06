@@ -351,6 +351,39 @@ final class Demand
     }
 
     /**
+     * Stiftleisten counted in whole strips: a position counting pieces of a longer strip («U1 · 2 × 12 polig» on a 1×40) whose
+     * stock is kept in whole strips — no «Packungsinhalt» at its Lager record (D-1178 «Leiste = Packung» names the pins) —
+     * needs whole strips: ⌈pieces ÷ pieces per strip⌉. Pieces per strip come from the strip's pins, the piece's pins and the
+     * pins lost per cut: k pieces take k × piece + (k − 1) × loss pins. Live 06.12. (Auftrag 131636): a reserved 1×40 counted as
+     * 1 of 24 pins.
+     *
+     * ⚠️ *INFERRED: a multi-row strip is cut along its length (D-1596), so pins and columns give the same pieces per strip.*
+     *
+     * @param array<int, int> $piece    position → pins per piece (after {@see withoutCutStrips})
+     * @param array<int, int> $partOf   position → its part
+     * @param array<int, int> $partPins part → its own pins, where set
+     * @param array<int, bool> $inPins  part → its stock is counted in pins (a pack named at its Lager record)
+     * @param array<int, int> $loss     part → pins lost per cut
+     * @return array<int, int> position → pieces one strip gives, only for positions counted in whole strips
+     */
+    public static function piecesPerStrip(array $piece, array $partOf, array $partPins, array $inPins, array $loss): array
+    {
+        $out = [];
+
+        foreach ($piece as $position => $pins) {
+            $part  = $partOf[$position] ?? 0;
+            $strip = $partPins[$part] ?? 0;
+
+            if ($pins > 0 && $strip > $pins && ! ($inPins[$part] ?? false)) {
+                $cut              = max(0, $loss[$part] ?? 0);
+                $out[$position] = max(1, intdiv($strip + $cut, $pins + $cut));
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Adds the pins lost at cutting to each position's count (D-1178): one cut per piece, a piece per reference designator
      * («J1, J2» are two pieces), at least one (INFERRED). Only a position counted in pins is cut; a part that already has
      * the piece's length counts in pieces and loses nothing (D-1566, D-1603: «1×12 Menge 2» needs 2, not 3).

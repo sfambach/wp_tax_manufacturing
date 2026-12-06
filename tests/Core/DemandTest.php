@@ -228,6 +228,16 @@ final class DemandTest extends TestCase
         self::assertSame([1 => 12], Demand::withoutCutStrips([1 => 12], [1 => 5], []));
     }
 
+    /** Live 06.12. (Auftrag 131636): «U1 · 2 × 12 polig» on a 1×40 kept in whole strips needs one strip, not 24 pins. */
+    public function testAStripKeptInWholeStripsIsNeededInStrips(): void
+    {
+        self::assertSame([131450 => 3], Demand::piecesPerStrip([131450 => 12], [131450 => 51307], [51307 => 40], [], []));
+        self::assertSame([], Demand::piecesPerStrip([131450 => 12], [131450 => 51307], [51307 => 40], [51307 => true], []), 'a strip counted in pins stays in pins');
+        self::assertSame([1 => 3], Demand::piecesPerStrip([1 => 12], [1 => 51301], [51301 => 40], [], [51301 => 1]), 'three 12s and two cuts take 38 pins');
+        self::assertSame([1 => 2], Demand::piecesPerStrip([1 => 13], [1 => 51301], [51301 => 40], [], [51301 => 1]), 'three 13s and two cuts would take 41');
+        self::assertSame([], Demand::piecesPerStrip([1 => 40], [1 => 51307], [51307 => 40], [], []), 'a whole strip is no piece of it');
+    }
+
     /** D-1642, his word 02.12. «1-3 ja»: 6×6 button «Höhe beliebig» — the 7 mm in the box fits, no stand-in; the 5 mm guide stays while there. */
     public function testAPositionWithDemandsTakesWhatFitsFromTheBox(): void
     {

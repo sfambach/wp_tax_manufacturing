@@ -3331,17 +3331,26 @@ final class ManufacturingService
         $counts  = $this->positionCounts($positions, $all);
 
         // D-1566: a part that already has the position's pins is a cut strip; it counts in pieces.
-        $poles  = Demand::withoutCutStrips($this->piecePins($all), $partOf, $this->partPins(array_values(array_unique(array_filter($partOf)))));
+        $parts    = array_values(array_unique(array_filter($partOf)));
+        $partPins = $this->partPins($parts);
+        $poles    = Demand::withoutCutStrips($this->piecePins($all), $partOf, $partPins);
+        // Live 06.12. (Auftrag 131636): a strip kept in whole strips is needed in whole strips, not in pins.
+        [$stripLoss, $inPins] = $poles === [] ? [[], []] : $this->stripStock($parts);
+        $perStrip = Demand::piecesPerStrip($poles, $partOf, $partPins, $inPins, $stripLoss);
 
         foreach ($revisions as $revision) {
             foreach ($this->positionsOf($revision) as $position) {
                 $piece            = $poles[$position] ?? 0;
+                $strips           = $perStrip[$position] ?? 0;
                 $out[$revision][] = [
                     'id'      => $position,
                     'thing'   => (int) $positions->first($position, $s->field('position_part')),
-                    // D-1398: a line with «Polzahl» counts pieces of a strip counted in pins; the need is in pins.
-                    'count'   => ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
-                    'piece'   => $piece,
+                    // D-1398: a line with «Polzahl» counts pieces of a strip counted in pins; the need is in pins. A strip kept in
+                    // whole strips is needed in whole strips (Auftrag 131636).
+                    'count'   => $strips > 0 ? ceil(($counts[$position] ?? 1.0) / $strips - 1e-9) : ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
+                    'piece'   => $strips > 0 ? 0 : $piece,
+                    // The pins of one piece cut from a whole strip, for the screen only («· 12-polig»).
+                    'cut'     => $strips > 0 ? $piece : 0,
                     'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
@@ -3475,6 +3484,48 @@ final class ManufacturingService
         }
 
         return $out;
+    }
+
+    /**
+     * Pins lost per cut (D-1178) and whether the stock counts in pins — a pack («Packungsinhalt») named at the Lager record, the
+     * «Leiste = Packung» of D-1178 — from the stock records of these materials, one read of that node (CD-7).
+     *
+     * @param list<int> $things
+     * @return array{0: array<int, int>, 1: array<int, bool>} thing → pins lost per cut; thing → counted in pins
+     */
+    private function stripStock(array $things): array
+    {
+        $s = $this->structure();
+
+        if ($things === [] || ! $s->hasNode('lager') || ! $s->hasField('lager_thing')) {
+            return [[], []];
+        }
+
+        $wanted = array_flip($things);
+        $table  = $this->modelRecords($this->modelReferrers($things, $s->field('lager_thing')));
+        $loss   = [];
+        $pins   = [];
+
+        foreach ($table->ids() as $id) {
+            $thing = (int) $table->first($id, $s->field('lager_thing'));
+
+            if (! isset($wanted[$thing])) {
+                continue;
+            }
+
+            $per = $s->hasField('lager_cut_loss') ? (int) $table->first($id, $s->field('lager_cut_loss')) : 0;
+
+            if ($per > 0) {
+                $loss[$thing] = $per;
+            }
+
+            // ⚠️ *INFERRED: without the field every strip counts in pins, as before.*
+            if (! $s->hasField('lager_pack_content') || (int) $table->first($id, $s->field('lager_pack_content')) > 0) {
+                $pins[$thing] = true;
+            }
+        }
+
+        return [$loss, $pins];
     }
 
     /**
