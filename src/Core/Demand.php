@@ -489,4 +489,38 @@ final class Demand
 
         return ['position' => $position, 'thing' => $thing, 'count' => $count, 'needed' => $needed, 'boards' => $boards, 'open' => $open, 'present' => $there, 'missing' => max(0.0, $open - $there), 'optional' => $optional, 'unused' => $unused, 'later' => $later];
     }
+
+    /**
+     * D-1724: single strips for a piece of more rows go to the positions of that piece, each as many as it needs (its
+     * pieces × the rows), in list order; what is left over stays with the last. A piece no position needs gets none.
+     *
+     * @param list<array{thing: int, from: int, qty: float, for: int}> $lines strips and the piece they stand in for
+     * @param array<int, array<int, float>>                            $need  piece → position → pieces
+     * @param array<int, int>                                          $rows  piece → its rows
+     * @return list<array{thing: int, from: int, qty: float, position: int}>
+     */
+    public static function singleStripsFor(array $lines, array $need, array $rows): array
+    {
+        $out = [];
+
+        foreach ($lines as $line) {
+            $at = $need[$line['for']] ?? [];
+
+            $per  = max(1, $rows[$line['for']] ?? 1);
+            $left = $line['qty'];
+            $last = (int) array_key_last($at);
+
+            foreach ($at as $position => $pieces) {
+                $take = $position === $last ? $left : min($left, $pieces * $per);
+
+                if ($take > 1e-9) {
+                    $out[]                         = ['thing' => $line['thing'], 'from' => $line['from'], 'qty' => $take, 'position' => $position];
+                    $left                         -= $take;
+                    $need[$line['for']][$position] = max(0.0, $pieces - $take / $per);
+                }
+            }
+        }
+
+        return $out;
+    }
 }

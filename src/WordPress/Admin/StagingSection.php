@@ -152,14 +152,14 @@ final class StagingSection
                 $key    = $line['thing'] . ':' . $source['lot'];
                 $rows[] = [
                     ListPage::field(InputKind::Tick, 'selected[]', 'cut:' . $key, ['form' => self::FORM]),
-                    '<span class="taxmod-mf-source">' . esc_html(sprintf(__('ablängen aus %s', 'taxmod-manufacturing'), $labels[$source['thing']] ?? '#' . $source['thing'])) . '</span>',
+                    '<span class="taxmod-mf-source">' . esc_html($this->cutText($source, $labels[$source['thing']] ?? '#' . $source['thing'])) . '</span>',
                     esc_html($labels[$source['place']] ?? '#' . $source['place']),
                     '', '', '', '',
                     esc_html($this->count($source['left'])),
                     $this->quantity('cutqty[' . $key . ']', $this->stored($needs[$line['thing']] ?? 0.0),
                         ($piece[$line['thing']] ?? 0) > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$line['thing']] ?? '')),
-                    $this->status('free', __('ablängen', 'taxmod-manufacturing')),
-                    $this->rowAction(self::PICK, 'cut:' . $key, ListPage::ICON_TRANSFER, __('Ablängen und ins Gebinde umbuchen', 'taxmod-manufacturing'))
+                    $this->status('free', ($source['whole'] ?? false) ? __('Einzelleisten', 'taxmod-manufacturing') : __('ablängen', 'taxmod-manufacturing')),
+                    $this->rowAction(self::PICK, 'cut:' . $key, ListPage::ICON_TRANSFER, ($source['whole'] ?? false) ? __('Einzelleisten für die Position reservieren', 'taxmod-manufacturing') : __('Ablängen und ins Gebinde umbuchen', 'taxmod-manufacturing'))
                         . $this->splitLink((int) $source['thing'], (int) $source['lot'], (int) $source['place']),
                 ];
             }
@@ -901,5 +901,23 @@ final class StagingSection
     private function version(): ?string
     {
         return defined('TAXMOD_MANUFACTURING_VERSION') ? (string) TAXMOD_MANUFACTURING_VERSION : null;
+    }
+
+    /**
+     * D-1724: the text of an «Ablängen» row; single strips for a piece of more rows say how many make one piece.
+     *
+     * @param array{single?: int, whole?: bool} $source
+     */
+    private function cutText(array $source, string $label): string
+    {
+        $single = (int) ($source['single'] ?? 0);
+
+        if ($single < 1) {
+            return sprintf(/* translators: %s: the longer strip */ __('ablängen aus %s', 'taxmod-manufacturing'), $label);
+        }
+
+        return ($source['whole'] ?? false)
+            ? sprintf(/* translators: 1: strips per piece, 2: the single strip */ __('je Stück %1$d × %2$s', 'taxmod-manufacturing'), $single, $label)
+            : sprintf(/* translators: 1: the single strip, 2: single pieces per piece */ __('ablängen aus %1$s, je Stück %2$d Einzelleisten', 'taxmod-manufacturing'), $label, $single);
     }
 }
