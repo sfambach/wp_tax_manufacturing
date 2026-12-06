@@ -15,6 +15,7 @@ use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\OrderChanges;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\PositionCounts;
+use TaxmodManufacturing\Core\ProjectLinks;
 use TaxmodManufacturing\Core\RevisionStatus;
 use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
@@ -3746,6 +3747,52 @@ final class ManufacturingService
             foreach ($pairs as $board => $revision) {
                 $out[$project][$revision] = $labels[$board] . ' · ' . $labels[$revision];
             }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 06.12.: the project's posts and links (GitHub …) for the jump from an order and from the project's page — the
+     * fields «Beiträge» and «Links» of the project, their media records read in one go (CD-7).
+     *
+     * @param list<int> $projects
+     * @return array<int, list<array{kind: string, label: string, url: string, post: int}>> project → its links, posts first
+     */
+    public function projectLinks(array $projects): array
+    {
+        $s      = $this->structure();
+        $fields = array_filter([ProjectLinks::POST => 'project_posts', ProjectLinks::LINK => 'project_links'], $s->hasField(...));
+
+        if ($projects === [] || $fields === [] || ! $s->hasField('medium_address')) {
+            return [];
+        }
+
+        $projT = $this->modelRecords(array_values(array_unique($projects)));
+        $items = [];
+        $ids   = [];
+
+        foreach ($projects as $project) {
+            foreach ($fields as $kind => $key) {
+                foreach (array_map('intval', $projT->all($project, $s->field($key))) as $record) {
+                    $items[$project][] = [$kind, $record];
+                    $ids[]             = $record;
+                }
+            }
+        }
+
+        $mediaT = $this->modelRecords(array_values(array_unique($ids)));
+        $label  = $s->hasField('medium_label') ? $s->field('medium_label') : 0;
+        $media  = [];
+
+        foreach (array_unique($ids) as $record) {
+            $media[$record] = ['url' => (string) ($mediaT->first($record, $s->field('medium_address')) ?? ''), 'label' => $label > 0 ? (string) ($mediaT->first($record, $label) ?? '') : ''];
+        }
+
+        $out = [];
+
+        foreach ($items as $project => $list) {
+            $out[$project] = ProjectLinks::of($list, $media, home_url());
         }
 
         return $out;

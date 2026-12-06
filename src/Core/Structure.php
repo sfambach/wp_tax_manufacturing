@@ -76,7 +76,9 @@ final class Structure
         // D-1642: a position's demands — the key field, the rule and an optional value in the base unit.
         'position_demands', 'demand_field', 'demand_rule', 'demand_value',
         // D-1652: the positions fitted later; D-1653: those the finished boards are delivered without.
-        'assembly_later', 'assembly_not_supplied'];
+        'assembly_later', 'assembly_not_supplied',
+        // Stefan 06.12.: the project's posts and links (media records: address and caption), the jump from an order to them.
+        'project_posts', 'project_links', 'medium_address', 'medium_label'];
 
     /** D-954: the «Best.» values that matter here — «optional» may be left out, «nein» is never needed. */
     private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed'];

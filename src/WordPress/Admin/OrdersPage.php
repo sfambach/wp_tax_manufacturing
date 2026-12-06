@@ -17,6 +17,7 @@ use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\Positions;
+use TaxmodManufacturing\Core\ProjectLinks;
 use TaxmodManufacturing\Core\ProjectOverview;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
@@ -698,7 +699,10 @@ final class OrdersPage
 
         $statuses = $this->service->revisionStatuses(array_column($order->assemblies, 'revision'));
         $rows     = [
-            ['label' => __('Projekt', 'taxmod-manufacturing'), 'control' => $text($labels[$order->project] ?? '#' . $order->project)],
+            // Stefan 06.12. «mir fehlt der Absprungpunkt zum Beitrag … und auch zu GitHub»: the project opens its page (same area,
+            // same tab), its posts and links follow (another site or area: a new tab, D-1682).
+            ['label' => __('Projekt', 'taxmod-manufacturing'), 'control' => '<strong>' . self::linkTo(ProjectPages::projectUrl($order->project), $labels[$order->project] ?? '#' . $order->project) . '</strong>'],
+            ...self::jumpRows($this->service->projectLinks([$order->project])[$order->project] ?? []),
             ...($this->service->canKit() ? [['label' => __('Art', 'taxmod-manufacturing'), 'control' => $text($order->kit ? __('Kit', 'taxmod-manufacturing') : __('Bestücken', 'taxmod-manufacturing'))]] : []),
             ['label' => _n('Bauplan', 'Baupläne', count($order->assemblies), 'taxmod-manufacturing'), 'control' => $boardControl,
                 // D-1463: the revision's status as its first order says it, read here, kept nowhere.
@@ -872,6 +876,49 @@ final class OrdersPage
     private static function planNames(int $count): array
     {
         return array_map(static fn (int $i): string => 'revisions[' . $i . ']', range(0, $count - 1));
+    }
+
+    /**
+     * Stefan 06.12.: the rows «Beitrag» and «Links» of an order's head — each post with its editor beside it, each link (GitHub …)
+     * by its caption. Empty when the project names none.
+     *
+     * @param list<array{kind: string, label: string, url: string, post: int}> $links
+     * @return list<array{label: string, control: string}>
+     */
+    public static function jumpRows(array $links): array
+    {
+        $posts = array_values(array_filter($links, static fn (array $l): bool => $l['kind'] === ProjectLinks::POST));
+        $other = array_values(array_filter($links, static fn (array $l): bool => $l['kind'] !== ProjectLinks::POST));
+        $rows  = [];
+
+        if ($posts !== []) {
+            $rows[] = ['label' => _n('Beitrag', 'Beiträge', count($posts), 'taxmod-manufacturing'), 'control' => implode('<br>', array_map(static fn (array $l): string => self::linkTo($l['url'], $l['label'])
+                . ($l['post'] > 0 && current_user_can('edit_post', $l['post'])
+                    ? ' ' . self::iconTo(admin_url('post.php?post=' . $l['post'] . '&action=edit'), 'edit', sprintf(__('Beitrag bearbeiten: %s', 'taxmod-manufacturing'), $l['label']))
+                    : ''), $posts))];
+        }
+
+        if ($other !== []) {
+            $rows[] = ['label' => __('Links', 'taxmod-manufacturing'), 'control' => implode('<br>', array_map(static fn (array $l): string => self::linkTo($l['url'], $l['label']), $other))];
+        }
+
+        return $rows;
+    }
+
+    /** D-1680/D-1682: one link of the renderer, which decides its tab (a foreign site or another area: a new tab). */
+    public static function linkTo(string $url, string $label): string
+    {
+        return class_exists(\Taxmod\WordPress\Admin\Link::class)
+            ? \Taxmod\WordPress\Admin\Link::to($url, $label)
+            : '<a href="' . esc_url($url) . '">' . esc_html($label) . '</a>';
+    }
+
+    /** {@see self::linkTo()} as an icon square; the word is its tooltip. */
+    private static function iconTo(string $url, string $icon, string $label): string
+    {
+        return class_exists(\Taxmod\WordPress\Admin\Link::class)
+            ? \Taxmod\WordPress\Admin\Link::icon($url, $icon, $label)
+            : ListPage::iconLink($icon, $label, $url);
     }
 
     private static function headFormId(BuildOrder $order): string
