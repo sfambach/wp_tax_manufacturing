@@ -3,6 +3,7 @@
 namespace TaxmodManufacturing\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\ListPage;
+use TaxmodManufacturing\Core\ProjectLinks;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
 /**
@@ -67,11 +68,14 @@ final class ProjectPages
     /** The project's head, «Neuer Auftrag», its record in the modeller's editor, and below it its revisions and open orders. */
     public function project(int $project, string $createAction, string $revisions, string $orders): string
     {
-        $name = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
-        $form = (string) apply_filters('taxmod_record_editor', '', $project, self::projectUrl($project), [[$createAction]]);
+        $name  = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
+        // Stefan 06.12.: the project's post and links (GitHub …) as buttons beside «Neuer Auftrag», each in a new tab (D-1682).
+        $jumps = array_map(static fn (array $l): string => self::button(['label' => $l['kind'] === ProjectLinks::POST ? __('Beitrag', 'taxmod-manufacturing') . ': ' . $l['label'] : $l['label'],
+            'url' => $l['url'], 'title' => $l['url'], 'new_tab' => true]), $this->service->projectLinks([$project])[$project] ?? []);
+        $form  = (string) apply_filters('taxmod_record_editor', '', $project, self::projectUrl($project), array_values(array_filter([[$createAction], $jumps])));
 
         return ListPage::recordHead(__('Projekt', 'taxmod-manufacturing'), $name, $this->orders->url(['tab' => 'boxes']), __('Zu den Projekten', 'taxmod-manufacturing'))
-            . ($form === '' ? ListPage::toolbar([[$createAction]]) . self::editorMissing() : $form)
+            . ($form === '' ? ListPage::toolbar(array_values(array_filter([[$createAction], $jumps]))) . self::editorMissing() : $form)
             . '<h3>' . esc_html__('Revisionen', 'taxmod-manufacturing') . '</h3>' . $revisions
             . '<h3>' . esc_html__('Offene Aufträge', 'taxmod-manufacturing') . '</h3>' . $orders;
     }
