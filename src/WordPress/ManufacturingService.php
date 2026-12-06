@@ -874,7 +874,9 @@ final class ManufacturingService
         foreach ($lines as $line) {
             if ($line['qty'] > 0.0) {
                 // D-1387: a line chosen for a position keeps it, so the position counts with that material.
-                $rows[] = ['thing' => $line['thing'], 'place' => $line['from'], 'quantity' => (string) $line['qty']] + (($line['position'] ?? 0) > 0 ? ['position' => $line['position']] : []);
+                $rows[] = ['thing' => $line['thing'], 'place' => $line['from'], 'quantity' => (string) $line['qty']] + (($line['position'] ?? 0) > 0 ? ['position' => $line['position']] : [])
+                    // D-1724: pieces just cut name their lot — the stock need not look for them at the box.
+                    + (($line['lot'] ?? 0) > 0 ? ['lot' => $line['lot']] : []);
             }
         }
 
@@ -967,7 +969,7 @@ final class ManufacturingService
         if ($cuts !== []) {
             foreach ($this->bookCut($built->id, $cuts, $today) as $i => $made) {
                 if ($after[$i] > 0) {
-                    $keep[] = ['thing' => $made['thing'], 'from' => (int) $built->box, 'qty' => (float) $made['quantity'], 'position' => $after[$i]];
+                    $keep[] = ['thing' => $made['thing'], 'from' => (int) $built->box, 'qty' => (float) $made['quantity'], 'position' => $after[$i], 'lot' => $made['lot']];
                 }
             }
         }
@@ -1542,7 +1544,7 @@ final class ManufacturingService
      * back at its place, the loss per cut (D-1178, D9).
      *
      * @param list<array{from: int, thing: int, pieces: int}> $cuts
-     * @return list<array{thing: int, quantity: int}> per cut, what came into the box (D-1724: single strips for a double piece)
+     * @return list<array{thing: int, quantity: int, lot: int}> per cut, what came into the box and its lot (D-1724: single strips for a double piece)
      */
     public function bookCut(int $order, array $cuts, string $today): array
     {
@@ -1572,8 +1574,8 @@ final class ManufacturingService
         foreach (array_values($cuts) as $i => $cut) {
             $piece = is_array($answer) ? (($answer['pieces'] ?? [])[$i] ?? null) : null;
             $out[] = is_array($piece) && (int) ($piece['thing'] ?? 0) > 0
-                ? ['thing' => (int) $piece['thing'], 'quantity' => (int) ($piece['quantity'] ?? 0)]
-                : ['thing' => $cut['thing'], 'quantity' => $cut['pieces']];
+                ? ['thing' => (int) $piece['thing'], 'quantity' => (int) ($piece['quantity'] ?? 0), 'lot' => (int) ($piece['lot'] ?? 0)]
+                : ['thing' => $cut['thing'], 'quantity' => $cut['pieces'], 'lot' => 0];
         }
 
         return $out;
@@ -1629,13 +1631,20 @@ final class ManufacturingService
         if ($stock !== []) {
             foreach ($this->bookCut($order, $stock, $today) as $i => $piece) {
                 if ($for[$i] > 0) {
-                    $lines[] = ['thing' => $piece['thing'], 'from' => (int) $built->box, 'qty' => (float) $piece['quantity'], 'for' => $for[$i]];
+                    $lines[] = ['thing' => $piece['thing'], 'from' => (int) $built->box, 'qty' => (float) $piece['quantity'], 'for' => $for[$i], 'lot' => $piece['lot']];
                 }
             }
         }
 
-        if ($lines !== []) {
+        if ($lines === []) {
+            return;
+        }
+
+        try {
             $this->reserve($order, $this->forPositions($built, $lines), $today);
+        } catch (ManufacturingError $refused) {
+            // e2e 06.12.: a cut already booked must not end silently without its reservation.
+            throw $stock === [] ? $refused : ManufacturingError::cutNotReserved($refused->detail);
         }
     }
 

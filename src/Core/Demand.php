@@ -494,7 +494,7 @@ final class Demand
      * D-1724: single strips for a piece of more rows go to the positions of that piece, each as many as it needs (its
      * pieces × the rows), in list order; what is left over stays with the last. A piece no position needs gets none.
      *
-     * @param list<array{thing: int, from: int, qty: float, for: int}> $lines strips and the piece they stand in for
+     * @param list<array{thing: int, from: int, qty: float, for: int, lot?: int}> $lines strips and the piece they stand in for
      * @param array<int, array<int, float>>                            $need  piece → position → pieces
      * @param array<int, int>                                          $rows  piece → its rows
      * @return list<array{thing: int, from: int, qty: float, position: int}>
@@ -514,7 +514,7 @@ final class Demand
                 $take = $position === $last ? $left : min($left, $pieces * $per);
 
                 if ($take > 1e-9) {
-                    $out[]                         = ['thing' => $line['thing'], 'from' => $line['from'], 'qty' => $take, 'position' => $position];
+                    $out[]                         = ['thing' => $line['thing'], 'from' => $line['from'], 'qty' => $take, 'position' => $position] + (isset($line['lot']) ? ['lot' => $line['lot']] : []);
                     $left                         -= $take;
                     $need[$line['for']][$position] = max(0.0, $pieces - $take / $per);
                 }
