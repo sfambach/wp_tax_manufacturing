@@ -304,4 +304,13 @@ final class DemandTest extends TestCase
         self::assertContains(701, $assembly->leftOut());
         self::assertTrue(array_column(Demand::of([$assembly], self::POSITIONS, 1, [])[600], null, 'position')[701]['later']);
     }
+
+    public function testSingleStripsGoToThePositionsOfTheirDoublePiece(): void
+    {
+        // 2×4 (thing 24): position 1 needs 1 piece, position 2 needs 2; five 1×4 strips (thing 14) came into the box 9.
+        $out = Demand::singleStripsFor([['thing' => 14, 'from' => 9, 'qty' => 5.0, 'for' => 24]], [24 => [1 => 1.0, 2 => 2.0]], [24 => 2]);
+
+        self::assertSame([['thing' => 14, 'from' => 9, 'qty' => 2.0, 'position' => 1], ['thing' => 14, 'from' => 9, 'qty' => 3.0, 'position' => 2]], $out);
+        self::assertSame([], Demand::singleStripsFor([['thing' => 14, 'from' => 9, 'qty' => 2.0, 'for' => 99]], [24 => [1 => 1.0]], []), 'no position, nothing');
+    }
 }

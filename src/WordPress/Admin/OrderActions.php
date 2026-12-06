@@ -698,7 +698,7 @@ final class OrderActions
         }
 
         if ($cuts !== []) {
-            $this->service->bookCut($order, $cuts, $today);
+            $this->service->cutForOrder($order, $cuts, $today);
         }
 
         if ($lines !== [] && $reserve) {
