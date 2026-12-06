@@ -55,12 +55,16 @@ final class Structure
         'position_fitting', 'position_ref', 'location_project', 'assembled_revision',
         // D-1178: the pins a socket strip loses at each cut, on the material's stock record.
         'lager_thing', 'lager_cut_loss',
+        // Stiftleisten in whole strips: a strip is counted in pins only where its Lager record names a pack (D-1178).
+        'lager_pack_content',
         // D-1300: the wished date of an order; D-1304: the test steps at a revision.
         'order_due', 'revision_checks', 'check_instruction', 'check_firmware',
         // D-1393/D-1398: the pins of one piece at a BOM line (a unit value) and the amount field of a unit value.
         'position_poles', 'unit_amount',
         // D-1566: the pins of the part itself — a strip already cut to the position's length counts in pieces.
         'part_poles',
+        // D-1724: the rows of a strip — a 2×n piece can be made of single strips.
+        'part_rows',
         // D-1428: the art of an order and of its result material — «Bestücken» or «Kit».
         'order_art', 'assembled_art',
         // D-1475: the order's stopwatch — the minutes summed and since when it runs.
