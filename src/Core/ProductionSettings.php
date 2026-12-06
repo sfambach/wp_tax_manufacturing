@@ -6,7 +6,8 @@ use Taxmod\Core\Renderer\DecimalText;
 
 /**
  * The settings of «Produktion» (D-1305): how many days a build for a customer may take, per sales channel; the hourly wage and
- * the set-up time per order of the price (D-1425).
+ * the set-up time per order of the price (D-1425); the consumables per solder joint with a minimum per board and what they cover
+ * (Stefan 06.12.2026: solder, flux, power, tip wear — priced flat, not listed one by one).
  *
  * @see /mnt/project-files/taxmod-fertigung/spezifikation-fertigungsprozess.md §8b
  */
@@ -17,18 +18,28 @@ final class ProductionSettings
     /** His words 17.11. 21:41/21:43: «sagen wir hier mal 15€ soll anpassbar sein», «bereitstellung halbe stunde pro produktion». */
     public const DEFAULT_WAGE  = 15.0;
     public const DEFAULT_SETUP = 0.5;
+    /** His word 06.12.2026: «passt so» to 1 ct per solder joint, at least 0,50 € per board. */
+    public const DEFAULT_JOINT_RATE = 0.01;
+    public const DEFAULT_JOINT_MINIMUM = 0.50;
+    public const DEFAULT_CONSUMABLES = 'Lötzinn, Flussmittel, Entlötlitze, Reiniger, Strom, Spitzenabnutzung';
 
     /**
      * @param array<string, int> $deadlines channel → days
      * @param int $label D-1397: the label template a produced board is printed on when neither material nor group name one; 0 none
      * @param float $wage EUR per hour
      * @param float $setupHours hours per order
+     * @param float $jointRate EUR per solder joint
+     * @param float $jointMinimum EUR per board at least, when it has any joint
+     * @param string $consumables what the flat rate covers, in words
      */
     private function __construct(
         public readonly array $deadlines,
         public readonly int $label = 0,
         public readonly float $wage = self::DEFAULT_WAGE,
         public readonly float $setupHours = self::DEFAULT_SETUP,
+        public readonly float $jointRate = self::DEFAULT_JOINT_RATE,
+        public readonly float $jointMinimum = self::DEFAULT_JOINT_MINIMUM,
+        public readonly string $consumables = self::DEFAULT_CONSUMABLES,
     ) {
     }
 
@@ -40,6 +51,9 @@ final class ProductionSettings
             is_numeric($stored['label'] ?? null) ? max(0, (int) $stored['label']) : 0,
             is_numeric($stored['wage'] ?? null) && (float) $stored['wage'] >= 0 ? (float) $stored['wage'] : self::DEFAULT_WAGE,
             is_numeric($stored['setup'] ?? null) && (float) $stored['setup'] >= 0 ? (float) $stored['setup'] : self::DEFAULT_SETUP,
+            is_numeric($stored['joint_rate'] ?? null) && (float) $stored['joint_rate'] >= 0 ? (float) $stored['joint_rate'] : self::DEFAULT_JOINT_RATE,
+            is_numeric($stored['joint_minimum'] ?? null) && (float) $stored['joint_minimum'] >= 0 ? (float) $stored['joint_minimum'] : self::DEFAULT_JOINT_MINIMUM,
+            is_string($stored['consumables'] ?? null) ? trim($stored['consumables']) : self::DEFAULT_CONSUMABLES,
         );
     }
 
@@ -49,7 +63,7 @@ final class ProductionSettings
      * @param list<string> $channels
      * @param list<string> $days
      */
-    public static function fromRows(array $channels, array $days, int $label = 0, string $wage = '', string $setup = ''): self
+    public static function fromRows(array $channels, array $days, int $label = 0, string $wage = '', string $setup = '', string $jointRate = '', string $jointMinimum = '', ?string $consumables = null): self
     {
         $out = [];
 
@@ -68,13 +82,30 @@ final class ProductionSettings
             $out[$channel] = (int) $value;
         }
 
-        return new self($out, max(0, $label), self::amount('wage', $wage, self::DEFAULT_WAGE), self::amount('setup', $setup, self::DEFAULT_SETUP));
+        return new self($out, max(0, $label), self::amount('wage', $wage, self::DEFAULT_WAGE), self::amount('setup', $setup, self::DEFAULT_SETUP),
+            self::amount('joint_rate', $jointRate, self::DEFAULT_JOINT_RATE), self::amount('joint_minimum', $jointMinimum, self::DEFAULT_JOINT_MINIMUM),
+            $consumables === null ? self::DEFAULT_CONSUMABLES : trim($consumables));
     }
 
-    /** @return array{deadlines: array<string, int>, label: int, wage: float, setup: float} */
+    /** @return array{deadlines: array<string, int>, label: int, wage: float, setup: float, joint_rate: float, joint_minimum: float, consumables: string} */
     public function toArray(): array
     {
-        return ['deadlines' => $this->deadlines, 'label' => $this->label, 'wage' => $this->wage, 'setup' => $this->setupHours];
+        return ['deadlines' => $this->deadlines, 'label' => $this->label, 'wage' => $this->wage, 'setup' => $this->setupHours,
+            'joint_rate' => $this->jointRate, 'joint_minimum' => $this->jointMinimum, 'consumables' => $this->consumables];
+    }
+
+    /**
+     * The flat consumables of one board: joints × rate, at least the minimum; a board without joints (a kit) costs none.
+     *
+     * @return array{joints: int, rate: float, minimum: float, amount: float}|null
+     */
+    public function consumablesFor(int $joints): ?array
+    {
+        if ($joints <= 0) {
+            return null;
+        }
+
+        return ['joints' => $joints, 'rate' => $this->jointRate, 'minimum' => $this->jointMinimum, 'amount' => round(max($joints * $this->jointRate, $this->jointMinimum), 4)];
     }
 
     /** A decimal with comma or point, from 0; empty keeps the default. */

@@ -325,6 +325,13 @@ final class TestSection
         /* translators: 1: minutes, 2: wage, 3: amount */
         $lines .= '<li>' . esc_html(sprintf(__('Arbeit: %1$s min × %2$s je Stunde = %3$s', 'taxmod-manufacturing'), $number($work['minutes'] ?? 0), $money($work['wage'] ?? 0), $money($work['amount'] ?? 0))) . '</li>';
 
+        // Stefan 06.12.2026: the flat consumables per solder joint.
+        if (is_array($cost['consumables'] ?? null) && (float) ($cost['consumables']['amount'] ?? 0) > 0) {
+            $use = $cost['consumables'];
+            /* translators: 1: joints, 2: amount */
+            $lines .= '<li>' . esc_html(sprintf(__('Verbrauch: %1$d Lötstellen, pauschal = %2$s', 'taxmod-manufacturing'), (int) ($use['joints'] ?? 0), $money($use['amount']))) . '</li>';
+        }
+
         // D-1624: the test time, once the board passed.
         if (is_numeric($cost['test']['minutes'] ?? null)) {
             /* translators: 1: minutes, 2: wage, 3: amount */
