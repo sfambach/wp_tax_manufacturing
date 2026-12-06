@@ -57,9 +57,27 @@ final class CostingTest extends TestCase
         self::assertSame(15.0, ProductionSettings::fromArray([])->wage);
         self::assertSame(0.5, ProductionSettings::fromArray([])->setupHours);
         $set = ProductionSettings::fromRows([], [], 0, '17,5', '0,25');
-        self::assertSame(['deadlines' => [], 'label' => 0, 'wage' => 17.5, 'setup' => 0.25], $set->toArray());
+        self::assertSame(['deadlines' => [], 'label' => 0, 'wage' => 17.5, 'setup' => 0.25], array_slice($set->toArray(), 0, 4));
         self::assertSame(17.5, ProductionSettings::fromArray($set->toArray())->wage);
         $this->expectException(ManufacturingError::class);
         ProductionSettings::fromRows([], [], 0, 'viel');
+    }
+
+    public function testConsumablesAreALineOfTheTotal(): void
+    {
+        $use = \TaxmodManufacturing\Core\ProductionSettings::fromArray([])->consumablesFor(150);
+        $b   = Costing::perBoard(1, '2026-12-06', 1, [], [], 0.0, 15.0, 0.0, 1, [], $use);
+
+        self::assertSame(['joints' => 150, 'rate' => 0.01, 'minimum' => 0.5, 'amount' => 1.5], $b['consumables']);
+        self::assertSame(1.5, $b['total']);
+    }
+
+    public function testFewJointsCostTheMinimumAndNoneCostNothing(): void
+    {
+        $settings = \TaxmodManufacturing\Core\ProductionSettings::fromArray([]);
+
+        self::assertSame(0.5, $settings->consumablesFor(20)['amount']);
+        self::assertNull($settings->consumablesFor(0));
+        self::assertArrayNotHasKey('consumables', Costing::perBoard(1, '2026-12-06', 1, [], [], 0.0, 15.0, 0.0, 1));
     }
 }

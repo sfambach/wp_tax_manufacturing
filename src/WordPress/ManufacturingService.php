@@ -1610,7 +1610,7 @@ final class ManufacturingService
             }
 
             // D-1425: the price is read from the very lots the booking below takes, before it takes them.
-            $cost   = $made > 0 && $minutes !== null ? $this->costPerBoard($built, $made, $use, $minutes, $today) : null;
+            $cost   = $made > 0 && $minutes !== null ? $this->costPerBoard($built, $made, $use, $minutes, $today, $built->kit ? 0 : Demand::boardJoints($list, $out)) : null;
             $answer = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => $built->box, 'lines' => $use, 'title' => $built->label, 'date' => $today]);
 
             if (is_wp_error($answer)) {
@@ -1789,7 +1789,7 @@ final class ManufacturingService
      * @param array<int, float> $use thing → pieces used up
      * @return array<string, mixed>|null null when the stock does not price yet
      */
-    private function costPerBoard(BuildOrder $order, int $made, array $use, float $minutes, string $today): ?array
+    private function costPerBoard(BuildOrder $order, int $made, array $use, float $minutes, string $today, int $joints = 0): ?array
     {
         if (! $this->canPrice()) {
             return null;
@@ -1804,7 +1804,7 @@ final class ManufacturingService
         $settings = \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings();
 
         return Costing::perBoard($order->id, $today, $made, $use, (array) ($answer['parts'] ?? []), $minutes, $settings->wage, $settings->setupHours,
-            max(1, $order->count * count($order->assemblies)), array_map('floatval', (array) ($answer['scrap'] ?? [])));
+            max(1, $order->count * count($order->assemblies)), array_map('floatval', (array) ($answer['scrap'] ?? [])), $settings->consumablesFor($joints));
     }
 
     /**
@@ -3331,7 +3331,8 @@ final class ManufacturingService
         $counts  = $this->positionCounts($positions, $all);
 
         // D-1566: a part that already has the position's pins is a cut strip; it counts in pieces.
-        $poles  = Demand::withoutCutStrips($this->piecePins($all), $partOf, $this->partPins(array_values(array_unique(array_filter($partOf)))));
+        $own    = $this->partPins(array_values(array_unique(array_filter($partOf))));
+        $poles  = Demand::withoutCutStrips($this->piecePins($all), $partOf, $own);
 
         foreach ($revisions as $revision) {
             foreach ($this->positionsOf($revision) as $position) {
@@ -3342,6 +3343,8 @@ final class ManufacturingService
                     // D-1398: a line with «Polzahl» counts pieces of a strip counted in pins; the need is in pins.
                     'count'   => ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
                     'piece'   => $piece,
+                    // Stefan 06.12.: the solder joints of the line — its pins, else the part's «Polzahl», else 2 per piece.
+                    'joints'  => Demand::joints($counts[$position] ?? 1.0, $piece, $own[$partOf[$position]] ?? 0),
                     'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
@@ -3353,7 +3356,7 @@ final class ManufacturingService
         // D-1618: the packaging follows the parts list and is handled like any of its positions — no rule of its own.
         foreach ($this->packingLines($revisions) as $revision => $lines) {
             foreach ($lines as $line) {
-                $out[$revision][] = ['id' => $line['id'], 'thing' => $line['thing'], 'count' => $line['count'], 'piece' => 0, 'fitting' => '', 'ref' => ''];
+                $out[$revision][] = ['id' => $line['id'], 'thing' => $line['thing'], 'count' => $line['count'], 'piece' => 0, 'joints' => 0, 'fitting' => '', 'ref' => ''];
             }
         }
 
