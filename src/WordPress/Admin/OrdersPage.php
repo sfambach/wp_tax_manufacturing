@@ -2042,6 +2042,7 @@ final class OrdersPage
             'not_deletable'            => __('Löschen geht nur in Planung oder Bereitstellung: erst zurück nach Bereitstellung.', 'taxmod-manufacturing'),
             'bookings_left'            => __('Der Auftrag hat noch eigene Buchungen (Verbrauch, Zugang oder Ausschuss): erst stornieren, dann löschen.', 'taxmod-manufacturing'),
             'stock_refused'            => sprintf(__('Das Lager hat die Buchung abgelehnt, nichts gespeichert: %s', 'taxmod-manufacturing'), $error->detail),
+            'cut_not_reserved'         => sprintf(/* translators: %s: why the stock refused */ __('Abgelängt; die Stücke liegen im Gebinde, die Reservierung für die Position hat das Lager abgelehnt: %s', 'taxmod-manufacturing'), $error->detail),
             'assemblies_not_done'      => __('Erst wenn alle Stücke fertig sind, lässt sich der Auftrag abschließen.', 'taxmod-manufacturing'),
             'position_not_on_revision' => __('Nur optionale Positionen der Stückliste lassen sich weglassen.', 'taxmod-manufacturing'),
             'no_production_inbound'    => __('Im Lager ist kein Platz für «Wareneingang Produktion» eingestellt. Bitte unter Lager › Grundeinstellungen wählen; danach geht «Bestanden».', 'taxmod-manufacturing'),
