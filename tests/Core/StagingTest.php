@@ -158,4 +158,12 @@ final class StagingTest extends TestCase
 
         self::assertSame([51307 => [6 => 1, 5 => 2, 2 => 3]], Staging::pieces($demand, [1 => 5, 2 => 6, 3 => 2]));
     }
+
+    public function testALineNamesThePieceThePartsListAsksFor(): void
+    {
+        // Stefan 07.12. (131636): U1 asks for 1×12 (131709), a 1×40 (51307) is reserved for it; R1 is its own material.
+        $demand = [1 => [['thing' => 51307, 'position' => 131450], ['thing' => 77, 'position' => 5]], 2 => [['thing' => 88, 'position' => 6], ['thing' => 88, 'position' => 7]]];
+
+        self::assertSame([51307 => 131709], Staging::bomPieces($demand, [131450 => 131709, 5 => 77, 6 => 90, 7 => 91]), 'two pieces on one strip: the strip stays');
+    }
 }
