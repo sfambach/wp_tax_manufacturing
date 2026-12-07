@@ -112,6 +112,16 @@ final class SettingsTab
         $rows[] = ['label' => __('Bereitstellung', 'taxmod-manufacturing'), 'for' => 'taxmod-production-setup',
             'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_setup', (string) round(self::settings()->setupHours, 2), ['id' => 'taxmod-production-setup', 'size' => 6]) . ' ' . esc_html__('Stunden je Auftrag', 'taxmod-manufacturing'),
             'hint' => __('Wird auf die Stücke des Auftrags verteilt und als eigene Zeile im Preis ausgewiesen.', 'taxmod-manufacturing')];
+        // Stefan 06.12.2026: solder, flux, power, tip wear — flat per solder joint, with a minimum per board.
+        $rows[] = ['label' => __('Verbrauch je Lötstelle', 'taxmod-manufacturing'), 'for' => 'taxmod-production-joint-rate',
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_rate', (string) round(self::settings()->jointRate, 4), ['id' => 'taxmod-production-joint-rate', 'size' => 6]) . ' ' . esc_html__('€ je Lötstelle', 'taxmod-manufacturing'),
+            'hint' => __('Lötstellen je Stück = Pins der Stücklistenpositionen (sonst Polzahl des Teils, sonst 2 je Teil). Kits haben keinen Verbrauch. Gilt ab dem nächsten Abschluss.', 'taxmod-manufacturing')];
+        $rows[] = ['label' => __('Mindestverbrauch', 'taxmod-manufacturing'), 'for' => 'taxmod-production-joint-minimum',
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_minimum', (string) round(self::settings()->jointMinimum, 2), ['id' => 'taxmod-production-joint-minimum', 'size' => 6]) . ' ' . esc_html__('€ je Stück', 'taxmod-manufacturing'),
+            'hint' => __('Mindestbetrag je bestücktem Stück, wenn die Lötstellen weniger ergeben.', 'taxmod-manufacturing')];
+        $rows[] = ['label' => __('Im Verbrauch enthalten', 'taxmod-manufacturing'), 'for' => 'taxmod-production-consumables',
+            'control' => ListPage::field(InputKind::Line, 'taxmod_production_consumables', self::settings()->consumables, ['id' => 'taxmod-production-consumables', 'size' => 60]),
+            'hint' => __('Erscheint im Angebotstext beim Verbrauchsmaterial (Platzhalter {verbrauch_inhalt}).', 'taxmod-manufacturing')];
 
         $stock = class_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class) && method_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class, 'url')
             ? ' <a href="' . esc_url(\TaxmodStock\WordPress\Admin\SettingsPage::url()) . '">' . esc_html__('Zu den Grundeinstellungen des Lagers', 'taxmod-manufacturing') . '</a>'
@@ -142,11 +152,13 @@ final class SettingsTab
 
         try {
             update_option(self::OPTION, ProductionSettings::fromRows(array_values($channels), array_values($days), absint($post['taxmod_production_label'] ?? 0),
-                $amount((string) ($post['taxmod_production_wage'] ?? '')), $amount((string) ($post['taxmod_production_setup'] ?? '')))->toArray(), false);
+                $amount((string) ($post['taxmod_production_wage'] ?? '')), $amount((string) ($post['taxmod_production_setup'] ?? '')),
+                $amount((string) ($post['taxmod_production_joint_rate'] ?? '')), $amount((string) ($post['taxmod_production_joint_minimum'] ?? '')),
+                isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null)->toArray(), false);
         } catch (ManufacturingError $e) {
             $message = $e->reason === 'not_an_amount'
                 /* translators: %s: the setting and the value given */
-                ? __('Stundenlohn und Bereitstellung sind Zahlen ab 0, z. B. 15 oder 0,5 (%s).', 'taxmod-manufacturing')
+                ? __('Stundenlohn, Bereitstellung und Verbrauch sind Zahlen ab 0, z. B. 15, 0,5 oder 0,01 (%s).', 'taxmod-manufacturing')
                 /* translators: %s: the channel and the value given */
                 : __('Die Frist muss eine ganze Zahl von Tagen ab 0 sein (%s).', 'taxmod-manufacturing');
             set_transient(self::ERROR . get_current_user_id(), sprintf($message, $e->detail), 60);

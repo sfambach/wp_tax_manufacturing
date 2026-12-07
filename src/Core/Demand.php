@@ -491,6 +491,38 @@ final class Demand
     }
 
     /**
+     * Stefan 06.12.2026: the solder joints of one BOM line — a line counted in pins (`$piece` > 0) has as many joints as pins;
+     * else its pieces times the part's own pins («Polzahl»), and 2 per piece where none is known (a resistor).
+     */
+    public static function joints(float $count, int $piece, int $partPins): int
+    {
+        if ($piece > 0) {
+            return (int) round($count * $piece);
+        }
+
+        return (int) round($count * ($partPins > 0 ? $partPins : 2));
+    }
+
+    /**
+     * The solder joints of one board: every line that is fitted — not left out, not «nicht bestücken»/«extern», not packaging.
+     *
+     * @param list<array{id: int, thing: int, fitting: string, joints?: int}> $positions
+     * @param list<int> $unused
+     */
+    public static function boardJoints(array $positions, array $unused): int
+    {
+        $sum = 0;
+
+        foreach ($positions as $position) {
+            if ($position['thing'] > 0 && $position['fitting'] !== 'no' && ! in_array($position['id'], $unused, true)) {
+                $sum += (int) ($position['joints'] ?? 0);
+            }
+        }
+
+        return $sum;
+    }
+
+    /**
      * D-1724: single strips for a piece of more rows go to the positions of that piece, each as many as it needs (its
      * pieces × the rows), in list order; what is left over stays with the last. A piece no position needs gets none.
      *

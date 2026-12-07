@@ -305,6 +305,26 @@ final class DemandTest extends TestCase
         self::assertTrue(array_column(Demand::of([$assembly], self::POSITIONS, 1, [])[600], null, 'position')[701]['later']);
     }
 
+    public function testJointsArePinsElsePolzahlElseTwo(): void
+    {
+        self::assertSame(24, Demand::joints(2.0, 12, 0));
+        self::assertSame(32, Demand::joints(2.0, 0, 16));
+        self::assertSame(6, Demand::joints(3.0, 0, 0));
+    }
+
+    public function testBoardJointsSkipLeftOutNotFittedAndPackaging(): void
+    {
+        $list = [
+            ['id' => 1, 'thing' => 10, 'fitting' => '', 'joints' => 20],
+            ['id' => 2, 'thing' => 11, 'fitting' => 'no', 'joints' => 8],
+            ['id' => 3, 'thing' => 12, 'fitting' => 'optional', 'joints' => 4],
+            ['id' => 4, 'thing' => 13, 'fitting' => '', 'joints' => 0],
+        ];
+
+        self::assertSame(24, Demand::boardJoints($list, []));
+        self::assertSame(20, Demand::boardJoints($list, [3]));
+    }
+
     public function testSingleStripsGoToThePositionsOfTheirDoublePiece(): void
     {
         // 2×4 (thing 24): position 1 needs 1 piece, position 2 needs 2; five 1×4 strips (thing 14) came into the box 9.

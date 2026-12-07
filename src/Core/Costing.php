@@ -11,6 +11,7 @@ namespace TaxmodManufacturing\Core;
  *   P["Teile: Menge × Stückpreis des verbrauchten Postens"] --> T["Summe je Platine"]
  *   S["Bereitstellung: Stunden × Lohn ÷ Platinen des Auftrags"] --> T
  *   W["Arbeit: Minuten ÷ 60 × Lohn"] --> T
+ *   V["Verbrauch: Lötstellen × Satz, mindestens Mindestbetrag"] --> T
  *   X["Ausschuss (nicht eingerechnet, INF-132)"] -.-> T
  * ```
  *
@@ -29,9 +30,11 @@ final class Costing
      *        completions add up to it once»)
      * @return array{order: int, date: string, parts: list<array{thing: int, quantity: float, unit_price: ?float, source: string}>,
      *         parts_total: float, complete: bool, setup: array{hours: float, wage: float, divisor: int, amount: float},
-     *         work: array{minutes: float, wage: float, amount: float}, scrap: list<array{thing: int, quantity: float}>, total: float}
+     *         work: array{minutes: float, wage: float, amount: float}, consumables?: array{joints: int, rate: float, minimum: float, amount: float},
+     *         scrap: list<array{thing: int, quantity: float}>, total: float}
+     * @param array{joints: int, rate: float, minimum: float, amount: float}|null $consumables the flat consumables per board (Stefan 06.12.)
      */
-    public static function perBoard(int $order, string $date, int $boards, array $consumed, array $prices, float $minutes, float $wage, float $setupHours, int $share, array $scrap = []): array
+    public static function perBoard(int $order, string $date, int $boards, array $consumed, array $prices, float $minutes, float $wage, float $setupHours, int $share, array $scrap = [], ?array $consumables = null): array
     {
         if ($boards < 1 || $share < 1) {
             throw ManufacturingError::notReadyToFinish($boards, 0);
@@ -56,6 +59,8 @@ final class Costing
         $setup = ['hours' => $setupHours, 'wage' => $wage, 'divisor' => $share, 'amount' => $setupHours * $wage / $share];
         $work  = ['minutes' => $minutes, 'wage' => $wage, 'amount' => $minutes / 60 * $wage];
 
+        $use = $consumables === null ? 0.0 : (float) $consumables['amount'];
+
         return [
             'order'       => $order,
             'date'        => $date,
@@ -64,8 +69,9 @@ final class Costing
             'complete'    => $complete,
             'setup'       => ['amount' => round($setup['amount'], 4)] + $setup,
             'work'        => ['amount' => round($work['amount'], 4)] + $work,
+        ] + ($consumables === null ? [] : ['consumables' => $consumables]) + [
             'scrap'       => array_values(array_map(static fn (int $thing, float $n): array => ['thing' => $thing, 'quantity' => $n], array_keys($scrap), $scrap)),
-            'total'       => round($total + $setup['amount'] + $work['amount'], 4),
+            'total'       => round($total + $setup['amount'] + $work['amount'] + $use, 4),
         ];
     }
 
