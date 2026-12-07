@@ -311,4 +311,36 @@ final class Staging
 
         return $out;
     }
+
+    /**
+     * Stefan 07.12. «in der Bereitstellung auch das richtige Material»: a material line whose positions all ask for another
+     * piece in the parts list (a 1×40 reserved for U1 «2 × 1×12») names that piece — the strip it comes from stays the line's
+     * material for the numbers and the rows below.
+     *
+     * @param array<int, list<array{thing: int, position: int}>> $demand assembly → rows
+     * @param array<int, int>                                     $bomOf  position → material of the parts list
+     * @return array<int, int> line material → the piece the parts list asks for
+     */
+    public static function bomPieces(array $demand, array $bomOf): array
+    {
+        $seen = [];
+
+        foreach ($demand as $rows) {
+            foreach ($rows as $row) {
+                $seen[$row['thing']][$bomOf[$row['position']] ?? 0] = true;
+            }
+        }
+
+        $out = [];
+
+        foreach ($seen as $thing => $asked) {
+            $only = array_keys($asked);
+
+            if (count($only) === 1 && $only[0] > 0 && $only[0] !== $thing) {
+                $out[$thing] = $only[0];
+            }
+        }
+
+        return $out;
+    }
 }

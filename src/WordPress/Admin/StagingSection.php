@@ -133,6 +133,16 @@ final class StagingSection
             }
         }
 
+        $bomOf = [];
+
+        foreach ($plain as $positions) {
+            foreach ($positions as $position) {
+                $bomOf[(int) $position['id']] = (int) $position['thing'];
+            }
+        }
+
+        $this->bomPieces = Staging::bomPieces($demand, $bomOf);
+        array_push($ids, ...array_values($this->bomPieces));
         $missingIds = array_values(array_diff(array_unique(array_filter([...$ids, ...array_column($cutList, 'thing'), ...array_column($cutList, 'place')])), array_keys($labels)));
         $labels    += $missingIds === [] ? [] : $this->service->labelsOf($missingIds);
         [$refs, $first, $piece, $base, $pieces] = $this->positions($demand, $plain);
@@ -285,6 +295,9 @@ final class StagingSection
     /** @var array<int, array{announced: float, drafted: float, ordered: float}> Stefan 07.12.: thing → what purchasing holds for the order */
     private array $supply = [];
 
+    /** @var array<int, int> line material → the piece the parts list asks for ({@see Staging::bomPieces()}) */
+    private array $bomPieces = [];
+
     /** Stefan 22.11. (Atari): «davon 2 für Auftrag 68478» — why what lies in the box is not this order's. */
     private function takenBy(int $thing): string
     {
@@ -310,7 +323,8 @@ final class StagingSection
             $this->deferTick($line['thing']),
             // Live-Check 37 (1137 px): the note why the box lacks it stands under the material, where text wraps; in the number
             // column it widened the table past the screen and pushed the row buttons out of sight.
-            '<strong>' . $this->part($line['thing'], $labels, $order) . '</strong>' . ($refs === [] ? '' : ' <span class="description">' . esc_html(implode(', ', $refs)) . '</span>')
+            '<strong>' . $this->part($this->bomPieces[$line['thing']] ?? $line['thing'], $labels, $order) . '</strong>' . ($refs === [] ? '' : ' <span class="description">' . esc_html(implode(', ', $refs)) . '</span>')
+                . $this->fromStrip($line['thing'], $labels, $order)
                 . ($line['missing'] > 1e-9 ? $this->takenBy($line['thing']) : ''),
             '',
             '<strong>' . esc_html($this->count($line['needed'])) . '</strong>',
@@ -909,6 +923,20 @@ final class StagingSection
      *
      * @param array<int, string> $labels
      */
+    /** Stefan 07.12.: under the piece of the parts list, the strip it is taken from; the numbers of the line count that strip. */
+    private function fromStrip(int $thing, array $labels, BuildOrder $order): string
+    {
+        if (! isset($this->bomPieces[$thing])) {
+            return '';
+        }
+
+        return '<br><span class="description">' . sprintf(
+            /* translators: %s: the strip the piece is taken from */
+            esc_html__('aus %s (Mengen in diesen Leisten)', 'taxmod-manufacturing'),
+            $this->part($thing, $labels, $order)
+        ) . '</span>';
+    }
+
     private function part(int $thing, array $labels, BuildOrder $order): string
     {
         $name = esc_html($labels[$thing] ?? '#' . $thing);

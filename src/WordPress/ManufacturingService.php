@@ -787,8 +787,9 @@ final class ManufacturingService
     }
 
     /**
-     * D-1724: per position assigned single strips of its own length for a piece of more rows (2×40 from 2 × 1×40), the pieces
-     * one strip gives (½) — read only when some position is assigned another material (CD-7).
+     * D-1724: per position assigned another strip, the pieces one strip of it gives — single strips for a piece of more rows
+     * (2×40 from 2 × 1×40: ½), a longer strip reserved before the staging cut it (1×40 for 1×12: 3) — read only when some
+     * position is assigned another material (CD-7).
      *
      * @param array<int, list<array<string, mixed>>> $lists revision → positions
      * @param array<int, int> $assigned position → material
@@ -819,9 +820,8 @@ final class ManufacturingService
         $partOf  = array_intersect_key($assigned, $own);
         $piece   = array_filter(array_map(static fn (int $thing): int => $pins[$thing] ?? 0, $own));
         $pRows   = array_map(static fn (int $thing): int => $rows[$thing] ?? 1, $own);
-        // D-1724, Prüftor 06.12.: only a strip of the piece's own length stands in uncut (2×40 from 2 × 1×40); a longer one is
-        // cut in the staging first ({@see reserve()}), so nothing is used up whole.
-        $piece   = array_filter($piece, static fn (int $p, int $position): bool => intdiv($p, max(1, $pRows[$position] ?? 1)) === intdiv($pins[$partOf[$position]] ?? 0, max(1, $rows[$partOf[$position]] ?? 1)), ARRAY_FILTER_USE_BOTH);
+        // D-1724: new choices of a longer strip are cut in the staging first ({@see reserve()}); a longer strip still reserved
+        // for a position from before (Stefan 07.12., 131636: 1×40 for 2 × 1×12) counts the pieces it gives, not one per piece.
 
         return Demand::piecesPerStrip($piece, $pRows, $partOf, $pins, $rows, [], []);
     }
