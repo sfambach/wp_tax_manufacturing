@@ -1704,10 +1704,16 @@ final class OrdersPage
                 $page  = ProjectPages::revisionUrl($r['revision']);
                 ++$count;
                 // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: project and revision open here, never in the model.
+                // Stefan 07.12.: the revision leads as the link; on a project's page its own project is no column.
+                $cells = ['<a href="' . esc_url($page) . '">' . esc_html($r['revision_label']) . '</a>'];
+
+                if ($onlyProject === 0) {
+                    $cells[] = '<a href="' . esc_url(ProjectPages::projectUrl($project)) . '">' . esc_html($this->projects[$project] ?? '#' . $project) . '</a>';
+                }
+
                 $rows .= ListPage::row('taxmod-mf-revisions', (string) $r['revision'], [
-                    '<a href="' . esc_url(ProjectPages::projectUrl($project)) . '">' . esc_html($this->projects[$project] ?? '#' . $project) . '</a>',
+                    ...$cells,
                     esc_html($r['board_label']),
-                    '<a href="' . esc_url($page) . '">' . esc_html($r['revision_label']) . '</a>',
                     // Stefan 29.11.: a material opens in the Lager module, never in the model.
                     $made === 0 ? esc_html__('nein', 'taxmod-manufacturing')
                         : ($open === null ? esc_html__('ja', 'taxmod-manufacturing') : '<a href="' . esc_url($open) . '">' . esc_html__('ja', 'taxmod-manufacturing') . '</a>'),
@@ -1716,16 +1722,16 @@ final class OrdersPage
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="6">' . esc_html__('Keine Revisionen. Eine Revision entsteht am Bauplan eines Projekts.', 'taxmod-manufacturing') . '</td></tr>';
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="' . ($onlyProject === 0 ? 6 : 5) . '">' . esc_html__('Keine Revisionen. Eine Revision entsteht am Bauplan eines Projekts.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
         return ListPage::listBar(sprintf(_n('%d Revision', '%d Revisionen', $count, 'taxmod-manufacturing'), $count))
-            . ListPage::table([
-            [__('Projekt', 'taxmod-manufacturing')],
-            [__('Bauplan', 'taxmod-manufacturing')],
+            . ListPage::table(array_values(array_filter([
             [__('Revision', 'taxmod-manufacturing')],
+            $onlyProject === 0 ? [__('Projekt', 'taxmod-manufacturing')] : null,
+            [__('Bauplan', 'taxmod-manufacturing')],
             [__('Platine', 'taxmod-manufacturing'), '6em'],
-        ], $rows);
+        ])), $rows);
     }
 
     private function pages(): ProjectPages
