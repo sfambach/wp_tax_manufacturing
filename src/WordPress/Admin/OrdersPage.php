@@ -567,7 +567,7 @@ final class OrdersPage
 
             // His word 2026-11-15 «die platine wird auch nicht aufgelistet»: the bare board heads the list; it is always built.
             if (isset($all[0]) && $all[0]['position'] === 0) {
-                $list .= '<tr><th scope="row" class="check-column"><input type="checkbox" checked disabled></th><td>' . esc_html(sprintf(__('Bauplan: %s', 'taxmod-manufacturing'), $boards[$assembly->revision] ?? '#' . $assembly->revision))
+                $list .= '<tr><th scope="row" class="check-column"><span class="dashicons dashicons-yes" role="img" aria-label="' . esc_attr__('wird immer gebaut', 'taxmod-manufacturing') . '"></span></th><td>' . esc_html(sprintf(__('Bauplan: %s', 'taxmod-manufacturing'), $boards[$assembly->revision] ?? '#' . $assembly->revision))
                     . '</td><td>' . esc_html($miss($all[0], 0)) . '</td><td></td></tr>';
                 $count++;
             }
@@ -640,7 +640,7 @@ final class OrdersPage
             $live     = $can && ! $scrap['cancelled'];
             $open    += $live ? 1 : 0;
             $items   .= '<li>'
-                . ($live && $many ? '<input type="checkbox" name="scrap_deal[]" value="' . esc_attr((string) $scrap['deal']) . '" form="' . esc_attr($form) . '" aria-label="' . esc_attr__('Auswählen', 'taxmod-manufacturing') . '"> ' : '')
+                . ($live && $many ? ListPage::field(InputKind::Tick, 'scrap_deal[]', (string) $scrap['deal'], ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) . ' ' : '')
                 . '<strong>' . esc_html(ListPage::dateCell($scrap['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($scrap['date'])) : $scrap['date']) . ':</strong> '
                 . esc_html($parts($scrap['lines']) . ($scrap['reason'] === '' ? '' : ' · ' . $scrap['reason']))
                 . ($replaced > 0.0 ? ' · ' . esc_html(sprintf(__('Ersatz %s umgebucht', 'taxmod-manufacturing'), ListPage::number($replaced))) : '')
@@ -1378,7 +1378,7 @@ final class OrdersPage
 
         return '<table class="taxmod-mf-scrap-lines"><thead><tr><th>' . esc_html__('Anzahl', 'taxmod-manufacturing') . '</th><th>' . esc_html__('Grund', 'taxmod-manufacturing') . '</th></tr></thead><tbody>' . $lines . '</tbody></table>'
             . '<p class="description">' . esc_html__('Je Grund eine Zeile; leere Zeilen zählen nicht. «Bestückt» bleibt, wie es ist.', 'taxmod-manufacturing') . '</p>'
-            . '<p><label><input type="checkbox" name="replace" value="1" form="' . esc_attr($form) . '"' . ($replace ? ' checked' : '') . '> '
+            . '<p><label>' . ListPage::field(InputKind::Tick, 'replace', '1', ['form' => $form, 'checked' => $replace]) . ' '
             . esc_html($outside === null
                 ? __('Ersatz aus dem Lager ins Gebinde umbuchen', 'taxmod-manufacturing')
                 : sprintf(__('Ersatz aus dem Lager ins Gebinde umbuchen (außerhalb des Gebindes: %s)', 'taxmod-manufacturing'), ListPage::number($outside))) . '</label></p>'
