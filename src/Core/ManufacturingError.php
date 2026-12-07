@@ -209,6 +209,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('stock_refused', $message);
     }
 
+    /** D-1724 (e2e 06.12.): the strips were cut, the reservation of the pieces for the position was refused. */
+    public static function cutNotReserved(string $message): self
+    {
+        return new self('cut_not_reserved', $message);
+    }
+
     public static function assembliesNotDone(int $order): self
     {
         return new self('assemblies_not_done', (string) $order);

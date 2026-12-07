@@ -15,6 +15,7 @@ use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\OrderChanges;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\PositionCounts;
+use TaxmodManufacturing\Core\ProjectLinks;
 use TaxmodManufacturing\Core\RevisionStatus;
 use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
@@ -268,10 +269,47 @@ final class ManufacturingService
         }
 
         try {
-            $this->stock()->reorder($lines, null, sprintf(__('Bedarf %s', 'taxmod-manufacturing'), $built->label));
+            // Stefan 07.12.: the order is the positions' Bezug, so the staging sees them announced, ordered, received.
+            $this->stock()->reorder($lines, null, sprintf(__('Bedarf %s', 'taxmod-manufacturing'), $built->label), $order);
         } catch (\RuntimeException $error) {
             throw ManufacturingError::stockRefused($error->getMessage());
         }
+    }
+
+    /**
+     * Stefan 07.12. «dann weiß ich, wie weit jeder Auftrag ist»: what purchasing holds for this order per material — announced
+     * (in a demand), in a supplier's draft, ordered and not yet received. Empty while the stock does not say.
+     *
+     * @return array<int, array{announced: float, drafted: float, ordered: float}> thing → quantities
+     */
+    public function supplyOf(int $order): array
+    {
+        if (! has_filter(self::SUPPLY_FILTER)) {
+            return [];
+        }
+
+        $answer = apply_filters(self::SUPPLY_FILTER, null, ['references' => [$order]]);
+        $out    = [];
+
+        foreach (is_array($answer) && is_array($answer[$order] ?? null) ? $answer[$order] : [] as $thing => $stages) {
+            if ((int) $thing > 0 && is_array($stages)) {
+                $out[(int) $thing] = ['announced' => (float) ($stages['announced'] ?? 0), 'drafted' => (float) ($stages['drafted'] ?? 0), 'ordered' => (float) ($stages['ordered'] ?? 0)];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Stefan 07.12.: the box a build order collects into — the goods receipt proposes it for what was bought for the order. */
+    public function boxOf(int $order): int
+    {
+        $s = $this->structure();
+
+        if (! $s->hasNode('order') || ! $this->table('order')->has($order)) {
+            return 0;
+        }
+
+        return (int) ($this->order($order)->box ?? 0);
     }
 
     /** D-1596: the stock module's «Zerlegen» of this lot at this place, opened; null while the stock module offers none. */
@@ -516,6 +554,8 @@ final class ManufacturingService
 
     /** D-1301: reservations with the order as subject (D-1083), and «Box leer räumen». */
     public const RESERVE_FILTER      = 'taxmod_stock_reserve';
+    /** Stefan 07.12.: per Bezug and thing what is announced, in a supplier's draft and ordered (Lager). */
+    public const SUPPLY_FILTER       = 'taxmod_stock_supply_of';
     public const RESERVATIONS_FILTER = 'taxmod_stock_reservations_of';
     public const RETURN_FILTER       = 'taxmod_stock_book_return';
 
@@ -739,10 +779,51 @@ final class ManufacturingService
     public function assignedLists(BuildOrder $order, array $lists, ?array $assigned = null, bool $fit = true): array
     {
         $assigned ??= $this->assignments([$order->id])[$order->id] ?? [];
-        $lists      = Demand::withAssigned($lists, array_map(static fn (array $rows): int => (int) ($rows[0]['thing'] ?? 0), $assigned));
+        $things     = array_map(static fn (array $rows): int => (int) ($rows[0]['thing'] ?? 0), $assigned);
+        $lists      = Demand::withAssigned($lists, $things, $this->assignedStrips($lists, $things));
 
         // D-1642: a position with demands takes what fits them from the box; lists of many orders do it once with fittingLists().
         return $fit && self::hasDemands($lists) ? ($this->fittingLists([$order->id => $lists], [$order->id => $this->presentIn($order->box)])[$order->id] ?? $lists) : $lists;
+    }
+
+    /**
+     * D-1724: per position assigned single strips of its own length for a piece of more rows (2×40 from 2 × 1×40), the pieces
+     * one strip gives (½) — read only when some position is assigned another material (CD-7).
+     *
+     * @param array<int, list<array<string, mixed>>> $lists revision → positions
+     * @param array<int, int> $assigned position → material
+     * @return array<int, int> position → pieces per strip
+     */
+    private function assignedStrips(array $lists, array $assigned): array
+    {
+        $own = [];
+
+        foreach ($lists as $positions) {
+            foreach ($positions as $position) {
+                $to = $assigned[(int) $position['id']] ?? 0;
+
+                // A piece already counted in pins (D-1398) or whole strips (#206) is not a length material.
+                if ($to > 0 && $to !== (int) $position['thing'] && (int) ($position['piece'] ?? 0) === 0 && (int) ($position['cut'] ?? 0) === 0) {
+                    $own[(int) $position['id']] = (int) $position['thing'];
+                }
+            }
+        }
+
+        if ($own === []) {
+            return [];
+        }
+
+        $both    = array_values(array_unique([...array_values($own), ...array_values(array_intersect_key($assigned, $own))]));
+        $pins    = $this->partPins($both);
+        $rows    = $this->partRows($both);
+        $partOf  = array_intersect_key($assigned, $own);
+        $piece   = array_filter(array_map(static fn (int $thing): int => $pins[$thing] ?? 0, $own));
+        $pRows   = array_map(static fn (int $thing): int => $rows[$thing] ?? 1, $own);
+        // D-1724, Prüftor 06.12.: only a strip of the piece's own length stands in uncut (2×40 from 2 × 1×40); a longer one is
+        // cut in the staging first ({@see reserve()}), so nothing is used up whole.
+        $piece   = array_filter($piece, static fn (int $p, int $position): bool => intdiv($p, max(1, $pRows[$position] ?? 1)) === intdiv($pins[$partOf[$position]] ?? 0, max(1, $rows[$partOf[$position]] ?? 1)), ARRAY_FILTER_USE_BOTH);
+
+        return Demand::piecesPerStrip($piece, $pRows, $partOf, $pins, $rows, [], []);
     }
 
     /**
@@ -827,12 +908,15 @@ final class ManufacturingService
     public function reserve(int $order, array $lines, string $today): void
     {
         $built = $this->order($order);
+        $lines = $this->cutInstead($built, $lines, $today);
         $rows  = [];
 
         foreach ($lines as $line) {
             if ($line['qty'] > 0.0) {
                 // D-1387: a line chosen for a position keeps it, so the position counts with that material.
-                $rows[] = ['thing' => $line['thing'], 'place' => $line['from'], 'quantity' => (string) $line['qty']] + (($line['position'] ?? 0) > 0 ? ['position' => $line['position']] : []);
+                $rows[] = ['thing' => $line['thing'], 'place' => $line['from'], 'quantity' => (string) $line['qty']] + (($line['position'] ?? 0) > 0 ? ['position' => $line['position']] : [])
+                    // D-1724: pieces just cut name their lot — the stock need not look for them at the box.
+                    + (($line['lot'] ?? 0) > 0 ? ['lot' => $line['lot']] : []);
             }
         }
 
@@ -851,6 +935,86 @@ final class ManufacturingService
         if (is_wp_error($answer)) {
             throw ManufacturingError::stockRefused($answer->get_error_message());
         }
+    }
+
+    /**
+     * D-1724, Prüftor 06.12.: a longer strip chosen for a position of a length material («U1 · 1×12 · 2» from a 1×40) is not
+     * reserved whole — the staging cuts it at once (D-1328 «Ablängen»): the strip leaves, the pieces the position still
+     * needs come into the order's box, the rest stays as its own length (D-1596). Every other line is handed back as it is.
+     * A longer single strip for a piece of more rows is cut into single pieces of the piece's columns (D-1724, e2e 06.12.),
+     * which are reserved for the position in the box.
+     *
+     * @param list<array{thing: int, from: int, qty: float, position?: int}> $lines
+     * @return list<array{thing: int, from: int, qty: float, position?: int}> the lines still to reserve
+     */
+    private function cutInstead(BuildOrder $built, array $lines, string $today): array
+    {
+        $chosen = array_filter($lines, static fn (array $line): bool => ($line['position'] ?? 0) > 0 && $line['qty'] > 0.0);
+
+        if ($chosen === [] || $built->box === null || ! $this->canCut()) {
+            return $lines;
+        }
+
+        $own = [];
+        $need = [];
+
+        foreach ($this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies)) as $positions) {
+            foreach ($positions as $position) {
+                $own[(int) $position['id']]  = (int) $position['thing'];
+                $need[(int) $position['id']] = (int) ($position['piece'] ?? 0) === 0 && (int) ($position['cut'] ?? 0) === 0 ? (float) $position['count'] * $built->count : 0.0;
+            }
+        }
+
+        $things = array_values(array_unique([...array_values($own), ...array_column($chosen, 'thing')]));
+        $pins   = $this->partPins($things);
+        $rows   = $this->partRows($things);
+        [$loss] = $this->stripStock(array_values(array_unique(array_column($chosen, 'thing'))));
+        $keep   = [];
+        $cuts   = [];
+        $after  = [];
+
+        foreach ($lines as $i => $line) {
+            $position = (int) ($line['position'] ?? 0);
+            $piece    = $own[$position] ?? 0;
+            $per      = isset($chosen[$i]) && $piece > 0 && $piece !== $line['thing'] && ($need[$position] ?? 0.0) > 0.0
+                ? Demand::piecesPerStrip([$position => $pins[$piece] ?? 0], [$position => $rows[$piece] ?? 1], [$position => $line['thing']], $pins, $rows, [], $loss)[$position] ?? 0.0
+                : 0.0;
+            $whole    = $per > 0.0 && intdiv($pins[$piece] ?? 0, max(1, $rows[$piece] ?? 1)) === intdiv($pins[$line['thing']] ?? 0, max(1, $rows[$line['thing']] ?? 1));
+
+            if ($per <= 0.0 || $whole) {
+                $keep[] = $line;
+                continue;
+            }
+
+            // D-1724: a single strip for a piece of more rows is cut into single pieces (2×4 from 1×40), reserved for the position.
+            $single = ($rows[$piece] ?? 1) !== ($rows[$line['thing']] ?? 1);
+            $pieces = (int) min(floor($line['qty'] * $per + 1e-9), ceil($need[$position] - 1e-9));
+            $source = null;
+
+            foreach ($this->cutSources([$piece => (float) $pieces], $built->box)[$piece] ?? [] as $candidate) {
+                if ($candidate['thing'] === $line['thing'] && $candidate['place'] === $line['from'] && ($candidate['single'] > 0) === $single) {
+                    $source = $candidate;
+                    break;
+                }
+            }
+
+            if ($source === null || $pieces < 1) {
+                throw ManufacturingError::stockRefused(__('Aus dieser Leiste kann hier nicht abgelängt werden: bitte im Lager zerlegen.', 'taxmod-manufacturing'));
+            }
+
+            $cuts[]  = ['from' => $source['lot'], 'thing' => $piece, 'pieces' => $pieces];
+            $after[] = $single ? $position : 0;
+        }
+
+        if ($cuts !== []) {
+            foreach ($this->bookCut($built->id, $cuts, $today) as $i => $made) {
+                if ($after[$i] > 0) {
+                    $keep[] = ['thing' => $made['thing'], 'from' => (int) $built->box, 'qty' => (float) $made['quantity'], 'position' => $after[$i], 'lot' => $made['lot']];
+                }
+            }
+        }
+
+        return $keep;
     }
 
     /** «Box leer räumen» (his word 11.11.): everything in the box goes back to where it came from, one transfer. */
@@ -1382,7 +1546,8 @@ final class ManufacturingService
      * Longer strips a missing strip can be cut from, asked once for all (CD-7); the stock module decides what is the same kind.
      *
      * @param array<int, float> $needs thing → pieces missing
-     * @return array<int, list<array{thing: int, pins: int, lot: int, place: int, left: float}>> missing thing → sources
+     * @return array<int, list<array{thing: int, pins: int, lot: int, place: int, left: float, single: int, whole: bool}>> missing thing →
+     *         sources; `single` > 0 (D-1724): single strips, that many per piece (2×4 from 1×40), `whole`: of the piece's length, uncut
      */
     public function cutSources(array $needs, int $box): array
     {
@@ -1396,8 +1561,18 @@ final class ManufacturingService
         foreach (is_array($answer) ? $answer : [] as $thing => $sources) {
             foreach (is_array($sources) ? $sources : [] as $source) {
                 if (is_array($source) && isset($source['thing'], $source['lot'], $source['place'])) {
-                    $out[(int) $thing][] = ['thing' => (int) $source['thing'], 'pins' => (int) ($source['pins'] ?? 0), 'lot' => (int) $source['lot'], 'place' => (int) $source['place'], 'left' => (float) ($source['left'] ?? 0)];
+                    $out[(int) $thing][] = ['thing' => (int) $source['thing'], 'pins' => (int) ($source['pins'] ?? 0), 'lot' => (int) $source['lot'], 'place' => (int) $source['place'], 'left' => (float) ($source['left'] ?? 0), 'single' => (int) ($source['single'] ?? 0), 'whole' => false];
                 }
+            }
+        }
+
+        $single = array_keys(array_filter($out, static fn (array $sources): bool => array_filter(array_column($sources, 'single')) !== []));
+        $pins   = $single === [] ? [] : $this->partPins($single);
+
+        foreach ($single as $thing) {
+            foreach ($out[$thing] as $i => $source) {
+                // D-1724: single strips of the piece's own columns stand in uncut (2×40 from 2 × 1×40).
+                $out[$thing][$i]['whole'] = $source['single'] > 0 && $source['pins'] * $source['single'] === ($pins[$thing] ?? 0);
             }
         }
 
@@ -1409,8 +1584,9 @@ final class ManufacturingService
      * back at its place, the loss per cut (D-1178, D9).
      *
      * @param list<array{from: int, thing: int, pieces: int}> $cuts
+     * @return list<array{thing: int, quantity: int, lot: int}> per cut, what came into the box and its lot (D-1724: single strips for a double piece)
      */
-    public function bookCut(int $order, array $cuts, string $today): void
+    public function bookCut(int $order, array $cuts, string $today): array
     {
         $built = $this->order($order);
 
@@ -1422,7 +1598,7 @@ final class ManufacturingService
             throw ManufacturingError::stockRefused(__('Das Lager bietet das Ablängen noch nicht an.', 'taxmod-manufacturing'));
         }
 
-        $answer = apply_filters(self::CUT_FILTER, null, ['reference' => $order, 'into' => $built->box, 'cuts' => $cuts, 'title' => $built->label, 'date' => $today]);
+        $answer = apply_filters(self::CUT_FILTER, null, ['reference' => $order, 'into' => $built->box, 'cuts' => $cuts, 'title' => $built->label, 'date' => $today, 'pieces' => true]);
 
         if (is_wp_error($answer)) {
             throw ManufacturingError::stockRefused($answer->get_error_message());
@@ -1431,6 +1607,108 @@ final class ManufacturingService
         if ($answer === null) {
             throw ManufacturingError::stockRefused(__('Das Lager hat nicht geantwortet.', 'taxmod-manufacturing'));
         }
+
+        $out = [];
+
+        // An older stock answers the Vorgang alone: then each cut gave its own material.
+        foreach (array_values($cuts) as $i => $cut) {
+            $piece = is_array($answer) ? (($answer['pieces'] ?? [])[$i] ?? null) : null;
+            $out[] = is_array($piece) && (int) ($piece['thing'] ?? 0) > 0
+                ? ['thing' => (int) $piece['thing'], 'quantity' => (int) ($piece['quantity'] ?? 0), 'lot' => (int) ($piece['lot'] ?? 0)]
+                : ['thing' => $cut['thing'], 'quantity' => $cut['pieces'], 'lot' => 0];
+        }
+
+        return $out;
+    }
+
+    /**
+     * «Ablängen» rows of the staging (D-1328). D-1724 (e2e 06.12.): a source of single strips for a piece of more rows is
+     * reserved for the positions of that piece — uncut where it has the piece's length (2×40 from 2 × 1×40), else cut
+     * into single pieces first (2×4 from 1×40: 2 × 1×4 per piece), which then lie in the box.
+     *
+     * @param list<array{from: int, thing: int, pieces: int}> $cuts
+     */
+    public function cutForOrder(int $order, array $cuts, string $today): void
+    {
+        $built   = $this->order($order);
+        $wanted  = [];
+
+        foreach ($cuts as $cut) {
+            $wanted[$cut['thing']] = ($wanted[$cut['thing']] ?? 0.0) + $cut['pieces'];
+        }
+
+        $sources = $this->cutSources($wanted, (int) $built->box);
+        $stock   = [];
+        $for     = [];
+        $lines   = [];
+
+        foreach ($cuts as $cut) {
+            $source = null;
+
+            foreach ($sources[$cut['thing']] ?? [] as $candidate) {
+                if ($candidate['lot'] === $cut['from']) {
+                    $source = $candidate;
+                    break;
+                }
+            }
+
+            if (($source['single'] ?? 0) < 1) {
+                $stock[] = $cut;
+                $for[]   = 0;
+                continue;
+            }
+
+            if ($source['whole']) {
+                // The strip has the piece's length: nothing to cut, two of them stand in for one piece.
+                $lines[] = ['thing' => $source['thing'], 'from' => $source['place'], 'qty' => (float) ($cut['pieces'] * $source['single']), 'for' => $cut['thing']];
+                continue;
+            }
+
+            $stock[] = $cut;
+            $for[]   = $cut['thing'];
+        }
+
+        if ($stock !== []) {
+            foreach ($this->bookCut($order, $stock, $today) as $i => $piece) {
+                if ($for[$i] > 0) {
+                    $lines[] = ['thing' => $piece['thing'], 'from' => (int) $built->box, 'qty' => (float) $piece['quantity'], 'for' => $for[$i], 'lot' => $piece['lot']];
+                }
+            }
+        }
+
+        if ($lines === []) {
+            return;
+        }
+
+        try {
+            $this->reserve($order, $this->forPositions($built, $lines), $today);
+        } catch (ManufacturingError $refused) {
+            // e2e 06.12.: a cut already booked must not end silently without its reservation.
+            throw $stock === [] ? $refused : ManufacturingError::cutNotReserved($refused->detail);
+        }
+    }
+
+    /**
+     * D-1724: the positions of this order the single strips stand in for ({@see Demand::singleStripsFor()}).
+     *
+     * @param list<array{thing: int, from: int, qty: float, for: int}> $lines
+     * @return list<array{thing: int, from: int, qty: float, position: int}>
+     */
+    private function forPositions(BuildOrder $built, array $lines): array
+    {
+        $need = [];
+
+        foreach ($this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies)) as $positions) {
+            foreach ($positions as $position) {
+                $need[(int) $position['thing']][(int) $position['id']] = (float) $position['count'] * $built->count;
+            }
+        }
+
+        if (array_diff(array_column($lines, 'for'), array_keys($need)) !== []) {
+            throw ManufacturingError::stockRefused(__('Keine Position dieses Auftrags braucht diese Leiste.', 'taxmod-manufacturing'));
+        }
+
+        return Demand::singleStripsFor($lines, $need, $this->partRows(array_values(array_unique(array_column($lines, 'for')))));
     }
 
     /**
@@ -3331,20 +3609,30 @@ final class ManufacturingService
         $counts  = $this->positionCounts($positions, $all);
 
         // D-1566: a part that already has the position's pins is a cut strip; it counts in pieces.
-        $own    = $this->partPins(array_values(array_unique(array_filter($partOf))));
-        $poles  = Demand::withoutCutStrips($this->piecePins($all), $partOf, $own);
+        $parts    = array_values(array_unique(array_filter($partOf)));
+        $partPins = $this->partPins($parts);
+        $poles    = Demand::withoutCutStrips($this->piecePins($all), $partOf, $partPins);
+        // Live 06.12. (Auftrag 131636): a strip kept in whole strips is needed in whole strips, not in pins.
+        [$stripLoss, $inPins] = $poles === [] ? [[], []] : $this->stripStock($parts);
+        $partRows = $poles === [] ? [] : $this->partRows($parts);
+        // The piece has the rows of its strip; cut only along its length (D-1596).
+        $perStrip = Demand::piecesPerStrip($poles, array_map(static fn (int $part): int => $partRows[$part] ?? 1, array_intersect_key($partOf, $poles)), $partOf, $partPins, $partRows, $inPins, $stripLoss);
 
         foreach ($revisions as $revision) {
             foreach ($this->positionsOf($revision) as $position) {
                 $piece            = $poles[$position] ?? 0;
+                $strips           = $perStrip[$position] ?? 0.0;
                 $out[$revision][] = [
                     'id'      => $position,
                     'thing'   => (int) $positions->first($position, $s->field('position_part')),
-                    // D-1398: a line with «Polzahl» counts pieces of a strip counted in pins; the need is in pins.
-                    'count'   => ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
-                    'piece'   => $piece,
+                    // D-1398: a line with «Polzahl» counts pieces of a strip counted in pins; the need is in pins. A strip kept in
+                    // whole strips is needed in whole strips (Auftrag 131636).
+                    'count'   => $strips > 0.0 ? ceil(($counts[$position] ?? 1.0) / $strips - 1e-9) : ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
+                    'piece'   => $strips > 0.0 ? 0 : $piece,
+                    // The pins of one piece cut from a whole strip, for the screen only («· 12-polig»).
+                    'cut'     => $strips > 0.0 ? $piece : 0,
                     // Stefan 06.12.: the solder joints of the line — its pins, else the part's «Polzahl», else 2 per piece.
-                    'joints'  => Demand::joints($counts[$position] ?? 1.0, $piece, $own[$partOf[$position]] ?? 0),
+                    'joints'  => Demand::joints($counts[$position] ?? 1.0, $piece, $partPins[$partOf[$position]] ?? 0),
                     'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
@@ -3438,6 +3726,45 @@ final class ManufacturingService
     }
 
     /**
+     * D-1724: the rows of each strip («Reihen», a unit value), read like {@see partPins()} (CD-7); one where none is set.
+     *
+     * @param list<int> $parts
+     * @return array<int, int> part → rows, only where set
+     */
+    private function partRows(array $parts): array
+    {
+        $s = $this->structure();
+
+        if ($parts === [] || ! $s->hasField('part_rows') || ! $s->hasField('unit_amount')) {
+            return [];
+        }
+
+        $table  = $this->modelRecords($parts);
+        $values = [];
+
+        foreach ($parts as $part) {
+            $value = (int) $table->first($part, $s->field('part_rows'));
+
+            if ($value > 0) {
+                $values[$part] = $value;
+            }
+        }
+
+        $amounts = $values === [] ? null : $this->modelRecords(array_values(array_unique($values)));
+        $out     = [];
+
+        foreach ($values as $part => $value) {
+            $rows = (int) round((float) DecimalText::typed((string) $amounts?->first($value, $s->field('unit_amount'))));
+
+            if ($rows > 0) {
+                $out[$part] = $rows;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * D-1393/D-1398: the pins of one piece at these BOM lines — «Polzahl» is a unit value, read in one go (CD-7).
      *
      * @param list<int> $positions
@@ -3478,6 +3805,48 @@ final class ManufacturingService
         }
 
         return $out;
+    }
+
+    /**
+     * Pins lost per cut (D-1178) and whether the stock counts in pins — a pack («Packungsinhalt») named at the Lager record, the
+     * «Leiste = Packung» of D-1178 — from the stock records of these materials, one read of that node (CD-7).
+     *
+     * @param list<int> $things
+     * @return array{0: array<int, int>, 1: array<int, bool>} thing → pins lost per cut; thing → counted in pins
+     */
+    private function stripStock(array $things): array
+    {
+        $s = $this->structure();
+
+        if ($things === [] || ! $s->hasNode('lager') || ! $s->hasField('lager_thing')) {
+            return [[], []];
+        }
+
+        $wanted = array_flip($things);
+        $table  = $this->modelRecords($this->modelReferrers($things, $s->field('lager_thing')));
+        $loss   = [];
+        $pins   = [];
+
+        foreach ($table->ids() as $id) {
+            $thing = (int) $table->first($id, $s->field('lager_thing'));
+
+            if (! isset($wanted[$thing])) {
+                continue;
+            }
+
+            $per = $s->hasField('lager_cut_loss') ? (int) $table->first($id, $s->field('lager_cut_loss')) : 0;
+
+            if ($per > 0) {
+                $loss[$thing] = $per;
+            }
+
+            // ⚠️ *INFERRED: without the field every strip counts in pins, as before.*
+            if (! $s->hasField('lager_pack_content') || (int) $table->first($id, $s->field('lager_pack_content')) > 0) {
+                $pins[$thing] = true;
+            }
+        }
+
+        return [$loss, $pins];
     }
 
     /**
@@ -3749,6 +4118,52 @@ final class ManufacturingService
             foreach ($pairs as $board => $revision) {
                 $out[$project][$revision] = $labels[$board] . ' · ' . $labels[$revision];
             }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 06.12.: the project's posts and links (GitHub …) for the jump from an order and from the project's page — the
+     * fields «Beiträge» and «Links» of the project, their media records read in one go (CD-7).
+     *
+     * @param list<int> $projects
+     * @return array<int, list<array{kind: string, label: string, url: string, post: int}>> project → its links, posts first
+     */
+    public function projectLinks(array $projects): array
+    {
+        $s      = $this->structure();
+        $fields = array_filter([ProjectLinks::POST => 'project_posts', ProjectLinks::LINK => 'project_links'], $s->hasField(...));
+
+        if ($projects === [] || $fields === [] || ! $s->hasField('medium_address')) {
+            return [];
+        }
+
+        $projT = $this->modelRecords(array_values(array_unique($projects)));
+        $items = [];
+        $ids   = [];
+
+        foreach ($projects as $project) {
+            foreach ($fields as $kind => $key) {
+                foreach (array_map('intval', $projT->all($project, $s->field($key))) as $record) {
+                    $items[$project][] = [$kind, $record];
+                    $ids[]             = $record;
+                }
+            }
+        }
+
+        $mediaT = $this->modelRecords(array_values(array_unique($ids)));
+        $label  = $s->hasField('medium_label') ? $s->field('medium_label') : 0;
+        $media  = [];
+
+        foreach (array_unique($ids) as $record) {
+            $media[$record] = ['url' => (string) ($mediaT->first($record, $s->field('medium_address')) ?? ''), 'label' => $label > 0 ? (string) ($mediaT->first($record, $label) ?? '') : ''];
+        }
+
+        $out = [];
+
+        foreach ($items as $project => $list) {
+            $out[$project] = ProjectLinks::of($list, $media, home_url());
         }
 
         return $out;
