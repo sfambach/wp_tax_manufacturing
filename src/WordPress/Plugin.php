@@ -84,6 +84,8 @@ final class Plugin
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
         // Stefan 05.12.: before the stock module's catch-all «Datensatz» page (D-1666), so a plan never leaves Fertigung.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 5, 4);
+        // Stefan 07.12. «beim Wareneingang … direkt in die Projektbox»: the box of a build order, for what was bought for it.
+        add_filter('taxmod_stock_reference_box', static fn (mixed $box, mixed $reference): int => (int) $box > 0 ? (int) $box : (new ManufacturingService())->boxOf((int) $reference), 10, 2);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
         // D-1705: the list «Nummernkreise» names the module of this letter.
         add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::ORDER_KIND => ['module' => __('Fertigung', 'taxmod-manufacturing'), 'printed' => false]]);

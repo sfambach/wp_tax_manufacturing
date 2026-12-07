@@ -86,8 +86,9 @@ final class StagingSection
             }
         }
 
-        $canPick = $this->service->canPick();
-        $foreign = $this->service->foreignBoxes($order->box);
+        $canPick      = $this->service->canPick();
+        $foreign      = $this->service->foreignBoxes($order->box);
+        $this->supply = $this->service->supplyOf($order->id);
         $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box, $foreign);
 
         if ($lines === []) {
@@ -232,8 +233,11 @@ final class StagingSection
 
         foreach ($lines as $line) {
             foreach ($line['sources'] as $source) {
-                if ($source['kind'] === 'none') {
-                    $list .= '<li>' . esc_html($this->count($source['quantity']) . ' × ' . ($labels[$line['thing']] ?? '#' . $line['thing'])) . '</li>';
+                // Stefan 07.12.: what purchasing holds already is not asked for again.
+                $open = $source['kind'] === 'none' ? $source['quantity'] - $this->held($line['thing']) : 0.0;
+
+                if ($open > 1e-9) {
+                    $list .= '<li>' . esc_html($this->count($open) . ' × ' . ($labels[$line['thing']] ?? '#' . $line['thing'])) . '</li>';
                 }
             }
         }
@@ -278,6 +282,9 @@ final class StagingSection
     /** @var array<int, array{now?: list<string>, later?: list<string>}> material → its positions as `assembly:position` */
     private array $picks = [];
 
+    /** @var array<int, array{announced: float, drafted: float, ordered: float}> Stefan 07.12.: thing → what purchasing holds for the order */
+    private array $supply = [];
+
     /** Stefan 22.11. (Atari): «davon 2 für Auftrag 68478» — why what lies in the box is not this order's. */
     private function takenBy(int $thing): string
     {
@@ -297,7 +304,7 @@ final class StagingSection
         $covered = $line['missing'] <= 1e-9;
         $status  = $line['needed'] <= 0.0
             ? $this->status('info', isset($this->later[$line['thing']]) ? __('später bestücken', 'taxmod-manufacturing') : __('nicht mehr nötig', 'taxmod-manufacturing'))
-            : ($covered ? $this->status('ok', __('abgedeckt', 'taxmod-manufacturing')) : $this->status('warn', sprintf(__('fehlt %s', 'taxmod-manufacturing'), $this->count($line['missing']))));
+            : ($covered ? $this->status('ok', __('abgedeckt', 'taxmod-manufacturing')) : $this->supplyStatus($line['thing'], $line['missing']));
 
         return [
             $this->deferTick($line['thing']),
@@ -313,8 +320,74 @@ final class StagingSection
             '',
             '',
             $status,
-            $this->chooser($order, $line['thing'], $position, $labels, $line['missing'], $base) . $this->deferForm($order, $line['thing']),
+            $this->announce($order, $line['thing'], $line['missing'], $labels) . $this->chooser($order, $line['thing'], $position, $labels, $line['missing'], $base) . $this->deferForm($order, $line['thing']),
         ];
+    }
+
+    /** Stefan 07.12.: what purchasing holds for the order of this material — announced, in a supplier's draft, ordered. */
+    private function held(int $thing): float
+    {
+        $stages = $this->supply[$thing] ?? ['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 0.0];
+
+        return $stages['announced'] + $stages['drafted'] + $stages['ordered'];
+    }
+
+    /**
+     * Stefan 07.12. «das ist da, das ist noch nicht zugewiesen … später dann ist es bestellt. Das würde ich hier gerne sehen»:
+     * the missing quantity split into its stages — announced (in a demand), in a supplier's draft, ordered, and what is still
+     * open — each linked to its tab in purchasing. What came in is reserved for the order and counts as «reserviert» above.
+     */
+    private function supplyStatus(int $thing, float $missing): string
+    {
+        $stages = $this->supply[$thing] ?? ['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 0.0];
+        $url    = static fn (string $tab): string => class_exists(\TaxmodStock\WordPress\Admin\PurchasePage::class) ? \TaxmodStock\WordPress\Admin\PurchasePage::url(['tab' => $tab]) : '';
+        $chip   = function (string $kind, string $text, string $tab) use ($url): string {
+            $link = $url($tab);
+
+            return $link === '' ? $this->status($kind, $text) : '<a href="' . esc_url($link) . '" class="taxmod-mf-status taxmod-mf-status-' . esc_attr($kind) . '">' . esc_html($text) . '</a>';
+        };
+        $out    = [];
+
+        if ($stages['ordered'] > 1e-9) {
+            $out[] = $chip('info', sprintf(__('bestellt %s', 'taxmod-manufacturing'), $this->count($stages['ordered'])), 'bestellt');
+        }
+
+        if ($stages['drafted'] > 1e-9) {
+            $out[] = $chip('info', sprintf(__('in Bestellung %s', 'taxmod-manufacturing'), $this->count($stages['drafted'])), 'bestellen');
+        }
+
+        if ($stages['announced'] > 1e-9) {
+            $out[] = $chip('info', sprintf(__('angemeldet %s', 'taxmod-manufacturing'), $this->count($stages['announced'])), 'bedarf');
+        }
+
+        $open = $missing - $this->held($thing);
+
+        if ($open > 1e-9) {
+            $out[] = $this->status('warn', sprintf(__('fehlt %s', 'taxmod-manufacturing'), $this->count($open)));
+        }
+
+        return implode('<br>', $out);
+    }
+
+    /**
+     * Stefan 07.12. «wenn ich da nichts gefunden habe … würde ich jetzt einfach hier einen Button erwarten, Bedarf anmelden»:
+     * the row's own act, for what is missing and not yet held by purchasing, with the order as Bezug.
+     *
+     * @param array<int, string> $labels
+     */
+    private function announce(BuildOrder $order, int $thing, float $missing, array $labels): string
+    {
+        $open = $missing - $this->held($thing);
+
+        if ($open <= 1e-9 || ! $this->service->canReorder()) {
+            return '';
+        }
+
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-inline">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
+            . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'tab' => $this->tab, 'do' => 'reorder', 'thing' => (string) $thing])
+            /* translators: 1: quantity, 2: material */
+            . ListPage::iconButton('cart', sprintf(__('Bedarf anmelden: %1$s × %2$s', 'taxmod-manufacturing'), $this->count($open), $labels[$thing] ?? '#' . $thing), '', '', '', '', primary: true)
+            . '</form>';
     }
 
     /**

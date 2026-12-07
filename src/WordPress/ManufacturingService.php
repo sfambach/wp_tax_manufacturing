@@ -269,10 +269,47 @@ final class ManufacturingService
         }
 
         try {
-            $this->stock()->reorder($lines, null, sprintf(__('Bedarf %s', 'taxmod-manufacturing'), $built->label));
+            // Stefan 07.12.: the order is the positions' Bezug, so the staging sees them announced, ordered, received.
+            $this->stock()->reorder($lines, null, sprintf(__('Bedarf %s', 'taxmod-manufacturing'), $built->label), $order);
         } catch (\RuntimeException $error) {
             throw ManufacturingError::stockRefused($error->getMessage());
         }
+    }
+
+    /**
+     * Stefan 07.12. «dann weiß ich, wie weit jeder Auftrag ist»: what purchasing holds for this order per material — announced
+     * (in a demand), in a supplier's draft, ordered and not yet received. Empty while the stock does not say.
+     *
+     * @return array<int, array{announced: float, drafted: float, ordered: float}> thing → quantities
+     */
+    public function supplyOf(int $order): array
+    {
+        if (! has_filter(self::SUPPLY_FILTER)) {
+            return [];
+        }
+
+        $answer = apply_filters(self::SUPPLY_FILTER, null, ['references' => [$order]]);
+        $out    = [];
+
+        foreach (is_array($answer) && is_array($answer[$order] ?? null) ? $answer[$order] : [] as $thing => $stages) {
+            if ((int) $thing > 0 && is_array($stages)) {
+                $out[(int) $thing] = ['announced' => (float) ($stages['announced'] ?? 0), 'drafted' => (float) ($stages['drafted'] ?? 0), 'ordered' => (float) ($stages['ordered'] ?? 0)];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Stefan 07.12.: the box a build order collects into — the goods receipt proposes it for what was bought for the order. */
+    public function boxOf(int $order): int
+    {
+        $s = $this->structure();
+
+        if (! $s->hasNode('order') || ! $this->table('order')->has($order)) {
+            return 0;
+        }
+
+        return (int) ($this->order($order)->box ?? 0);
     }
 
     /** D-1596: the stock module's «Zerlegen» of this lot at this place, opened; null while the stock module offers none. */
@@ -517,6 +554,8 @@ final class ManufacturingService
 
     /** D-1301: reservations with the order as subject (D-1083), and «Box leer räumen». */
     public const RESERVE_FILTER      = 'taxmod_stock_reserve';
+    /** Stefan 07.12.: per Bezug and thing what is announced, in a supplier's draft and ordered (Lager). */
+    public const SUPPLY_FILTER       = 'taxmod_stock_supply_of';
     public const RESERVATIONS_FILTER = 'taxmod_stock_reservations_of';
     public const RETURN_FILTER       = 'taxmod_stock_book_return';
 
