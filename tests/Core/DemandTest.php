@@ -251,6 +251,15 @@ final class DemandTest extends TestCase
         self::assertSame(2.0, Demand::withAssigned($lists, [131450 => 51307])[43524][0]['count'], 'without pieces per strip as before');
     }
 
+    /** Stefan 07.12. (131636 JP1): a 2×40 reserved for one 2×2 is one strip, not one per piece. */
+    public function testADoubleStripReservedForAShortDoublePieceIsOneStrip(): void
+    {
+        $per = Demand::piecesPerStrip([131472 => 4], [131472 => 2], [131472 => 51870], [51870 => 80], [51870 => 2], [], []);
+
+        self::assertSame([131472 => 20.0], $per);
+        self::assertSame(1.0, Demand::withAssigned([1 => [['id' => 131472, 'thing' => 9, 'count' => 1.0, 'fitting' => '']]], [131472 => 51870], $per)[1][0]['count']);
+    }
+
     /** D-1724, Stefan 06.12. 11:19 «2x40 mit 2x1x40 abdecken»: a double strip is made of two single ones. */
     public function testADoubleStripIsMadeOfTwoSingleOnes(): void
     {
