@@ -582,6 +582,18 @@ final class OrderActions
             }
         }
 
+        // Stefan 07.12.: what purchasing already holds for the order is not asked for twice; «Bedarf anmelden» at a row takes
+        // only that material.
+        $one = absint($_POST['thing'] ?? 0);
+
+        foreach ($this->service->supplyOf($order) as $thing => $stages) {
+            if (isset($quantities[$thing])) {
+                $quantities[$thing] -= $stages['announced'] + $stages['drafted'] + $stages['ordered'];
+            }
+        }
+
+        $quantities = array_filter($quantities, static fn (float $q, int $thing): bool => $q > 1e-9 && ($one === 0 || $thing === $one), ARRAY_FILTER_USE_BOTH);
+
         if ($quantities === []) {
             return 'nothing_missing';
         }
