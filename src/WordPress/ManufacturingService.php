@@ -1845,7 +1845,7 @@ final class ManufacturingService
      * @param list<int>       $unused
      * @return 'booked'|'nothing'|'unbooked' unbooked: there was something to book, but the stock module offers no interface yet
      */
-    public function updateAssembly(int $order, int $assembly, array $pieces, array $unused, ?int $tested, ?int $done, ?string $note, string $today, ?int $sparte = null, ?float $minutes = null, ?int $place = null): string
+    public function updateAssembly(int $order, int $assembly, array $pieces, array $unused, ?int $tested, ?int $done, ?string $note, string $today, ?int $sparte = null, ?float $minutes = null): string
     {
         $built = $this->order($order);
         $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
@@ -1902,7 +1902,7 @@ final class ManufacturingService
 
         if ($made !== 0 && $this->canReceive()) {
             try {
-                $this->bookOutput($built, $part->revision, $made, $today, $sparte, $cost, $place);
+                $this->bookOutput($built, $part->revision, $made, $today, $sparte, $cost);
             } catch (ManufacturingError $error) {
                 if ($booked === 'booked') {
                     // The consumption is already booked; give it back so the box shows what it did before. Review F12: a refused
@@ -1955,7 +1955,7 @@ final class ManufacturingService
      * @param array<int, int> $categories assembly → Material-Kategorie, for a revision whose board material does not exist yet
      * @return array{act: ?int, step: string}
      */
-    public function finishBuild(int $order, int $boards, string $today, array $categories, ?float $minutes = null, ?int $place = null): array
+    public function finishBuild(int $order, int $boards, string $today, array $categories, ?float $minutes = null): array
     {
         if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
             throw ManufacturingError::noActBracket();
@@ -1978,14 +1978,9 @@ final class ManufacturingService
             throw ManufacturingError::notAnAmount('minutes', (string) $minutes);
         }
 
-        // D-1428, INF-134 open: a kit goes where the dialog says — the production inbound or the order's box.
-        if ($built->kit && ! in_array($place, array_keys($this->kitPlaces($built)), true)) {
-            throw ManufacturingError::notConfigured('kit_place');
-        }
-
-        $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $boards, $today, $categories, $minutes, $place): string {
+        $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $boards, $today, $categories, $minutes): string {
             foreach ($built->assemblies as $part) {
-                $this->updateAssembly($built->id, $part->id, [], $part->unused, null, $part->done + $boards, null, $today, ($categories[$part->id] ?? 0) ?: null, $minutes, $built->kit ? $place : null);
+                $this->updateAssembly($built->id, $part->id, [], $part->unused, null, $part->done + $boards, null, $today, ($categories[$part->id] ?? 0) ?: null, $minutes);
             }
 
             // D-1475: the stopwatch's time is booked onto these boards — back to nothing, in this act.
@@ -2902,7 +2897,7 @@ final class ManufacturingService
         $built = $this->order($order);
         $lots  = $this->testLots($order);
 
-        if ($built->kit || Positions::orderStep($built, $lots) !== 'order_test') {
+        if (Positions::orderStep($built, $lots) !== 'order_test') {
             throw ManufacturingError::unknownStatus('back_build');
         }
 
@@ -3041,20 +3036,18 @@ final class ManufacturingService
      */
     /**
      * @param array<string, mixed>|null $cost D-1425: the breakdown per board, the stock freezes it at each new lot
-     * @param int|null $kitPlace D-1428: where packed kits go, chosen in the dialog
      */
-    private function bookOutput(BuildOrder $order, int $revision, int $boards, string $today, ?int $sparte, ?array $cost = null, ?int $kitPlace = null): void
+    private function bookOutput(BuildOrder $order, int $revision, int $boards, string $today, ?int $sparte, ?array $cost = null): void
     {
-        $test  = $order->kit ? 0 : (has_filter(self::TEST_PLACE_FILTER) ? (int) apply_filters(self::TEST_PLACE_FILTER, null) : 0);
-        $place = $order->kit ? $kitPlace : ($test > 0 ? $test : $order->box);
+        // Stefan 08.12.: a kit's completeness check is its test — kits go onto «Test» untested, like boards.
+        $test  = has_filter(self::TEST_PLACE_FILTER) ? (int) apply_filters(self::TEST_PLACE_FILTER, null) : 0;
+        $place = $test > 0 ? $test : $order->box;
 
         if ($place === null) {
             throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
         }
 
         $answer = apply_filters(self::OUTPUT_FILTER, null, ['reference' => $order->id, 'place' => $place, 'lines' => [$this->materialFor($revision, $sparte, $order->kit) => (float) $boards], 'title' => $order->label, 'date' => $today]
-            // D-1428: a kit is not tested — one lot, ready for sale.
-            + ($order->kit ? ['tested' => true] : [])
             + ($cost === null ? [] : ['cost' => $cost]));
 
         if (is_wp_error($answer)) {
@@ -3211,21 +3204,6 @@ final class ManufacturingService
         $s = $this->structure();
 
         return $s->hasField('order_art') && $s->hasField('assembled_art') && $s->hasValue('art_kit') && $s->hasValue('art_fitting');
-    }
-
-    /**
-     * D-1428, INF-134 open: where packed kits may go until he decides — the production inbound, else the order's box.
-     *
-     * @return array<int, string> place → its name
-     */
-    public function kitPlaces(BuildOrder $order): array
-    {
-        $inbound = has_filter('taxmod_stock_production_inbound') ? (int) apply_filters('taxmod_stock_production_inbound', null) : 0;
-        $places  = array_values(array_filter([$inbound, (int) $order->box]));
-
-        $names   = $places === [] ? [] : $this->labelsOf($places);
-
-        return array_combine($places, array_map(static fn (int $place): string => $names[$place] ?? '#' . $place, $places));
     }
 
     /** The path of the Sparte a made material lies in, below Hardware («Erweiterungskarten › Sonstiges»); null outside it. */

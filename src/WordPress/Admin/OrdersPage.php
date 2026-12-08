@@ -93,6 +93,8 @@ final class OrdersPage
     public const BULK_BACK_BUILD = 'taxmod_manufacturing_back_build';
     /** D-1616 with D-1611 (Live-Check 80): «In Test →» as a button and as a bulk action — every open piece fitted, then finished. */
     public const BULK_FIT_FINISH = 'taxmod_manufacturing_fit_finish';
+    /** Stefan 08.12. «drüber gehen … ja, alles ist da»: «Fertigstellen» of many orders in «Test» at once (D-1433 D as a bulk action). */
+    public const BULK_FINISH_ALL = 'taxmod_manufacturing_finish_all';
 
     public const STEPPING = [self::BULK_STAGING, self::BULK_BUILDING, self::BULK_BACK];
 
@@ -123,7 +125,7 @@ final class OrdersPage
 
     public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
 
-    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, ...LaterSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -268,7 +270,7 @@ final class OrdersPage
             . ListPage::bulkBar(self::FORM, self::NONCE, $this->bulkChoices($tab),
                 sprintf(_n('%d Auftrag', '%d Aufträge', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
                 // Live check 21.11. C3: the rows no longer open (Stefan 21.11. 10:32 «aufklappen weg»), so «Expand all» went with them (D-1183).
-                false, $tab === 'order_building' ? $this->fitFinishBulk() : []);
+                false, match ($tab) { 'order_building' => $this->fitFinishBulk(), 'order_test' => $this->finishAllBulk(), default => [] });
 
         if ($tab === 'boxes') {
             return $html . $this->projectList($orders, $boxes);
@@ -374,7 +376,7 @@ final class OrdersPage
             ['order_planned', $name['order_planned']],
             $staging ? ['order_staging', $name['order_staging']] : null,
             ['order_building', $name['order_building']],
-            $this->service->structure()->hasValue('order_test') && ! $order->kit ? [['order_test', $name['order_test']], ['order_rework', $name['order_rework']]] : null,
+            $this->service->structure()->hasValue('order_test') ? [['order_test', $name['order_test']], ['order_rework', $name['order_rework']]] : null,
             array_values(array_filter([['order_done', $name['order_done']], $this->service->canFail() ? ['order_failed', $name['order_failed']] : null, $order->step === 'order_cancelled' ? ['order_cancelled', $name['cancelled']] : null])),
         ]));
 
@@ -388,14 +390,12 @@ final class OrdersPage
         // back to «Angelegt» gives the order's reservations free (D-1384: picking belongs to «Bereitstellung»); the box keeps its parts.
         $back = match (true) {
             // D-1433 D, architecture 18.11.: the finished boards go back onto «Test», untested; before the completion only the undo.
-            // D-1611, Prüftor 01.12.: a kit's way back waits for INF-134 — refused with its reason, not hidden.
-            $order->kit && $order->step === 'order_done'          => self::refused('← ' . $name['order_building'], __('Kit: Rückweg folgt mit INF-134.', 'taxmod-manufacturing')),
             $counts[Positions::DONE] > 0 && in_array($order->step, ['order_test', 'order_done'], true) => $this->dialogForm('back_test', $order, '← ' . __('Zurück in Test', 'taxmod-manufacturing'), __('Zurück in Test', 'taxmod-manufacturing'),
                 esc_html(sprintf(_n('%d fertiges Stück geht zurück auf «Test», ungetestet. Ein Vorgang, zurücknehmen über die Änderungsnummer.', '%d fertige Stück gehen zurück auf «Test», ungetestet. Ein Vorgang, zurücknehmen über die Änderungsnummer.', $counts[Positions::DONE], 'taxmod-manufacturing'), $counts[Positions::DONE])),
                 tooltip: __('Fertige Stücke zurück auf «Test», ungetestet.', 'taxmod-manufacturing')),
             // Stefan 30.11. 20:35 «von fertig nach Test, von Test nach Bau kann man zurückstellen … dann müssen die Bestände wieder da
             // sein»: while no board is tested, the completion is taken back — the parts into the box, the boards out of the stock.
-            $order->step === 'order_test' && ! $order->kit && $counts[Positions::DONE] === 0 && $counts[Positions::REWORK] === 0 && $counts[Positions::TEST] > 0
+            $order->step === 'order_test' && $counts[Positions::DONE] === 0 && $counts[Positions::REWORK] === 0 && $counts[Positions::TEST] > 0
                 => $this->dialogForm('back_build', $order, '← ' . __('Zurück in Bau', 'taxmod-manufacturing'), __('Zurück in Bau', 'taxmod-manufacturing'),
                     esc_html(sprintf(_n('Die Fertigmeldung wird zurückgenommen: %d Stück geht aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Danach neu abschließen, mit Zeit und Preis. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'Die Fertigmeldung wird zurückgenommen: %d Stück gehen aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Danach neu abschließen, mit Zeit und Preis. Ein Vorgang, zurücknehmen über die Änderungsnummer.', $counts[Positions::TEST], 'taxmod-manufacturing'), $counts[Positions::TEST])),
                     tooltip: __('Fertigmeldung zurücknehmen: Stücke aus dem Bestand, Teile zurück ins Gebinde.', 'taxmod-manufacturing')),
@@ -494,7 +494,7 @@ final class OrdersPage
             $sections[] = ['title' => __('Nicht für den Aufbau ausgewählt', 'taxmod-manufacturing'), 'html' => $leftOut, 'open' => ! $started];
         }
 
-        // D-1428: a kit is packed, not fitted, and not tested.
+        // D-1428: a kit is packed, not fitted; Stefan 08.12.: its completeness check is the test.
         if ($started && ! $order->kit) {
             $fitting = '';
 
@@ -1191,7 +1191,7 @@ final class OrdersPage
         }
 
         // D-1608, D-1611: «Test» → «Bau» from the list too; the action itself refuses once a board is tested (CD-7: the list reads no boards).
-        if ($order->step === 'order_test' && ! $order->kit) {
+        if ($order->step === 'order_test') {
             $buttons .= $this->dialogForm('back_build', $order, '← ' . __('Zurück in Bau', 'taxmod-manufacturing'), __('Zurück in Bau', 'taxmod-manufacturing'),
                 esc_html__('Die Fertigmeldung wird zurückgenommen: die Stücke gehen aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Nur solange kein Stück getestet ist. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing'),
                 tooltip: __('Fertigmeldung zurücknehmen: Stücke aus dem Bestand, Teile zurück ins Gebinde.', 'taxmod-manufacturing'));
@@ -1233,10 +1233,6 @@ final class OrdersPage
 
         if ($order->step === 'order_done') {
             // The list does not read the boards (CD-7): the action itself refuses an order without finished boards.
-            if ($order->kit) {
-                return $buttons . self::refused('← ' . $name['order_building'], __('Kit: Rückweg folgt mit INF-134.', 'taxmod-manufacturing'));
-            }
-
             return $buttons . ($this->service->structure()->hasValue('order_test')
                 ? $this->dialogForm('back_test', $order, '← ' . __('Zurück in Test', 'taxmod-manufacturing'), __('Zurück in Test', 'taxmod-manufacturing'),
                     esc_html__('Die fertigen Stücke gehen zurück auf «Test», ungetestet. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing'),
@@ -1493,6 +1489,27 @@ final class OrdersPage
             $body, 'action', self::BULK_FIT_FINISH, __('Bestücken und abschließen', 'taxmod-manufacturing'), self::FORM)]];
     }
 
+    /**
+     * Stefan 08.12.: the ticked orders in «Test» finished — every open piece (board or kit) passed and moved, each with the same
+     * test time per piece. An order that cannot (a position still «später», no production inbound) stays and is named.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    private function finishAllBulk(): array
+    {
+        $switch  = 'taxmod-mf-bulk-finishall';
+        // Live-Check 81: not «required» on a field of the list form; empty means without test time.
+        $minutes = $this->service->canRecalculate()
+            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Testzeit je Stück', 'taxmod-manufacturing') . ' '
+                . ListPage::field(InputKind::Line, 'test_minutes', '', ['size' => 8, 'form' => self::FORM, 'placeholder' => '0:05:00']) . '</label></div>'
+            : '';
+        $body  = $minutes . '<div class="description">' . esc_html__('Jedes offene Stück der markierten Aufträge (Platine oder Kit) hat den Test bestanden und geht in «Wareneingang Produktion». Hat ein Auftrag noch Positionen «später», bleibt er in Test und wird genannt. Ein Vorgang, zurück über «← Zurück in Test».', 'taxmod-manufacturing') . '</div>';
+        $label = __('Fertigstellen', 'taxmod-manufacturing') . ' →';
+
+        return [$switch => [$label, ListPage::dialogAction($switch, $label, __('Fertigstellen: markierte Aufträge', 'taxmod-manufacturing'),
+            $body, 'action', self::BULK_FINISH_ALL, __('Alle bestanden', 'taxmod-manufacturing'), self::FORM)]];
+    }
+
     private function listCategoryChooser(BuildOrder $order, Assembly $assembly): string
     {
         $chooser = apply_filters(\Taxmod\WordPress\Plugin::NODE_CHOOSER_FILTER, '', [
@@ -1572,8 +1589,8 @@ final class OrdersPage
     }
 
     /**
-     * D-1428: n of N kits packed — board and parts used up from the box, the kits into stock at the place chosen here (INF-134:
-     * the place is his to decide; until then he picks it in the dialog), priced like a board with the packing time (D-1425).
+     * D-1428: n of N kits packed — board and parts used up from the box, priced like a board with the packing time (D-1425).
+     * Stefan 08.12.: the completeness check is the kit's test — the kits go untested onto «Test», like boards.
      */
     /**
      * @param array<int, Assembly> $categories the assemblies whose material this completion makes
@@ -1581,16 +1598,13 @@ final class OrdersPage
      */
     private function kitBody(BuildOrder $order, int $max, int $done, array $categories, array $labels): string
     {
-        $places  = $this->service->kitPlaces($order);
-
         return '<div>' . esc_html(sprintf(__('Offen: %1$d. Abgeschlossen sind %2$d von %3$d Kits.', 'taxmod-manufacturing'), $max, $done, $order->count)) . '</div>'
             . '<div class="taxmod-mf-field"><label>' . esc_html__('Kits abschließen', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
-            . '<div class="taxmod-mf-field"><label>' . esc_html__('Lagerplatz der Kits', 'taxmod-manufacturing') . ' ' . SelectMarkup::of('place', $places, null, false, '', ['required' => 'required']) . '</label></div>'
             . $this->minutesField($order)
             . ($categories !== [] ? '<div>' . esc_html__('Die Material-Kategorie des Kits fehlt noch: oben in den Stammdaten wählen und 💾.', 'taxmod-manufacturing') . '</div>' : '')
             // D-1460 for kits too (his word 19.11. 07:01).
             . $this->systemsLines($categories, $labels)
-            . '<div class="description">' . esc_html__('Bucht den Verbrauch von Platine und Teilen aus dem Gebinde und legt die Kits auf den gewählten Platz. Weniger als alle: der Rest bleibt in Bau. Alle: der Auftrag ist fertiggestellt. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
+            . '<div class="description">' . esc_html__('Bucht den Verbrauch von Platine und Teilen aus dem Gebinde und legt die Kits ungeprüft auf den Platz «Test» (Vollständigkeitskontrolle). Weniger als alle: der Rest bleibt in Bau. Alle: der Auftrag geht in «Test». Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</div>';
     }
 
     /**
@@ -1986,6 +2000,8 @@ final class OrdersPage
             'back_refused'  => __('Nicht zurückgestellt, bitte einzeln öffnen, der Grund steht am Knopf:', 'taxmod-manufacturing'),
             'fit_finish_refused' => __('Nicht in Test gelegt (Fehlteil im Gebinde, Kategorie für ein neues Material fehlt, oder Kit), bitte einzeln öffnen:', 'taxmod-manufacturing'),
             'fit_finish_no_time' => __('Nichts in Test gelegt: bitte die Produktionszeit je Stück angeben.', 'taxmod-manufacturing'),
+            'finish_all_refused' => __('Nicht fertiggestellt (Positionen «später» offen oder kein Wareneingang Produktion), bitte einzeln öffnen:', 'taxmod-manufacturing'),
+            'finished_all_bulk'  => __('Die markierten Aufträge sind fertiggestellt: alle offenen Stücke bestanden und in «Wareneingang Produktion».', 'taxmod-manufacturing'),
             'fit_finished'  => __('Die markierten Aufträge sind voll bestückt und liegen ungeprüft auf «Test».', 'taxmod-manufacturing'),
             'stepped_short' => __('Mit Fehlteilen nicht in Bau gegangen, bitte einzeln mit Grund in Bau geben:', 'taxmod-manufacturing'),
             'reordered' => __('Fehlendes als Bedarf im Einkauf angelegt.', 'taxmod-manufacturing'),
@@ -2008,9 +2024,9 @@ final class OrdersPage
             'no_round'  => __('Keine Rundkontakt-Leiste derselben Art in genug Menge am Lager.', 'taxmod-manufacturing'),
             'cleared'   => __('Gebinde leer geräumt, alles zurück an seinen Platz.', 'taxmod-manufacturing'),
             'building'  => __('In Bau.', 'taxmod-manufacturing'),
-            'kits_finished' => __('Kits abgeschlossen: Verbrauch von Platine und Teilen gebucht, Kits im Lager. Der Auftrag ist fertig.', 'taxmod-manufacturing'),
+            'kits_finished' => __('Kits abgeschlossen: Verbrauch von Platine und Teilen gebucht, Kits ungeprüft auf «Test». Der Auftrag ist jetzt in Test.', 'taxmod-manufacturing'),
             'finished'      => __('Fertigung abgeschlossen: Verbrauch gebucht, Stücke ungeprüft auf «Test». Der Auftrag ist jetzt in Test.', 'taxmod-manufacturing'),
-            'kits_part'     => __('Kits teilweise abgeschlossen: Verbrauch gebucht, Kits im Lager. Der Rest bleibt in Bau.', 'taxmod-manufacturing'),
+            'kits_part'     => __('Kits teilweise abgeschlossen: Verbrauch gebucht, Kits ungeprüft auf «Test». Der Rest bleibt in Bau.', 'taxmod-manufacturing'),
             'finished_part' => __('Teil abgeschlossen: Verbrauch gebucht, Stücke ungeprüft auf «Test». Der Rest bleibt in Bau.', 'taxmod-manufacturing'),
             'test_passed'   => __('Test bestanden eingetragen.', 'taxmod-manufacturing'),
             'test_failed'   => __('Nacharbeit eingetragen; das Stück wartet auf Nacharbeit und neuen Test.', 'taxmod-manufacturing'),

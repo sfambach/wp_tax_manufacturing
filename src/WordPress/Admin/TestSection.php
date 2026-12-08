@@ -145,9 +145,7 @@ final class TestSection
     {
         $step = static fn (string $status, string $label): array => [$status, $label, $counts[$status] ?? 0];
         $ends = [$step(Positions::DONE, __('Fertig', 'taxmod-manufacturing')), $step(Positions::SCRAPPED, __('Verschrottet', 'taxmod-manufacturing'))];
-        $bar  = $order->kit
-            ? [$step(Positions::BUILDING, __('In Bau', 'taxmod-manufacturing')), $ends]
-            : [$step(Positions::BUILDING, __('In Bau', 'taxmod-manufacturing')), [$step(Positions::TEST, __('In Test', 'taxmod-manufacturing')), $step(Positions::REWORK, __('Nacharbeit', 'taxmod-manufacturing'))], $ends];
+        $bar  = [$step(Positions::BUILDING, __('In Bau', 'taxmod-manufacturing')), [$step(Positions::TEST, __('In Test', 'taxmod-manufacturing')), $step(Positions::REWORK, __('Nacharbeit', 'taxmod-manufacturing'))], $ends];
 
         // Prüftor 20.11.: «Alle» first, with the sum, as a step of its own; each step links `pos`, the chosen one is active.
         // D-1530 (modeller 0.2.183): ListPage::steps puts «Alle» first itself; an older modeller gets it as the first step.

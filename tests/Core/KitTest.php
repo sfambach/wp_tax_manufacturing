@@ -50,10 +50,10 @@ final class KitTest extends TestCase
         (new OrderChanges(Structure::fromArray($raw)))->create(100, [305], '5', null, 'Kit A', true);
     }
 
-    public function testAKitHasNoTestStep(): void
+    /** Stefan 08.12.: a kit's completeness check is its test — packed kits go to «Test» like boards. */
+    public function testAKitGoesToTest(): void
     {
         $kit = new BuildOrder(9, 'Kit', 1, 2, 'order_building', 70, null, null, [new Assembly(600, 305, [], [], 0, 2)], '', null, true);
-        $this->expectException(ManufacturingError::class);
-        (new OrderChanges(Structure::fromArray(self::S)))->setStep($kit, 'order_test', '2026-11-17');
+        self::assertSame('45', (new OrderChanges(Structure::fromArray(self::S)))->setStep($kit, 'order_test', '2026-11-17')[0]['values']['22']);
     }
 }
