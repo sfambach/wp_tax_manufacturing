@@ -773,14 +773,16 @@ final class OrdersPage
                 \TaxmodManufacturing\Core\Booked::RECEIVED => __('Wareneingang', 'taxmod-manufacturing'),
                 \TaxmodManufacturing\Core\Booked::REMOVED  => __('Stücke zurückgenommen', 'taxmod-manufacturing'),
             ];
-            $rows[] = ['label' => __('Gebucht', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . implode('', array_map(static fn (array $b): string => '<li>'
-                . '<strong>' . esc_html(sprintf(
+            // e2e 08.12. (D-1701): a Vorgang a Storno took back stays listed, struck through and named «storniert».
+            $rows[] = ['label' => __('Gebucht', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . implode('', array_map(static fn (array $b): string => '<li' . ($b['cancelled'] ? ' class="taxmod-mf-cancelled"' : '') . '>'
+                . ($b['cancelled'] ? '<del>' : '') . '<strong>' . esc_html(sprintf(
                     /* translators: 1: what was booked («Verbrauch», «Wareneingang» …), 2: date */
                     __('%1$s vom %2$s', 'taxmod-manufacturing'),
                     $words[$b['kind']],
                     ListPage::dateCell($b['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($b['date'])) : $b['date']
                 )) . ':</strong> '
                 . esc_html(implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($b['lines']), $b['lines'])))
+                . ($b['cancelled'] ? '</del> <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('storniert', 'taxmod-manufacturing') . '</span>' : '')
                 . '</li>', $booked)) . '</ul>'];
         }
 

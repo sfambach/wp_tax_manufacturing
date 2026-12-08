@@ -19,8 +19,11 @@ final class Booked
     public const REMOVED  = 'removed';
 
     /**
-     * @param list<array{date: string, kind: string, lines: array<int, float>}> $bookings kind: consumption | receipt
-     * @return list<array{date: string, kind: string, lines: array<int, float>}> kind: one of the constants; quantities as booked (signed)
+     * e2e 08.12. (D-1701): a Vorgang a Storno took back is netted apart and comes out with `cancelled` — the head strikes it
+     * through instead of showing it as if it still held.
+     *
+     * @param list<array{date: string, kind: string, lines: array<int, float>, cancelled?: bool}> $bookings kind: consumption | receipt
+     * @return list<array{date: string, kind: string, lines: array<int, float>, cancelled: bool}> kind: one of the constants; quantities as booked (signed)
      */
     public static function summary(array $bookings): array
     {
@@ -28,14 +31,17 @@ final class Booked
 
         foreach ($bookings as $booking) {
             foreach ($booking['lines'] as $thing => $quantity) {
-                $net[$booking['date']][$booking['kind']][$thing] = ($net[$booking['date']][$booking['kind']][$thing] ?? 0.0) + $quantity;
+                $key                             = $booking['date'] . (($booking['cancelled'] ?? false) ? '|x' : '');
+                $net[$key][$booking['kind']][$thing] = ($net[$key][$booking['kind']][$thing] ?? 0.0) + $quantity;
             }
         }
 
         ksort($net);
         $out = [];
 
-        foreach ($net as $date => $kinds) {
+        foreach ($net as $key => $kinds) {
+            [$date, $cancelled] = [explode('|', (string) $key)[0], str_ends_with((string) $key, '|x')];
+
             foreach (['consumption', 'receipt'] as $kind) {
                 $split = [];
 
@@ -53,7 +59,7 @@ final class Booked
 
                 foreach ([self::CONSUMED, self::RETURNED, self::RECEIVED, self::REMOVED] as $word) {
                     if (isset($split[$word])) {
-                        $out[] = ['date' => (string) $date, 'kind' => $word, 'lines' => $split[$word]];
+                        $out[] = ['date' => $date, 'kind' => $word, 'lines' => $split[$word], 'cancelled' => $cancelled];
                     }
                 }
             }
