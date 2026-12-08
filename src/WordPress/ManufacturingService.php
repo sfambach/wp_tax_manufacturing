@@ -320,10 +320,41 @@ final class ManufacturingService
      * what it moved; empty while the stock does not say. D-1615: also its scraps, with reason, whether taken back, and the
      * replacements picked for them (the stock names a replacement by the scrap as its Bezug).
      *
-     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
-     *         positions: D-1652, the parts-list positions a refill's lines name
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, lots: list<int>|null, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     *         positions: D-1652, the parts-list positions a refill's lines name; lots: D-1611 (null from an older stock)
      */
     public function bookingsOf(int $order): array
+    {
+        return $this->bookingsOfKinds($order, ['consumption', 'receipt', 'scrap']);
+    }
+
+    /**
+     * D-1611: the Umbuchungen into the box naming the order (D-1155 «Ins Gebinde umbuchen»), each with what it brought in and
+     * whether a Storno took it back — the way back of a pick.
+     *
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, lots: list<int>|null, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     */
+    public function picksOf(int $order): array
+    {
+        $picks = $this->bookingsOfKinds($order, ['transfer']);
+
+        if ($picks === []) {
+            return [];
+        }
+
+        // The boards' own moves (Bestanden → Wareneingang Produktion, «Zurück in Test») name the order too; their way back is the
+        // test list's, never a bare Storno that would leave the test result behind.
+        $boards = array_flip(array_column($this->testLots($order), 'thing'));
+
+        return array_values(array_filter($picks, static fn (array $pick): bool => array_intersect_key($pick['lines'], $boards) === []));
+    }
+
+    /**
+     * @param list<string> $kinds
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, lots: list<int>|null, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     *         lots: D-1611, the lots the Vorgang moved; null from a stock that does not name them (before 0.64.345)
+     */
+    private function bookingsOfKinds(int $order, array $kinds): array
     {
         if (! has_filter(self::BOOKINGS_FILTER)) {
             return [];
@@ -334,9 +365,11 @@ final class ManufacturingService
         $lines  = static fn (mixed $sent): array => array_map('floatval', is_array($sent) ? $sent : []);
 
         foreach (is_array($answer) ? $answer : [] as $deal) {
-            if (is_array($deal) && in_array($deal['kind'] ?? '', ['consumption', 'receipt', 'scrap'], true)) {
+            if (is_array($deal) && in_array($deal['kind'] ?? '', $kinds, true)) {
                 $out[] = ['deal' => (int) ($deal['deal'] ?? 0), 'date' => (string) ($deal['date'] ?? ''), 'kind' => (string) $deal['kind'], 'title' => (string) ($deal['title'] ?? ''),
-                    'lines' => $lines($deal['lines'] ?? null), 'positions' => array_values(array_filter(array_map('intval', (array) ($deal['positions'] ?? [])))), 'reason' => (string) ($deal['reason'] ?? ''), 'cancelled' => (bool) ($deal['cancelled'] ?? false),
+                    'lines' => $lines($deal['lines'] ?? null), 'positions' => array_values(array_filter(array_map('intval', (array) ($deal['positions'] ?? [])))),
+                    'lots' => is_array($deal['lots'] ?? null) ? array_values(array_filter(array_map('intval', $deal['lots']))) : null,
+                    'reason' => (string) ($deal['reason'] ?? ''), 'cancelled' => (bool) ($deal['cancelled'] ?? false),
                     'replacements' => array_values(array_map(static fn (array $r): array => ['deal' => (int) ($r['deal'] ?? 0), 'lines' => $lines($r['lines'] ?? null), 'cancelled' => (bool) ($r['cancelled'] ?? false)],
                         array_filter(is_array($deal['replacements'] ?? null) ? $deal['replacements'] : [], 'is_array')))];
             }
@@ -2860,12 +2893,17 @@ final class ManufacturingService
 
     /**
      * D-1433 D, architecture 18.11.: «Zurück in Fertigung» takes the finished boards back onto «Test», untested; before the
-     * completion only the undo goes (D-1410).
+     * completion only the undo goes (D-1410). D-1611: with `$lots` only those passed boards — the row's and the bar's
+     * «Zurück in Test».
+     *
+     * @param list<int>|null $lots null: every passed board still in stock
      */
-    public function backToTest(int $order, string $today): int
+    public function backToTest(int $order, string $today, ?array $lots = null): int
     {
         $place = has_filter(self::TEST_PLACE_FILTER) ? (int) apply_filters(self::TEST_PLACE_FILTER, null) : 0;
-        $done  = array_keys(array_filter($this->testLots($order), static fn (array $lot): bool => Positions::ofLot($lot['state']) === Positions::DONE));
+        // D-1611: a passed board still in stock — one gone (sold, used) has nothing to take back.
+        $all   = array_keys(array_filter($this->testLots($order), static fn (array $lot): bool => Positions::ofLot($lot['state']) === Positions::DONE && $lot['quantity'] > 0.0));
+        $done  = $lots === null ? $all : array_values(array_intersect($all, array_map('intval', $lots)));
 
         if ($place <= 0) {
             throw ManufacturingError::notConfigured('test_place');
@@ -2875,16 +2913,119 @@ final class ManufacturingService
             throw ManufacturingError::nothingSelected();
         }
 
+        // D-1653: what the boards were delivered without opens again only when every passed board goes back — the others keep it.
+        $whole = array_diff($all, $done) === [];
+
         // D-1611, D-1624: back in test the price is the one before the test — the test time leaves with the move, one act.
-        return $this->inOneAct(function () use ($order, $done, $place, $today): int {
-            $act = $this->moveLots($order, $done, $place, 'untested', __('Auftrag zurück in Bau', 'taxmod-manufacturing'), $today);
+        return $this->inOneAct(function () use ($order, $done, $place, $today, $whole, $lots): int {
+            $act = $this->moveLots($order, $done, $place, 'untested', $lots === null ? __('Auftrag zurück in Bau', 'taxmod-manufacturing') : __('Stück zurück in Test', 'taxmod-manufacturing'), $today);
             $this->priceTest($order, $done, null, true);
-            // D-1653: back in test, what the boards were delivered without is open again.
-            $built = $this->order($order);
-            $this->reopenDeferred($built, array_filter(array_combine(array_map(static fn (Assembly $a): int => $a->id, $built->assemblies), array_map(static fn (Assembly $a): array => $a->notSupplied, $built->assemblies)) ?: []), true);
+
+            if ($whole) {
+                $built = $this->order($order);
+                $this->reopenDeferred($built, array_filter(array_combine(array_map(static fn (Assembly $a): int => $a->id, $built->assemblies), array_map(static fn (Assembly $a): array => $a->notSupplied, $built->assemblies)) ?: []), true);
+            }
 
             return $act;
         });
+    }
+
+    /**
+     * D-1611, D-1701 «Verschrotten» taken back: the Vorgang «Defekt/Ausschuss» of each chosen scrapped board is cancelled by a
+     * Storno — the board comes back where it lay, its test report still «defekt», so it stands in «Nacharbeit». A Vorgang that
+     * scrapped several boards goes back whole (one Storno per Vorgang). One act.
+     *
+     * @param list<int> $lots
+     */
+    public function unscrapBoards(int $order, array $lots): int
+    {
+        $deals = $this->scrapDealsOf($order, $lots);
+
+        if ($deals === []) {
+            throw ManufacturingError::nothingSelected();
+        }
+
+        $who = wp_get_current_user()->display_name;
+
+        return (int) \Taxmod\WordPress\ModelDoor::inAct(function () use ($deals, $who): void {
+            foreach ($deals as $deal) {
+                $this->stockAnswer(apply_filters(self::CANCEL_LOSS_FILTER, null, ['deal' => $deal, 'who' => $who]));
+            }
+        })['act'];
+    }
+
+    /**
+     * D-1611: the open scrap Vorgänge of the order that took one of `$lots`, or with `$lots` null: lot → its Vorgang, for every
+     * scrapped board the stock names. Empty from a stock that does not name the lots of a Vorgang.
+     *
+     * @param list<int>|null $lots
+     * @return array<int, int> lot → Vorgang (with `$lots` given: the Vorgänge, keyed by themselves)
+     */
+    public function scrapDealsOf(int $order, ?array $lots = null): array
+    {
+        if (! $this->canCancelScrap()) {
+            return [];
+        }
+
+        $wanted = $lots === null ? null : array_flip(array_map('intval', $lots));
+        $out    = [];
+
+        foreach ($this->bookingsOf($order) as $booking) {
+            if ($booking['kind'] !== 'scrap' || $booking['cancelled'] || $booking['lots'] === null) {
+                continue;
+            }
+
+            foreach ($booking['lots'] as $lot) {
+                if ($wanted === null) {
+                    $out[$lot] = $booking['deal'];
+                } elseif (isset($wanted[$lot])) {
+                    $out[$booking['deal']] = $booking['deal'];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1611, D-1701: picks into the box taken back, each by a Storno of its Umbuchung — refused by the stock when the goods
+     * left the box already (built in). One act, nothing half done.
+     *
+     * @param list<int> $deals
+     */
+    public function cancelPicks(int $order, array $deals): int
+    {
+        if (! has_filter(self::CANCEL_TRANSFER_FILTER)) {
+            throw ManufacturingError::stockRefused(__('Das Lager bietet das Stornieren von Umbuchungen noch nicht an.', 'taxmod-manufacturing'));
+        }
+
+        $own = array_filter($this->picksOf($order), static fn (array $b): bool => ! $b['cancelled'] && in_array($b['deal'], array_map('intval', $deals), true));
+
+        if ($own === []) {
+            throw ManufacturingError::nothingSelected();
+        }
+
+        $who = wp_get_current_user()->display_name;
+
+        return (int) \Taxmod\WordPress\ModelDoor::inAct(function () use ($own, $who): void {
+            foreach ($own as $pick) {
+                $this->stockAnswer(apply_filters(self::CANCEL_TRANSFER_FILTER, null, ['deal' => $pick['deal'], 'who' => $who]));
+            }
+        })['act'];
+    }
+
+    /**
+     * D-1611: of the ticked boards those in one of `$statuses` — an act of the test list touches only boards it fits.
+     *
+     * @param list<int> $lots
+     * @param list<string> $statuses
+     * @return list<int>
+     */
+    public function lotsIn(int $order, array $lots, array $statuses): array
+    {
+        $mine = $this->testLots($order);
+
+        return array_values(array_filter(array_map('intval', $lots), static fn (int $lot): bool => isset($mine[$lot]) && in_array(Positions::ofLot($mine[$lot]['state']), $statuses, true)));
     }
 
     /**
