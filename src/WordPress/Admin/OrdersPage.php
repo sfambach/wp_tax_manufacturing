@@ -125,7 +125,7 @@ final class OrdersPage
 
     public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
 
-    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, ...LaterSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -657,6 +657,43 @@ final class OrdersPage
     }
 
     /**
+     * D-1611, D-1701: the order's picks into the box in the head — date, parts — each with «Stornieren», and ticked ones together;
+     * a form of its own beside the head's (forms do not nest), like the scraps'.
+     *
+     * @param list<array{deal: int, date: string, lines: array<int, float>, cancelled: bool}> $picks
+     * @return array{0: string, 1: string} the lines, and the form they send
+     */
+    private function pickLines(BuildOrder $order, array $picks): array
+    {
+        $form   = 'taxmod-mf-pickcancel-' . $order->id;
+        $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $picks)))));
+        // D-1693: the row's Storno asks the right to cancel, the ticks and «Ausgewählte stornieren» also the right to change many.
+        $can    = current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
+        $many   = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
+        $open   = 0;
+        $parts  = static fn (array $lines): string => implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($lines), $lines));
+        $items  = '';
+
+        foreach ($picks as $pick) {
+            $live   = $can && ! $pick['cancelled'];
+            $open  += $live ? 1 : 0;
+            $items .= '<li>'
+                . ($live && $many ? ListPage::field(InputKind::Tick, 'pick_deal[]', (string) $pick['deal'], ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) . ' ' : '')
+                . '<strong>' . esc_html(ListPage::dateCell($pick['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($pick['date'])) : $pick['date']) . ':</strong> '
+                . esc_html($parts($pick['lines']))
+                . ($pick['cancelled'] ? ' <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('storniert', 'taxmod-manufacturing') . '</span>' : '')
+                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Stornieren: Teile zurück an ihren Platz', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $pick['deal'], admin_url('admin-post.php'))) : '')
+                . '</li>';
+        }
+
+        $bulk = $open > 1 && $many ? '<p>' . ListPage::button(__('Ausgewählte stornieren', 'taxmod-manufacturing'), '', false, 'action', StagingSection::CANCEL_PICK, $form, ['title' => __('Die angehakten Umbuchungen in einem Schritt stornieren.', 'taxmod-manufacturing')]) . '</p>' : '';
+
+        return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
+            $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+                . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab()]) . '</form>'];
+    }
+
+    /**
      * D-1376: the order's fields through the form renderer. Count and the board's revision change while it is «Angelegt»
      * (one revision per order for now), the box while it is open; the rest is shown.
      *
@@ -756,6 +793,17 @@ final class OrdersPage
                 'hint' => __('«Stornieren» bucht den Ausschuss zurück ins Gebinde und den Ersatz zurück an seinen Platz, in einem Schritt.', 'taxmod-manufacturing')];
         }
 
+        // D-1611: what «Ins Gebinde umbuchen» brought into the box, each with its Storno.
+        $pickForm = '';
+        $picks    = in_array($order->step, ['order_staging', 'order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true) && has_filter(ManufacturingService::CANCEL_TRANSFER_FILTER)
+            ? $this->service->picksOf($order->id) : [];
+
+        if ($picks !== []) {
+            [$control, $pickForm] = $this->pickLines($order, $picks);
+            $rows[] = ['label' => __('Umgebucht', 'taxmod-manufacturing'), 'control' => $control,
+                'hint' => __('«Stornieren» bucht die Teile zurück an ihren Platz. Schon verbaute Teile lehnt das Lager ab.', 'taxmod-manufacturing')];
+        }
+
         // D-1652, D-1653: the positions fitted later or delivered without, with «Nachbestücken» and its Storno.
         [$laterRow, $laterForm] = (new LaterSection($this->service, self::NONCE, $this->tab()))->headRow($order, $this->service->partsLists(array_column($order->assemblies, 'revision')), $labels);
 
@@ -844,7 +892,7 @@ final class OrdersPage
         return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab()])
             . ListPage::form($rows)
-            . '</form>' . $scrapForm . $laterForm;
+            . '</form>' . $scrapForm . $pickForm . $laterForm;
     }
 
     /**
@@ -2041,6 +2089,8 @@ final class OrdersPage
             'refill_cancelled'  => __('Nachbestückung storniert; die Positionen sind wieder «später bestücken».', 'taxmod-manufacturing'),
             'passed_moved'  => __('Bestanden: fertig und auf «Wareneingang Produktion» umgebucht.', 'taxmod-manufacturing'),
             'retested'      => __('Nacharbeit erledigt: das Stück ist wieder in Test, ungetestet.', 'taxmod-manufacturing'),
+            'unscrapped'    => __('Verschrotten storniert: das Stück liegt wieder da und steht in «Nacharbeit».', 'taxmod-manufacturing'),
+            'pick_cancelled' => __('Umbuchung storniert: die Teile liegen wieder an ihrem Platz.', 'taxmod-manufacturing'),
             'price_recalculated'     => __('Preis neu berechnet: Teile zu heutigen Werten, Zeiten unverändert, nichts gebucht.', 'taxmod-manufacturing'),
             'price_still_incomplete' => __('Preis neu berechnet, aber noch unvollständig: mindestens ein verbrauchter Posten hat weiterhin keinen Wert je Stück.', 'taxmod-manufacturing'),
             'finished_all'  => __('Fertig: alle offenen Stücke bestanden und auf «Wareneingang Produktion» umgebucht.', 'taxmod-manufacturing'),

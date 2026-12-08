@@ -21,6 +21,8 @@ use TaxmodManufacturing\WordPress\ManufacturingService;
  *   T -->|"Nacharbeit …"| R["Nacharbeit"] -->|"Zurück in Test …"| T
  *   R -->|"Verschrotten …"| S["Verschrottet"]
  *   T -->|"Verschrotten …"| S
+ *   D -.->|"← Zurück in Test (D-1611)"| T
+ *   S -.->|"Stornieren (D-1611, D-1701)"| R
  * ```
  *
  * @see docs/NewConcept/90-decision-log.md D-1433
@@ -31,10 +33,14 @@ final class TestSection
     public const FAILED = 'taxmod_manufacturing_test_failed';
     public const SCRAP  = 'taxmod_manufacturing_test_scrap';
     public const RETEST = 'taxmod_manufacturing_test_retest';
+    /** D-1611: the way back of «Bestanden» — the passed board back into «Test», untested. */
+    public const BACK_TEST = 'taxmod_manufacturing_test_back';
+    /** D-1611, D-1701: the way back of «Verschrotten» — its Vorgang cancelled by a Storno, the board back in «Nacharbeit». */
+    public const UNSCRAP = 'taxmod_manufacturing_test_unscrap';
     /** D-1609, D-1645 «Preis neu berechnen»: an incomplete or outdated frozen price, priced again with today's values (D-1425). */
     public const RECALCULATE = 'taxmod_manufacturing_recalculate_cost';
 
-    public const ACTIONS = [self::PASSED, self::FAILED, self::SCRAP, self::RETEST, self::RECALCULATE];
+    public const ACTIONS = [self::PASSED, self::FAILED, self::SCRAP, self::RETEST, self::RECALCULATE, self::BACK_TEST, self::UNSCRAP];
 
     public function __construct(
         private readonly ManufacturingService $service,
@@ -73,6 +79,15 @@ final class TestSection
         // Stefan 30.11. 20:32 «Die Spalte Befund ist auch leer»: a finding is written only at «Nacharbeit …» — the column stands
         // while one of the order's boards has one.
         $noted  = array_filter(array_column($lots, 'note'), static fn ($note): bool => trim((string) $note) !== '') !== [];
+        // D-1611: the ways back — a passed board still in stock goes back into «Test»; a scrapped one whose Vorgang the stock names
+        // is cancelled by its Storno (D-1701, D-1693: the right to cancel).
+        $mayUndo = current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
+        $scraps  = $mayUndo ? $this->service->scrapDealsOf($order->id) : [];
+        $back    = static fn (int $lot, array $row): bool => match (Positions::ofLot($row['state'])) {
+            Positions::DONE     => $row['quantity'] > 0.0,
+            Positions::SCRAPPED => isset($scraps[$lot]),
+            default             => false,
+        };
         // The bar counts and sends only boxes named «selected[]» (ListPage::bulkBar); any other name reads as nothing ticked
         // (his report 17.11. 21:56 «test bestanden bulk macht nix … ein item selektiert»).
 
@@ -83,7 +98,7 @@ final class TestSection
                 continue;
             }
 
-            $tick   = in_array($status, Positions::OPEN, true) ? ListPage::field(InputKind::Tick, 'selected[]', (string) $lot, ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) : '';
+            $tick   = in_array($status, Positions::OPEN, true) || $back($lot, $row) ? ListPage::field(InputKind::Tick, 'selected[]', (string) $lot, ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) : '';
             $grid[] = [
                 $tick,
                 $this->lot($lot, $row['thing']),
@@ -93,7 +108,7 @@ final class TestSection
                 esc_html($row['tested_on']),
                 ...($noted ? [esc_html($row['note'])] : []),
                 ...($priced ? [isset($costs[$lot]) ? $this->cost($costs[$lot], $names) . $this->recalculate($order, $lot, $costs[$lot]) : '—'] : []),
-                $this->rowActions($order, $lot, $status, $row['note'], $names[$row['thing']] ?? '#' . $row['thing'], 'taxmod-mf-findings-' . $order->id, (int) $row['thing']),
+                $this->rowActions($order, $lot, $status, $row['note'], $names[$row['thing']] ?? '#' . $row['thing'], 'taxmod-mf-findings-' . $order->id, (int) $row['thing'], $back($lot, $row)),
             ];
         }
 
@@ -110,13 +125,24 @@ final class TestSection
         $dialogs[$form . '-retest'] = [__('Zurück in Test …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-retest', __('Zurück in Test …', 'taxmod-manufacturing'), __('Zurück in Test: ausgewählte Stücke', 'taxmod-manufacturing'),
                 $note('retest_note', __('Was wurde nachgearbeitet? (optional)', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('Die Stücke kommen ungetestet zurück in den Test.', 'taxmod-manufacturing') . '</p>', 'action', self::RETEST, __('Zurück in Test', 'taxmod-manufacturing'), $form)];
         $dialogs[$form . '-scrap'] = [__('Verschrotten …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-scrap', __('Verschrotten …', 'taxmod-manufacturing'), __('Verschrotten: ausgewählte Stücke', 'taxmod-manufacturing'),
-            $note('reason', __('Grund', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('Die Stücke gehen ganz als «Defekt/Ausschuss» aus dem Lager, mit diesem Auftrag als Bezug. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</p>', 'action', self::SCRAP, __('Verschrotten', 'taxmod-manufacturing'), $form)];
+            $note('reason', __('Grund', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('Die Stücke gehen ganz als «Defekt/Ausschuss» aus dem Lager, mit diesem Auftrag als Bezug. Zurück per «Stornieren» am Stück.', 'taxmod-manufacturing') . '</p>', 'action', self::SCRAP, __('Verschrotten', 'taxmod-manufacturing'), $form)];
 
         // D-1624: «Bestanden» asks the test time of all ticked boards; the price becomes final with it.
         $open    = array_keys(array_filter($lots, static fn (array $row): bool => in_array(Positions::ofLot($row['state']), Positions::OPEN, true)));
         $dialogs = [$form . '-passed' => [__('Bestanden …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-passed', __('Bestanden …', 'taxmod-manufacturing'), __('Bestanden: ausgewählte Stücke', 'taxmod-manufacturing'),
-            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form, false) . '<p class="description">' . esc_html__('Die Stücke sind fertig und gehen auf «Wareneingang Produktion». Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing') . '</p>',
+            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form, false) . '<p class="description">' . esc_html__('Die Stücke sind fertig und gehen auf «Wareneingang Produktion». Zurück per «← Zurück in Test» am Stück.', 'taxmod-manufacturing') . '</p>',
             'action', self::PASSED, __('Bestanden', 'taxmod-manufacturing'), $form)]] + $dialogs;
+        // D-1611: the ways back in the bar too.
+        if (array_filter($lots, static fn (array $row): bool => Positions::ofLot($row['state']) === Positions::DONE && $row['quantity'] > 0.0) !== []) {
+            $dialogs[$form . '-back'] = ['← ' . __('Zurück in Test …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-back', '← ' . __('Zurück in Test …', 'taxmod-manufacturing'), __('Zurück in Test: ausgewählte fertige Stücke', 'taxmod-manufacturing'),
+                '<p class="description">' . esc_html__('Die fertigen Stücke gehen ungetestet zurück auf «Test»; die Testzeit fällt aus dem Preis. Reservierte oder verkaufte Stücke lehnt das Lager ab.', 'taxmod-manufacturing') . '</p>', 'action', self::BACK_TEST, __('Zurück in Test', 'taxmod-manufacturing'), $form)];
+        }
+
+        if ($scraps !== [] && \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany()) {
+            $dialogs[$form . '-unscrap'] = [__('Verschrotten stornieren …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-unscrap', __('Verschrotten stornieren …', 'taxmod-manufacturing'), __('Verschrotten stornieren: ausgewählte Stücke', 'taxmod-manufacturing'),
+                '<p class="description">' . esc_html__('Storno der Ausschuss-Buchung: die Stücke liegen wieder da, wo sie lagen, und stehen in «Nacharbeit». Wurden mehrere Stücke in einem Vorgang verschrottet, geht der ganze Vorgang zurück.', 'taxmod-manufacturing') . '</p>', 'action', self::UNSCRAP, __('Stornieren', 'taxmod-manufacturing'), $form)];
+        }
+
         $actions = ListPage::bulkBar($form, $this->nonce, [], '', '', false, $dialogs)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], $form);
 
@@ -169,7 +195,7 @@ final class TestSection
      * Nacharbeit» and D-1433: what a board can do next from its status, in a form beside the bar — and its label, printed only
      * when pressed (D-1433 E).
      */
-    private function rowActions(BuildOrder $order, int $lot, string $status, string $note, string $board, string $findings = '', int $thing = 0): string
+    private function rowActions(BuildOrder $order, int $lot, string $status, string $note, string $board, string $findings = '', int $thing = 0, bool $back = false): string
     {
         $base = 'taxmod-mf-judge-' . $lot;
         $form = fn (string $id, string $inner): string => $this->rowForm($order, $lot, $id, $inner);
@@ -185,7 +211,13 @@ final class TestSection
             Positions::REWORK => $form($base . '-retest', $act($base . '-retest', __('Zurück in Test …', 'taxmod-manufacturing'), sprintf(__('Zurück in Test: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
                     $text($base . '-retest', 'retest_note', __('Was wurde nachgearbeitet? (optional)', 'taxmod-manufacturing'), '', __('Das Stück kommt ungetestet zurück in den Test.', 'taxmod-manufacturing'), false), self::RETEST, __('Zurück in Test', 'taxmod-manufacturing')))
                 . $form($base . '-scrap', $act($base . '-scrap', __('Verschrotten …', 'taxmod-manufacturing'), sprintf(__('Verschrotten: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $text($base . '-scrap', 'reason', __('Grund', 'taxmod-manufacturing'), '', __('Das Stück geht ganz als «Defekt/Ausschuss» aus dem Lager. Ein Vorgang, zurücknehmen über die Änderungsnummer.', 'taxmod-manufacturing'), true), self::SCRAP, __('Verschrotten', 'taxmod-manufacturing'))),
+                    $text($base . '-scrap', 'reason', __('Grund', 'taxmod-manufacturing'), '', __('Das Stück geht ganz als «Defekt/Ausschuss» aus dem Lager. Zurück per «Stornieren» am Stück.', 'taxmod-manufacturing'), true), self::SCRAP, __('Verschrotten', 'taxmod-manufacturing'))),
+            // D-1611: the way back of «Bestanden», while the board is still in stock.
+            Positions::DONE => $back ? $form($base . '-back', $act($base . '-back', '← ' . __('Zurück in Test', 'taxmod-manufacturing'), sprintf(__('Zurück in Test: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+                    '<p class="description">' . esc_html__('Das Stück geht ungetestet zurück auf «Test»; die Testzeit fällt aus dem Preis.', 'taxmod-manufacturing') . '</p>', self::BACK_TEST, __('Zurück in Test', 'taxmod-manufacturing'))) : '',
+            // D-1611, D-1701: the way back of «Verschrotten» — a Storno, never an undo.
+            Positions::SCRAPPED => $back ? $form($base . '-unscrap', $act($base . '-unscrap', __('Stornieren', 'taxmod-manufacturing'), sprintf(__('Verschrotten stornieren: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+                    '<p class="description">' . esc_html__('Storno der Ausschuss-Buchung: das Stück liegt wieder da, wo es lag, und steht in «Nacharbeit». Wurden mehrere Stücke in einem Vorgang verschrottet, geht der ganze Vorgang zurück.', 'taxmod-manufacturing') . '</p>', self::UNSCRAP, __('Stornieren', 'taxmod-manufacturing'))) : '',
             default => '',
         };
         $label = $status === Positions::SCRAPPED ? '' : $this->service->lotLabelButton($lot);

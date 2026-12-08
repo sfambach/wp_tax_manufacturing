@@ -8,6 +8,7 @@ use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\Demand;
 use TaxmodManufacturing\Core\ManufacturingError;
+use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
 use TaxmodManufacturing\WordPress\ManufacturingService;
@@ -113,6 +114,13 @@ final class OrderActions
                 }
 
                 $back['msg'] = $this->cancelScrap(absint($_POST['order'] ?? 0), $back);
+            } elseif ($action === StagingSection::CANCEL_PICK) {
+                // D-1611, D-1693: a pick's Storno asks the right to cancel; the ticked ones at once the right to change many too.
+                if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (absint($_GET['row'] ?? 0) === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
+                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                }
+
+                $back['msg'] = $this->cancelPicks(absint($_POST['order'] ?? 0), $back);
             } elseif (in_array($action, LaterSection::ACTIONS, true)) {
                 $back['msg'] = $this->later(absint($_POST['order'] ?? 0), $action, $today, $back);
             } elseif (in_array($action, TestSection::ACTIONS, true)) {
@@ -357,6 +365,26 @@ final class OrderActions
     }
 
     /**
+     * D-1611: picks into the box taken back — the row's one, or the ticked ones together.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function cancelPicks(int $order, array &$back): string
+    {
+        $back['auftrag'] = $order;
+        $row             = absint($_GET['row'] ?? 0);
+        $deals           = $row > 0 ? [$row] : array_values(array_filter(array_map('absint', (array) ($_POST['pick_deal'] ?? []))));
+
+        if ($deals === []) {
+            return 'nothing_picked';
+        }
+
+        $back['act'] = $this->service->cancelPicks($order, $deals);
+
+        return 'pick_cancelled';
+    }
+
+    /**
      * D-1615: «Bestand hinzufügen» in the fitting — the stock chosen in the material search goes into the box at once, the
      * order as its Bezug, like «Umbuchen» in the staging (D-1601).
      *
@@ -388,6 +416,41 @@ final class OrderActions
     {
         $back['auftrag'] = $order;
         $lots            = array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
+
+        // D-1611: the ticks stand at every board now (the way back too) — each act touches only the boards it fits.
+        $fits = match ($action) {
+            TestSection::PASSED, TestSection::FAILED, TestSection::SCRAP => [Positions::TEST, Positions::REWORK],
+            TestSection::RETEST                                         => [Positions::REWORK],
+            TestSection::BACK_TEST                                      => [Positions::DONE],
+            TestSection::UNSCRAP                                        => [Positions::SCRAPPED],
+            default                                                     => null,
+        };
+
+        if ($fits !== null) {
+            $lots = $this->service->lotsIn($order, $lots, $fits);
+
+            if ($lots === []) {
+                throw ManufacturingError::nothingSelected();
+            }
+        }
+
+        // D-1611: a passed board back into «Test», untested — the row's and the bar's way back of «Bestanden».
+        if ($action === TestSection::BACK_TEST) {
+            $back['act'] = $this->service->backToTest($order, $today, $lots);
+
+            return 'back_to_test';
+        }
+
+        // D-1611, D-1701, D-1693: «Verschrotten» taken back by its Storno; the right to cancel, for several boards also the bulk right.
+        if ($action === TestSection::UNSCRAP) {
+            if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (count($lots) > 1 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
+                $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+            }
+
+            $back['act'] = $this->service->unscrapBoards($order, $lots);
+
+            return 'unscrapped';
+        }
 
         // The bar's scrap dialog names it «reason»; a row's dialog has one box «Befund» for every result.
         $field = match (true) {
