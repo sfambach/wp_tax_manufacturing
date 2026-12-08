@@ -13,8 +13,8 @@ final class BookedTest extends TestCase
         $day = static fn (array $lines): array => ['date' => '2026-11-17', 'kind' => 'consumption', 'lines' => $lines];
 
         self::assertSame([
-            ['date' => '2026-11-17', 'kind' => Booked::CONSUMED, 'lines' => [1 => -9.0, 2 => -9.0]],
-            ['date' => '2026-11-17', 'kind' => Booked::RECEIVED, 'lines' => [5 => 9.0]],
+            ['date' => '2026-11-17', 'kind' => Booked::CONSUMED, 'lines' => [1 => -9.0, 2 => -9.0], 'cancelled' => false],
+            ['date' => '2026-11-17', 'kind' => Booked::RECEIVED, 'lines' => [5 => 9.0], 'cancelled' => false],
         ], Booked::summary([
             $day([1 => -9.0, 2 => -9.0]), $day([1 => 9.0, 2 => 9.0]), $day([1 => -9.0, 2 => -9.0]),
             ['date' => '2026-11-17', 'kind' => 'receipt', 'lines' => [5 => 9.0]],
@@ -24,11 +24,23 @@ final class BookedTest extends TestCase
     public function testATakenBackCompletionIsNamedByItsDirection(): void
     {
         self::assertSame([
-            ['date' => '2026-12-01', 'kind' => Booked::RETURNED, 'lines' => [1 => 9.0]],
-            ['date' => '2026-12-01', 'kind' => Booked::REMOVED, 'lines' => [5 => -9.0]],
+            ['date' => '2026-12-01', 'kind' => Booked::RETURNED, 'lines' => [1 => 9.0], 'cancelled' => false],
+            ['date' => '2026-12-01', 'kind' => Booked::REMOVED, 'lines' => [5 => -9.0], 'cancelled' => false],
         ], Booked::summary([
             ['date' => '2026-12-01', 'kind' => 'receipt', 'lines' => [5 => -9.0]],
             ['date' => '2026-12-01', 'kind' => 'consumption', 'lines' => [1 => 9.0]],
+        ]));
+    }
+
+    /** e2e 08.12. (D-1701): «Zurück in Bau» cancels the consumption by a Storno — it stays listed, marked, never netted with the rest. */
+    public function testACancelledConsumptionIsMarkedAndKeptApart(): void
+    {
+        self::assertSame([
+            ['date' => '2026-12-08', 'kind' => Booked::CONSUMED, 'lines' => [1 => -2.0], 'cancelled' => false],
+            ['date' => '2026-12-08', 'kind' => Booked::CONSUMED, 'lines' => [1 => -9.0], 'cancelled' => true],
+        ], Booked::summary([
+            ['date' => '2026-12-08', 'kind' => 'consumption', 'lines' => [1 => -9.0], 'cancelled' => true],
+            ['date' => '2026-12-08', 'kind' => 'consumption', 'lines' => [1 => -2.0], 'cancelled' => false],
         ]));
     }
 }

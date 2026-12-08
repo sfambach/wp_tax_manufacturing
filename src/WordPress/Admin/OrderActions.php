@@ -1094,7 +1094,8 @@ final class OrderActions
     {
         $from    = $action === OrdersPage::BULK_BACK_TEST ? 'order_done' : 'order_test';
         $refused = [];
-        $orders  = $this->service->orders();
+        // e2e 08.12.: the step the boards give (D-1433 A), as the list's tab shows it.
+        $orders  = $this->service->derived($this->service->orders());
 
         // Prüftor 01.12. (PR-9): one act for all; a refusal is checked before its order writes, so the others stand.
         $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($orders, $selected, $from, $action, $today, &$refused): void {
@@ -1192,7 +1193,8 @@ final class OrderActions
             $minutes = null;
         }
 
-        $chosen  = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => in_array($o->id, $selected, true) && $o->step === 'order_test'));
+        // e2e 08.12.: the list's tab «In Test» shows the step the boards give (D-1433 A), the stored one often still says «In Bau».
+        $chosen  = array_values(array_filter($this->service->derived($this->service->orders()), static fn (BuildOrder $o): bool => in_array($o->id, $selected, true) && $o->step === 'order_test'));
         $refused = [];
 
         $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($chosen, $today, $minutes, &$refused): void {
