@@ -8,6 +8,7 @@ use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\Demand;
 use TaxmodManufacturing\Core\ManufacturingError;
+use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
 use TaxmodManufacturing\WordPress\ManufacturingService;
@@ -94,6 +95,8 @@ final class OrderActions
                 $back['msg'] = 'reopened';
             } elseif ($action === OrdersPage::BULK_BACK_TEST || $action === OrdersPage::BULK_BACK_BUILD) {
                 $back['msg'] = $this->backBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
+            } elseif ($action === OrdersPage::BULK_FINISH_ALL) {
+                $back['msg'] = $this->finishAllBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_FIT_FINISH) {
                 $back['msg'] = $this->fitFinishBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif (in_array($action, OrdersPage::STEPPING, true)) {
@@ -111,6 +114,13 @@ final class OrderActions
                 }
 
                 $back['msg'] = $this->cancelScrap(absint($_POST['order'] ?? 0), $back);
+            } elseif ($action === StagingSection::CANCEL_PICK) {
+                // D-1611, D-1693: a pick's Storno asks the right to cancel; the ticked ones at once the right to change many too.
+                if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (absint($_GET['row'] ?? 0) === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
+                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                }
+
+                $back['msg'] = $this->cancelPicks(absint($_POST['order'] ?? 0), $back);
             } elseif (in_array($action, LaterSection::ACTIONS, true)) {
                 $back['msg'] = $this->later(absint($_POST['order'] ?? 0), $action, $today, $back);
             } elseif (in_array($action, TestSection::ACTIONS, true)) {
@@ -355,6 +365,26 @@ final class OrderActions
     }
 
     /**
+     * D-1611: picks into the box taken back — the row's one, or the ticked ones together.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function cancelPicks(int $order, array &$back): string
+    {
+        $back['auftrag'] = $order;
+        $row             = absint($_GET['row'] ?? 0);
+        $deals           = $row > 0 ? [$row] : array_values(array_filter(array_map('absint', (array) ($_POST['pick_deal'] ?? []))));
+
+        if ($deals === []) {
+            return 'nothing_picked';
+        }
+
+        $back['act'] = $this->service->cancelPicks($order, $deals);
+
+        return 'pick_cancelled';
+    }
+
+    /**
      * D-1615: «Bestand hinzufügen» in the fitting — the stock chosen in the material search goes into the box at once, the
      * order as its Bezug, like «Umbuchen» in the staging (D-1601).
      *
@@ -386,6 +416,41 @@ final class OrderActions
     {
         $back['auftrag'] = $order;
         $lots            = array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))));
+
+        // D-1611: the ticks stand at every board now (the way back too) — each act touches only the boards it fits.
+        $fits = match ($action) {
+            TestSection::PASSED, TestSection::FAILED, TestSection::SCRAP => [Positions::TEST, Positions::REWORK],
+            TestSection::RETEST                                         => [Positions::REWORK],
+            TestSection::BACK_TEST                                      => [Positions::DONE],
+            TestSection::UNSCRAP                                        => [Positions::SCRAPPED],
+            default                                                     => null,
+        };
+
+        if ($fits !== null) {
+            $lots = $this->service->lotsIn($order, $lots, $fits);
+
+            if ($lots === []) {
+                throw ManufacturingError::nothingSelected();
+            }
+        }
+
+        // D-1611: a passed board back into «Test», untested — the row's and the bar's way back of «Bestanden».
+        if ($action === TestSection::BACK_TEST) {
+            $back['act'] = $this->service->backToTest($order, $today, $lots);
+
+            return 'back_to_test';
+        }
+
+        // D-1611, D-1701, D-1693: «Verschrotten» taken back by its Storno; the right to cancel, for several boards also the bulk right.
+        if ($action === TestSection::UNSCRAP) {
+            if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (count($lots) > 1 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
+                $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+            }
+
+            $back['act'] = $this->service->unscrapBoards($order, $lots);
+
+            return 'unscrapped';
+        }
 
         // The bar's scrap dialog names it «reason»; a row's dialog has one box «Befund» for every result.
         $field = match (true) {
@@ -474,7 +539,6 @@ final class OrderActions
 
         // D-1425: the time, a clock «1:30:00» or minutes (7,5); empty when the stock does not price yet.
         $minutes = TimeText::typed('minutes');
-        $place   = absint($_POST['place'] ?? 0);
         $built   = $fitAll ? $this->service->order($order) : null;
         // From the list every open board goes (Stefan 01.12. 06:59); the dialog asks no count.
         $boards  = $built !== null ? $built->count - min(array_map(static fn (Assembly $a): int => $a->done, $built->assemblies) ?: [0]) : absint($_POST['boards'] ?? 0);
@@ -482,7 +546,7 @@ final class OrderActions
         $minutes = $minutes !== null ? Stopwatch::perBoard($minutes, sanitize_key((string) ($_POST['time_for'] ?? '')) === 'all', $boards) : null;
         $done    = $fitAll
             ? $this->service->fitAllAndFinish($order, $boards, $today, $categories, $minutes)
-            : $this->service->finishBuild($order, $boards, $today, $categories, $minutes, $place > 0 ? $place : null);
+            : $this->service->finishBuild($order, $boards, $today, $categories, $minutes);
 
         if ($done['act'] !== null) {
             $back['act'] = $done['act'];
@@ -495,8 +559,7 @@ final class OrderActions
         }
 
         return match ($done['step']) {
-            'order_test' => 'finished',
-            'order_done' => 'kits_finished',
+            'order_test' => $this->service->order($order)->kit ? 'kits_finished' : 'finished',
             default      => $this->service->order($order)->kit ? 'kits_part' : 'finished_part',
         };
     }
@@ -1022,7 +1085,7 @@ final class OrderActions
 
     /**
      * D-1611: the selected orders one step back — «Fertig» → «Test» (D-1433 D) or «Test» → «Bau» (D-1608) — each in its own
-     * act; kits have no test. An order whose way back is refused stays, named with a link to its page.
+     * act; kits too (Stefan 08.12.). An order whose way back is refused stays, named with a link to its page.
      *
      * @param list<int> $selected
      * @param array<string, string|int> $back
@@ -1037,12 +1100,6 @@ final class OrderActions
         $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($orders, $selected, $from, $action, $today, &$refused): void {
             foreach ($orders as $order) {
                 if (! in_array($order->id, $selected, true) || $order->step !== $from) {
-                    continue;
-                }
-
-                // D-1611: a kit's way back waits for INF-134; it is named, not skipped in silence.
-                if ($order->kit) {
-                    $refused[] = $order->id;
                     continue;
                 }
 
@@ -1118,6 +1175,47 @@ final class OrderActions
         }
 
         return 'fit_finished';
+    }
+
+    /**
+     * Stefan 08.12. «drüber gehen … ja, alles ist da»: every open piece of the ticked orders in «Test» passed (D-1433 D), one
+     * act; an order that cannot rolls back only itself and is named, the others stand.
+     *
+     * @param list<int> $selected
+     * @param array<string, string|int> $back
+     */
+    private function finishAllBulk(array $selected, string $today, array &$back): string
+    {
+        try {
+            $minutes = TimeText::typed('test_minutes');
+        } catch (ManufacturingError) {
+            $minutes = null;
+        }
+
+        $chosen  = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => in_array($o->id, $selected, true) && $o->step === 'order_test'));
+        $refused = [];
+
+        $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($chosen, $today, $minutes, &$refused): void {
+            foreach ($chosen as $order) {
+                try {
+                    $this->service->finishAll($order->id, $today, $minutes);
+                } catch (ManufacturingError) {
+                    $refused[] = $order->id;
+                }
+            }
+        })['act'];
+
+        if ($act !== null) {
+            $back['act'] = $act;
+        }
+
+        if ($refused !== []) {
+            $back['short'] = implode(',', $refused);
+
+            return 'finish_all_refused';
+        }
+
+        return 'finished_all_bulk';
     }
 
     /** Back to «Planung»: the order's reservations are given free; the box keeps what was moved (D-1384). */
