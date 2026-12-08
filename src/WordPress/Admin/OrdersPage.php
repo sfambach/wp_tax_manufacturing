@@ -2125,6 +2125,7 @@ final class OrdersPage
             /* translators: %s: the open positions, «JP1, JP2» */
             'deferred_undecided'       => sprintf(__('Für jede offene Position bitte «Nachbestücken» oder «Nicht im Lieferumfang» wählen: %s. Nichts gebucht.', 'taxmod-manufacturing'), $error->detail),
             'model_refused'            => sprintf(__('Das Modell hat abgelehnt: %s', 'taxmod-manufacturing'), $error->detail),
+            'unknown_status'           => __('In diesem Schritt nicht möglich.', 'taxmod-manufacturing'),
             default                    => __('Unbekannte Aktion.', 'taxmod-manufacturing'),
         };
     }

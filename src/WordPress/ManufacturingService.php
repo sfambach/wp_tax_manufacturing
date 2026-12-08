@@ -1845,7 +1845,7 @@ final class ManufacturingService
      * @param list<int>       $unused
      * @return 'booked'|'nothing'|'unbooked' unbooked: there was something to book, but the stock module offers no interface yet
      */
-    public function updateAssembly(int $order, int $assembly, array $pieces, array $unused, ?int $tested, ?int $done, ?string $note, string $today, ?int $sparte = null, ?float $minutes = null): string
+    public function updateAssembly(int $order, int $assembly, array $pieces, array $unused, ?int $tested, ?int $done, ?string $note, string $today, ?int $sparte = null, ?float $minutes = null, bool $consumptionCancelled = false): string
     {
         $built = $this->order($order);
         $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
@@ -1870,6 +1870,11 @@ final class ManufacturingService
         $cost    = null;
         // D-1302: parts are used up when a board is finished, not when it is fitted; a half-fitted board keeps its parts in the box.
         $use     = Demand::finished($part, $made, $list, $out);
+
+        // D-1701: a consumption taken back by Storno ({@see backToBuild()}) is not booked back a second time.
+        if ($consumptionCancelled) {
+            $use = [];
+        }
 
         if ($use !== [] && has_filter(self::BOOK_FILTER)) {
             if ($built->box === null) {
@@ -2908,14 +2913,43 @@ final class ManufacturingService
         }
 
         $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $today): void {
+            $cancelled = $this->cancelBuildConsumption($built->id, $today);
+
             foreach ($built->assemblies as $part) {
                 if ($part->done > 0) {
-                    $this->updateAssembly($built->id, $part->id, [], $part->unused, null, 0, null, $today);
+                    $this->updateAssembly($built->id, $part->id, [], $part->unused, null, 0, null, $today, null, null, $cancelled);
                 }
             }
         });
 
         return (int) ($answer['act'] ?? 0);
+    }
+
+    /** Prüftor 04.12. (D-1701): the stock's Storno of a build's consumption; without it the parts are booked back as before. */
+    public const CANCEL_BUILD_FILTER = 'taxmod_stock_cancel_build';
+
+    /**
+     * Prüftor 04.12. (D-1701 «Buchungen nur per Storno»): «Zurück in Bau» takes the consumption back by a Storno of each consumption
+     * Vorgang, so a second «Bestücken und abschließen» is no double in the stock's check. False — booked back the old way — where the
+     * stock offers no Storno yet or the order was given back the old way before (`not_cancellable`).
+     */
+    private function cancelBuildConsumption(int $order, string $today): bool
+    {
+        if (! has_filter(self::CANCEL_BUILD_FILTER)) {
+            return false;
+        }
+
+        $answer = apply_filters(self::CANCEL_BUILD_FILTER, null, ['reference' => $order, 'date' => $today]);
+
+        if (is_wp_error($answer)) {
+            if ($answer->get_error_code() === 'taxmod_stock_not_cancellable') {
+                return false;
+            }
+
+            throw ManufacturingError::stockRefused($answer->get_error_message());
+        }
+
+        return is_array($answer);
     }
 
     /**
