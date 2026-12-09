@@ -80,7 +80,7 @@ final class Plugin
                 $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'boxes', 'render' => static fn (): string => (new OrdersPage())->render()];
             }
 
-            return $pages;
+            return Admin\MadeMaterialPage::logisticsPage(Admin\BareBoardPage::logisticsPage($pages));
         });
 
         // Stefan 04.12.2026: a build order's steps over MCP (OrderAbility), the same service as the page's buttons.

@@ -41,7 +41,21 @@ final class BareBoardPage
     /** The page that asks once before the board material of a revision is made. */
     public static function pageUrl(int $revision): string
     {
-        return admin_url('admin.php?page=' . self::PAGE . '&revision=' . $revision);
+        return add_query_arg(['revision' => $revision], self::moduleUrl());
+    }
+
+    /** Design-Crawl 09.12.: the page opens inside Logistik › Fertigung (page=taxmod-lager-modul), never as a modeller page. */
+    private static function moduleUrl(): string
+    {
+        return add_query_arg(['page' => 'taxmod-lager-modul', 'module' => self::PAGE], admin_url('admin.php'));
+    }
+
+    /** @param array<int, array<string, mixed>> $pages */
+    public static function logisticsPage(array $pages): array
+    {
+        $pages[] = ['slug' => self::PAGE, 'label' => __('Platinenmaterial erzeugen', 'taxmod-manufacturing'), 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'hidden' => true, 'render' => static fn (): string => self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))))]; // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
+
+        return $pages;
     }
 
     /** A page without a menu entry: it is reached from the buttons only (Fertigung › «Revisionen» and a revision's page). */
@@ -113,7 +127,7 @@ final class BareBoardPage
 
     private static function back(int $revision, string $why): never
     {
-        wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'revision' => $revision, 'fehler' => rawurlencode($why)], admin_url('admin.php')));
+        wp_safe_redirect(add_query_arg(['revision' => $revision, 'fehler' => rawurlencode($why)], self::moduleUrl()));
         exit;
     }
 
