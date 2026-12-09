@@ -117,10 +117,17 @@ final class BareBoardPage
         exit;
     }
 
-    /** The model's form of a record — where a revision or a board is kept (Stefan 26.11. «A»: «dort wird gepflegt»). */
+    /**
+     * Where a revision or a board is kept (Stefan 26.11. «A»: «dort wird gepflegt»): the module that owns it, else the record's
+     * Logistik page «Datensatz» with «Bearbeiten» (D-1666) — never the modeller's page (Design-Crawl 09.12.).
+     */
     public static function recordUrl(int $node, int $record): string
     {
-        return add_query_arg(['page' => 'taxmod', 'taxmod_node' => (string) $node, 'taxmod_open_record' => (string) $record], admin_url('admin.php'));
+        $home = apply_filters('taxmod_record_home', null, $record, $node, $node);
+
+        return is_string($home) && $home !== ''
+            ? $home
+            : add_query_arg(['page' => 'taxmod-lager-datensatz', 'taxmod_open_record' => (string) $record], admin_url('admin.php'));
     }
 
     private static function framed(string $body): string
