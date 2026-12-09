@@ -57,7 +57,7 @@ final class Demand
                 $skip     = $unused || $later;
                 $boards   = $skip ? 0 : min($pieces, $assembly->fittedOn($position['id']));
                 $most     = max($most, $boards);
-                $rows[]   = self::row($position['id'], $position['thing'], $position['count'], $skip ? 0.0 : $position['count'] * $pieces, $boards, $skip ? 0 : $done, $optional, $unused, $left, $later);
+                $rows[]   = self::row($position['id'], $position['thing'], $position['count'], $skip ? 0.0 : $position['count'] * $pieces, $boards, $skip ? 0 : $done, $optional, $unused, $left, $later, $position['mix'] ?? []);
             }
 
             // D-1572: the bare board is its own material pointing at the revision. A revision without one has no board row
@@ -108,6 +108,89 @@ final class Demand
     }
 
     /**
+     * D-ALT (Stefan 08.12. «nur eines bzw. notfalls gemischte Menge»): a position is one demand, never one per alternative.
+     * Where its reservations hold more than one material, the position keeps one as its own — the guide material if reserved,
+     * else the one {@see withAssigned()} chose — and the others become its mix, with the pieces reserved of each. Together
+     * they cover the position; the rest is missing once, as its own material.
+     *
+     * @param array<int, list<array<string, mixed>>>             $lists    revision → positions, after {@see withAssigned()}
+     * @param array<int, list<array{thing: int, quantity: float}>> $assigned position → its reservations
+     * @return array<int, list<array<string, mixed>>>
+     */
+    public static function withMixed(array $lists, array $assigned): array
+    {
+        if ($assigned === []) {
+            return $lists;
+        }
+
+        foreach ($lists as $revision => $positions) {
+            foreach ($positions as $i => $position) {
+                $mix = [];
+
+                foreach ($assigned[(int) ($position['id'] ?? 0)] ?? [] as $line) {
+                    $thing = (int) ($line['thing'] ?? 0);
+
+                    if ($thing > 0 && $thing !== (int) $position['thing']) {
+                        $mix[$thing] = ($mix[$thing] ?? 0.0) + (float) ($line['quantity'] ?? 0.0);
+                    }
+                }
+
+                $mix = array_filter($mix, static fn (float $q): bool => $q > 1e-9);
+
+                if ($mix !== []) {
+                    $lists[$revision][$i]['mix'] = $mix;
+                }
+            }
+        }
+
+        return $lists;
+    }
+
+    /**
+     * D-ALT: the material a position takes from its reservations — the guide material where one of them holds it, else the
+     * first reserved (D-1387).
+     *
+     * @param array<int, list<array{thing: int}>> $assigned position → its reservations
+     * @param array<int, int>                     $guide    position → material of the parts list
+     * @return array<int, int> position → material
+     */
+    public static function ownOfAssigned(array $assigned, array $guide): array
+    {
+        $out = [];
+
+        foreach ($assigned as $position => $lines) {
+            $things = array_map(static fn (array $line): int => (int) ($line['thing'] ?? 0), $lines);
+            $own    = (int) ($guide[$position] ?? 0);
+            $out[$position] = $own > 0 && in_array($own, $things, true) ? $own : (int) ($things[0] ?? 0);
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-ALT: the alternatives a position allows count as materials that fit it (as D-1642), in the order they are named.
+     *
+     * @param array<int, list<array<string, mixed>>> $lists revision → positions with `alternatives`
+     * @param array<int, list<int>>                  $fits  position → materials that fit its demands
+     * @return array<int, list<int>>
+     */
+    public static function fitsWithAlternatives(array $lists, array $fits): array
+    {
+        foreach ($lists as $positions) {
+            foreach ($positions as $position) {
+                $also = array_map('intval', $position['alternatives'] ?? []);
+
+                if ($also !== []) {
+                    $id        = (int) $position['id'];
+                    $fits[$id] = array_values(array_unique([...($fits[$id] ?? []), ...$also]));
+                }
+            }
+        }
+
+        return $fits;
+    }
+
+    /**
      * D-1642: a position with demands takes a material that fits them as its own — no stand-in, no deviation. The guide
      * material stays while the box holds it; else the fitting one the box holds most of. The parts list stays as it is.
      *
@@ -130,21 +213,38 @@ final class Demand
                 $id    = (int) ($position['id'] ?? 0);
                 $guide = (int) ($position['thing'] ?? 0);
 
-                if (! isset($fits[$id]) || ($present[$guide] ?? 0.0) > 1e-9) {
+                if (! isset($fits[$id])) {
                     continue;
                 }
 
                 $best = 0;
 
-                foreach ($fits[$id] as $thing) {
-                    if (($present[$thing] ?? 0.0) > ($present[$best] ?? 0.0) + 1e-9) {
-                        $best = $thing;
+                if (($present[$guide] ?? 0.0) <= 1e-9) {
+                    foreach ($fits[$id] as $thing) {
+                        if (($present[$thing] ?? 0.0) > ($present[$best] ?? 0.0) + 1e-9) {
+                            $best = $thing;
+                        }
                     }
                 }
 
                 if ($best > 0) {
                     $lists[$revision][$i]['thing'] = $best;
                     $lists[$revision][$i]['guide'] = $guide;
+                }
+
+                // D-ALT «notfalls gemischt»: what else fits and lies in the box may cover the rest; it is used only where the
+                // position's own material does not reach (row(), finished()).
+                $own = (int) $lists[$revision][$i]['thing'];
+                $mix = $lists[$revision][$i]['mix'] ?? [];
+
+                foreach ($fits[$id] as $thing) {
+                    if ($thing !== $own && ($present[$thing] ?? 0.0) > 1e-9) {
+                        $mix[$thing] = ($mix[$thing] ?? 0.0) + $present[$thing];
+                    }
+                }
+
+                if ($mix !== []) {
+                    $lists[$revision][$i]['mix'] = $mix;
                 }
             }
         }
@@ -456,9 +556,11 @@ final class Demand
      *
      * @param list<array{id: int, thing: int, count: float, fitting: string}> $positions of the assembly's revision
      * @param list<int> $unused positions left out of this assembly
+     * @param array<int, float>|null $available D-ALT: thing → pieces in the box and reserved; with it a mixed position takes its
+     *        own material first. Without it the mix goes first (giving back takes only the own material).
      * @return array<int, float> thing → pieces, without zeros
      */
-    public static function finished(Assembly $assembly, int $made, array $positions, array $unused): array
+    public static function finished(Assembly $assembly, int $made, array $positions, array $unused, ?array $available = null): array
     {
         if ($made === 0) {
             return [];
@@ -471,7 +573,26 @@ final class Demand
                 continue;
             }
 
-            $out[$position['thing']] = ($out[$position['thing']] ?? 0.0) + $made * $position['count'];
+            $use = $made * $position['count'];
+            $mix = $made > 0 ? ($position['mix'] ?? []) : [];
+
+            // D-ALT: a mixed position uses its own material as far as it is there, then the others, as Demand::of() covers it.
+            if ($mix !== [] && $available !== null) {
+                $own  = min($use, max(0.0, ($available[$position['thing']] ?? 0.0) - ($out[$position['thing']] ?? 0.0)));
+                $out[$position['thing']] = ($out[$position['thing']] ?? 0.0) + $own;
+                $use -= $own;
+            }
+
+            foreach ($mix as $other => $pieces) {
+                $take = min($use, (float) $pieces, $available === null ? INF : max(0.0, ($available[$other] ?? 0.0) - ($out[$other] ?? 0.0)));
+
+                if ($take > 1e-9) {
+                    $out[$other] = ($out[$other] ?? 0.0) + $take;
+                    $use        -= $take;
+                }
+            }
+
+            $out[$position['thing']] = ($out[$position['thing']] ?? 0.0) + $use;
         }
 
         if ($assembly->boardThing() > 0) {
@@ -481,13 +602,28 @@ final class Demand
         return array_filter($out, static fn (float $n): bool => $n !== 0.0);
     }
 
-    private static function row(int $position, int $thing, float $count, float $needed, int $boards, int $done, bool $optional, bool $unused, array &$left, bool $later = false): array
+    /**
+     * @param array<int, float> $mix D-ALT: further materials reserved for the position, thing → pieces; they cover it together
+     *        with its own material, and what is still missing is missing once, as its own material
+     */
+    private static function row(int $position, int $thing, float $count, float $needed, int $boards, int $done, bool $optional, bool $unused, array &$left, bool $later = false, array $mix = []): array
     {
         $open         = max(0.0, $needed - $done * $count);
         $there        = min($open, $left[$thing] ?? 0.0);
         $left[$thing] = ($left[$thing] ?? 0.0) - $there;
+        $mixed        = [];
 
-        return ['position' => $position, 'thing' => $thing, 'count' => $count, 'needed' => $needed, 'boards' => $boards, 'open' => $open, 'present' => $there, 'missing' => max(0.0, $open - $there), 'optional' => $optional, 'unused' => $unused, 'later' => $later];
+        foreach ($mix as $other => $pieces) {
+            $take = min($open - $there, $pieces, $left[$other] ?? 0.0);
+
+            if ($take > 1e-9) {
+                $left[$other]  = ($left[$other] ?? 0.0) - $take;
+                $there        += $take;
+                $mixed[$other] = $take;
+            }
+        }
+
+        return ['position' => $position, 'thing' => $thing, 'count' => $count, 'needed' => $needed, 'boards' => $boards, 'open' => $open, 'present' => $there, 'missing' => max(0.0, $open - $there), 'optional' => $optional, 'unused' => $unused, 'later' => $later, 'mixed' => $mixed];
     }
 
     /**
