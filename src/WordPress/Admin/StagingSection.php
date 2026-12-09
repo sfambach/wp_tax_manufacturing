@@ -33,6 +33,8 @@ final class StagingSection
     public const RESERVE = 'taxmod_manufacturing_reserve';
     public const CHANGE  = 'taxmod_manufacturing_change';
     public const RELEASE = 'taxmod_manufacturing_release';
+    /** D-1611: a pick into the box taken back by its Storno. */
+    public const CANCEL_PICK = 'taxmod_manufacturing_cancel_pick';
 
     /** D-ALT: a stand-in remembered as an alternative of the line's positions, or no longer. */
     public const REMEMBER = 'taxmod_manufacturing_alternative';

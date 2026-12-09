@@ -322,7 +322,7 @@ final class OrderChanges
 
         // D-1419: «Test» once every board of the order is completed; from there, or without that step, «Fertiggestellt».
         if ($to === 'order_test') {
-            if ($order->step !== 'order_building' || ! $this->s->hasValue('order_test') || $order->kit) {
+            if ($order->step !== 'order_building' || ! $this->s->hasValue('order_test')) {
                 throw ManufacturingError::unknownStatus($to);
             }
 

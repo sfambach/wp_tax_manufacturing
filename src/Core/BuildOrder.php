@@ -20,7 +20,7 @@ final class BuildOrder
         public readonly string $shortageReason = '',
         /** D-1300: the wished date, Y-m-d; null when none is set */
         public readonly ?string $due = null,
-        /** D-1428: a kit — board and parts packed for sale, no fitting and no «Test» */
+        /** D-1428: a kit — board and parts packed for sale, no fitting; its «Test» is the completeness check (Stefan 08.12.) */
         public readonly bool $kit = false,
         /** the order's note; «Fehlgeschlagen» adds its finding here (D-1464) */
         public readonly string $note = '',
