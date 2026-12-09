@@ -36,6 +36,13 @@ final class StagingSection
     /** D-1611: a pick into the box taken back by its Storno. */
     public const CANCEL_PICK = 'taxmod_manufacturing_cancel_pick';
 
+    /** D-1737: a stand-in remembered as an alternative of the line's positions, or no longer. */
+    public const REMEMBER = 'taxmod_manufacturing_alternative';
+    public const FORGET   = 'taxmod_manufacturing_alternative_forget';
+
+    /** @var array<int, list<int>> material → the others its positions allow (D-1737) */
+    private array $allowed = [];
+
     /** @var array<int, string> material → its unit word, as the stock names it */
     private array $units = [];
 
@@ -110,8 +117,15 @@ final class StagingSection
         // D-1601: another project's box only gives by «Umbuchen» — its strips are not cut for this order (Live-Check 68).
         $cuts    = $canPick && $needs !== [] ? self::outside($this->service->cutSources($needs, $order->box), $foreign) : [];
         // D-1539: what in the box could stand in for a missing material (same catalog node), offered as «Als Ersatz zuweisen».
-        $stand   = $this->service->canReserve() ? $this->service->substitutesInBox(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box) : [];
+        // D-1737: the alternatives the parts list names are offered like stand-ins, marked as such, whatever their node.
+        $allowed = Staging::allowed($plain);
+        $this->allowed = $allowed;
+        $stand   = $this->service->canReserve() ? $this->service->substitutesInBox(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box, $allowed) : [];
         $away    = $this->service->canReserve() ? $this->service->substitutesInStock(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box) : [];
+
+        foreach ($this->service->canReserve() && $allowed !== [] ? $this->service->alternativesInStock(array_column($lines, 'missing', 'thing'), $order->box, $allowed) : [] as $thing => $others) {
+            $away[$thing] = $others + ($away[$thing] ?? []);
+        }
         $taken   = $this->taken($order, $demand, $lines, $take);
         $cutList = array_merge([], ...array_values($cuts));
         $ids     = [];
@@ -178,12 +192,12 @@ final class StagingSection
             }
 
             foreach ($stand[$line['thing']] ?? [] as $other => $there) {
-                $rows[] = $this->substituteRow($order, $other, (int) $order->box, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels, $this->service->deviationOf($line['thing'], $other));
+                $rows[] = $this->substituteRow($order, $other, (int) $order->box, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels, $this->service->deviationOf($line['thing'], $other), $line['thing']);
             }
 
             foreach ($away[$line['thing']] ?? [] as $other => $at) {
                 foreach ($at as $place => $there) {
-                    $rows[] = $this->substituteRow($order, $other, (int) $place, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels, $this->service->deviationOf($line['thing'], $other));
+                    $rows[] = $this->substituteRow($order, $other, (int) $place, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels, $this->service->deviationOf($line['thing'], $other), $line['thing']);
                 }
             }
 
@@ -580,14 +594,21 @@ final class StagingSection
      * @return list<string>
      */
     /** @param array{have: string, want: string}|null $deviation D-1619 F2: how a near stand-in differs; null for the same key values */
-    private function substituteRow(BuildOrder $order, int $thing, int $place, float $there, float $missing, int $position, array $labels, ?array $deviation = null): array
+    private function substituteRow(BuildOrder $order, int $thing, int $place, float $there, float $missing, int $position, array $labels, ?array $deviation = null, int $for = 0): array
     {
         $key   = $thing . ':' . $place;
         $where = $place === (int) $order->box ? esc_html__('im Gebinde', 'taxmod-manufacturing') : esc_html($labels[$place] ?? '#' . $place);
+        // D-1737: an alternative the parts list names is no stand-in; it says so and can be forgotten, a stand-in remembered.
+        $named = $for > 0 && in_array($thing, $this->allowed[$for] ?? [], true);
         // D-1619 F2, Stefan 01.12. «Vorschlag ja … muss am Ende der Benutzer entscheiden»: a near stand-in says how it differs.
-        $mark  = $deviation === null || $deviation['have'] === '' ? esc_html__('(Ersatz)', 'taxmod-manufacturing')
+        $mark  = $named ? esc_html__('(Alternative)', 'taxmod-manufacturing') : ($deviation === null || $deviation['have'] === '' ? esc_html__('(Ersatz)', 'taxmod-manufacturing')
             /* translators: 1: the stand-in's value, 2: the missing material's value, e.g. «250 mA statt 200 mA» */
-            : esc_html(sprintf(__('(Ersatz: %1$s statt %2$s)', 'taxmod-manufacturing'), $deviation['have'], $deviation['want']));
+            : esc_html(sprintf(__('(Ersatz: %1$s statt %2$s)', 'taxmod-manufacturing'), $deviation['have'], $deviation['want'])));
+        $alt   = $for > 0 && $this->service->canRemember()
+            ? ($named
+                ? $this->rowAction(self::FORGET, $for . ':' . $thing, ListPage::ICON_UNDO, __('Nicht mehr als Alternative führen', 'taxmod-manufacturing'))
+                : $this->rowAction(self::REMEMBER, $for . ':' . $thing, 'star-empty', __('Als Alternative merken: an allen Positionen mit diesem Material erlaubt', 'taxmod-manufacturing')))
+            : '';
 
         return [
             '',
@@ -597,8 +618,8 @@ final class StagingSection
             esc_html($this->count($there)),
             $this->quantity('qty[' . $key . ']', $this->stored(min($missing, $there)), $this->units[$thing] ?? '')
                 . ($position > 0 ? '<input type="hidden" form="' . self::FORM . '" name="position[' . esc_attr($key) . ']" value="' . esc_attr((string) $position) . '">' : ''),
-            $this->status('info', __('Ersatz möglich', 'taxmod-manufacturing')),
-            $this->rowAction(self::RESERVE, $key, 'paperclip', __('Als Ersatz zuweisen', 'taxmod-manufacturing')),
+            $this->status('info', $named ? __('Alternative', 'taxmod-manufacturing') : __('Ersatz möglich', 'taxmod-manufacturing')),
+            $this->rowAction(self::RESERVE, $key, 'paperclip', $named ? __('Alternative zuweisen', 'taxmod-manufacturing') : __('Als Ersatz zuweisen', 'taxmod-manufacturing')) . $alt,
         ];
     }
 

@@ -240,6 +240,61 @@ final class Staging
     }
 
     /**
+     * D-1737: the materials a position allows stand for each other — the guide and each named alternative; any of them may be
+     * the line's material, so each one maps to the rest of its group.
+     *
+     * @param array<int, list<array<string, mixed>>> $plain revision → positions as the parts list has them
+     * @return array<int, list<int>> material → the others its positions allow
+     */
+    public static function allowed(array $plain): array
+    {
+        $out = [];
+
+        foreach ($plain as $positions) {
+            foreach ($positions as $position) {
+                $group = array_values(array_unique(array_filter([(int) ($position['thing'] ?? 0), ...array_map('intval', $position['alternatives'] ?? [])])));
+
+                if (count($group) < 2) {
+                    continue;
+                }
+
+                foreach ($group as $thing) {
+                    $out[$thing] = array_values(array_unique([...($out[$thing] ?? []), ...array_diff($group, [$thing])]));
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * D-1737: the named alternatives of a missing material that lie in the box, whatever node they are in — added to the
+     * stand-ins found by kind (D-1539), most first.
+     *
+     * @param array<int, array<int, float>> $found   missing thing → stand-in → pieces, from {@see substitutes()}
+     * @param array<int, float>             $missing thing → pieces still missing
+     * @param array<int, float>             $box     thing → pieces in the box
+     * @param array<int, list<int>>         $allowed from {@see allowed()}
+     * @return array<int, array<int, float>>
+     */
+    public static function withAllowed(array $found, array $missing, array $box, array $allowed): array
+    {
+        foreach ($missing as $thing => $pieces) {
+            foreach ($pieces > 1e-9 ? ($allowed[$thing] ?? []) : [] as $other) {
+                if (($box[$other] ?? 0.0) > 1e-9) {
+                    $found[$thing][$other] = $box[$other];
+                }
+            }
+
+            if (isset($found[$thing])) {
+                arsort($found[$thing]);
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * D-1539: what in the box could stand in for a missing material — another material of the same catalog node that the order
      * does not need itself, with the same key values or, where none has them, one the model finds near (D-1619 F2). INFERRED (Prüftor 20.11.): Stefan said «Ersatzprodukte wählen»; «same node» is the reading.
      *

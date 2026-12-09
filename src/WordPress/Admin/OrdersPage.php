@@ -125,7 +125,7 @@ final class OrdersPage
 
     public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
 
-    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -2085,6 +2085,8 @@ final class OrdersPage
             'scrapped_replaced' => __('Ausschuss gebucht und Ersatz ins Gebinde umgebucht. «Stornieren» unter «Gebucht» nimmt beides zurück.', 'taxmod-manufacturing'),
             /* translators: %s: pieces for which no replacement was found in stock */
             'scrapped_short'    => sprintf(__('Ausschuss gebucht; für %s Stück fand sich kein Ersatz am Lager.', 'taxmod-manufacturing'), ListPage::number((float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_GET['ohne'] ?? '0')))))),
+            'alternative_remembered' => __('Als Alternative gemerkt: die Positionen mit diesem Material erlauben es jetzt. Rückgängig mit «Nicht mehr als Alternative führen».', 'taxmod-manufacturing'),
+            'alternative_forgotten'  => __('Nicht mehr als Alternative geführt.', 'taxmod-manufacturing'),
             'scrap_cancelled'   => __('Ausschuss storniert, Ersatz zurück an seinen Platz.', 'taxmod-manufacturing'),
             'deferred'          => __('Später bestücken vermerkt. «Fertig» geht ohne diese Positionen.', 'taxmod-manufacturing'),
             'refilled'          => __('Nachbestückt: Verbrauch für die fertigen Stücke gebucht, Vermerk entfernt.', 'taxmod-manufacturing'),

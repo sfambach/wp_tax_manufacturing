@@ -429,7 +429,7 @@ final class ManufacturingService
      * @param list<int>         $needed  the order's own materials
      * @return array<int, array<int, float>> missing thing → stand-in → pieces in the box
      */
-    public function substitutesInBox(array $missing, array $needed, ?int $box): array
+    public function substitutesInBox(array $missing, array $needed, ?int $box, array $allowed = []): array
     {
         $missing = array_filter($missing, static fn (float $q): bool => $q > 1e-9);
         $content = $missing === [] ? [] : $this->presentIn($box);
@@ -441,7 +441,86 @@ final class ManufacturingService
         $nodes = array_map('intval', $this->modelNodesOf(array_values(array_unique([...array_keys($missing), ...array_keys($content)]))));
 
         // D-1718 (Stefan 05.12., box first): in the box a stand-in may also differ in one choice — «THT allgemein» for «radial RM 2 mm».
-        return Staging::substitutes($missing, $nodes, $content, $needed, $this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed), true));
+        // D-1737: the alternatives the parts list names come first-class, whatever their node.
+        return Staging::withAllowed(Staging::substitutes($missing, $nodes, $content, $needed, $this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed), true)), $missing, $content, $allowed);
+    }
+
+    /**
+     * D-1737: where the named alternatives of the missing materials lie outside the box — one placesOf for all of them.
+     *
+     * @param array<int, float>     $missing thing → pieces still missing
+     * @param array<int, list<int>> $allowed material → the others its positions allow ({@see Staging::allowed()})
+     * @return array<int, array<int, array<int, float>>> missing thing → alternative → place → free pieces
+     */
+    public function alternativesInStock(array $missing, ?int $box, array $allowed): array
+    {
+        $wanted = [];
+
+        foreach ($missing as $thing => $pieces) {
+            if ($pieces > 1e-9) {
+                array_push($wanted, ...($allowed[$thing] ?? []));
+            }
+        }
+
+        $places = $wanted === [] ? [] : $this->placesOf(array_values(array_unique($wanted)), (int) $box);
+        $out    = [];
+
+        foreach ($missing as $thing => $pieces) {
+            foreach ($pieces > 1e-9 ? ($allowed[$thing] ?? []) : [] as $other) {
+                if (($places[$other] ?? []) !== []) {
+                    $out[$thing][$other] = $places[$other];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** D-1737: whether the model has the field for a position's alternatives. */
+    public function canRemember(): bool
+    {
+        return $this->structure()->hasField('position_alternatives');
+    }
+
+    /**
+     * D-1737 «Als Alternative merken»: every position of the order whose parts list names `$thing` allows `$other` from now
+     * on — or, with `$forget`, no longer. The parts list's own material stays the default. One write.
+     */
+    public function rememberAlternative(int $order, int $thing, int $other, bool $forget = false): int
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('position_alternatives') || $thing <= 0 || $other <= 0 || $thing === $other) {
+            throw ManufacturingError::unknownStatus('alternative');
+        }
+
+        $built     = $this->order($order);
+        $lists     = $this->partsLists(array_values(array_unique(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies))));
+        $changes   = [];
+        $field     = (string) $s->field('position_alternatives');
+
+        foreach ($lists as $positions) {
+            foreach ($positions as $position) {
+                $group = [(int) $position['thing'], ...array_map('intval', $position['alternatives'] ?? [])];
+
+                if (! isset($position['alternatives']) || ! in_array($thing, $group, true) || (int) $position['thing'] === $other && ! $forget) {
+                    continue;
+                }
+
+                $now = array_map('intval', $position['alternatives']);
+                $now = $forget ? array_values(array_diff($now, [$other])) : array_values(array_unique([...$now, $other]));
+
+                if ($now !== array_map('intval', $position['alternatives'])) {
+                    $changes[] = ['op' => 'set_values', 'record' => (string) $position['id'], 'values' => [$field => ['values' => array_map('strval', $now)]]];
+                }
+            }
+        }
+
+        if ($changes !== []) {
+            $this->modelWrite($changes);
+        }
+
+        return count($changes);
     }
 
     /** @var array<int, array<int, array{have: string, want: string}>> missing thing → near stand-in → its deviation (D-1619 F2) */
@@ -812,8 +891,20 @@ final class ManufacturingService
     public function assignedLists(BuildOrder $order, array $lists, ?array $assigned = null, bool $fit = true): array
     {
         $assigned ??= $this->assignments([$order->id])[$order->id] ?? [];
-        $things     = array_map(static fn (array $rows): int => (int) ($rows[0]['thing'] ?? 0), $assigned);
-        $lists      = Demand::withAssigned($lists, $things, $this->assignedStrips($lists, $things));
+        // D-1737: the guide material stays the position's own where it is reserved; other reserved materials mix in.
+        $guide      = [];
+
+        foreach ($lists as $positions) {
+            foreach ($positions as $position) {
+                $guide[(int) $position['id']] = (int) $position['thing'];
+            }
+        }
+
+        $things     = Demand::ownOfAssigned($assigned, $guide);
+        $strips     = $this->assignedStrips($lists, $things);
+        $lists      = Demand::withAssigned($lists, $things, $strips);
+        // A strip counted per strip is never mixed (D-1724): its pieces per strip belong to one material.
+        $lists      = Demand::withMixed($lists, array_diff_key($assigned, $strips));
 
         // D-1642: a position with demands takes what fits them from the box; lists of many orders do it once with fittingLists().
         return $fit && self::hasDemands($lists) ? ($this->fittingLists([$order->id => $lists], [$order->id => $this->presentIn($order->box)])[$order->id] ?? $lists) : $lists;
@@ -895,7 +986,7 @@ final class ManufacturingService
                 }
             }
 
-            $own[$order] = Demand::withFitting($lists, $fits, $present[$order] ?? []);
+            $own[$order] = Demand::withFitting($lists, Demand::fitsWithAlternatives($lists, $fits), $present[$order] ?? []);
         }
 
         return $own;
@@ -906,7 +997,7 @@ final class ManufacturingService
     {
         foreach ($lists as $positions) {
             foreach ($positions as $position) {
-                if (($position['demands'] ?? []) !== []) {
+                if (($position['demands'] ?? []) !== [] || ($position['alternatives'] ?? []) !== []) {
                     return true;
                 }
             }
@@ -1902,7 +1993,9 @@ final class ManufacturingService
         $booked  = 'nothing';
         $cost    = null;
         // D-1302: parts are used up when a board is finished, not when it is fitted; a half-fitted board keeps its parts in the box.
-        $use     = Demand::finished($part, $made, $list, $out);
+        // D-1737: a mixed position takes its own material as far as box and reservations hold it, then its alternatives.
+        $mixed   = $made > 0 && array_filter($list, static fn (array $p): bool => ($p['mix'] ?? []) !== []) !== [];
+        $use     = Demand::finished($part, $made, $list, $out, $mixed ? Demand::together($this->presentIn($built->box), $this->reservedFor([$built->id], [$built->id => $built->box])[$built->id] ?? []) : null);
 
         // D-1701: a consumption taken back by Storno ({@see backToBuild()}) is not booked back a second time.
         if ($consumptionCancelled) {
@@ -3759,6 +3852,7 @@ final class ManufacturingService
         }
 
         $demands = $this->demandsOf($all);
+        $alternatives = $this->alternativesOf($positions, $all);
         $counts  = $this->positionCounts($positions, $all);
 
         // D-1566: a part that already has the position's pins is a cut strip; it counts in pieces.
@@ -3790,6 +3884,8 @@ final class ManufacturingService
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
                     'demands' => $demands[$position] ?? [],
+                    // D-1737: other materials the position allows; the guide material stays its default.
+                    'alternatives' => $alternatives[$position] ?? [],
                 ];
             }
         }
@@ -3804,6 +3900,33 @@ final class ManufacturingService
         $loss = $this->cutLoss(array_values(array_unique(array_merge(...array_map(static fn (array $l): array => array_column($l, 'thing'), array_values($out)) ?: [[]]))));
 
         return $loss === [] ? $out : array_map(static fn (array $list): array => Demand::withCutLoss($list, $loss), $out);
+    }
+
+    /**
+     * D-1737: the alternatives each of these positions allows, from the positions already read; none while the model has no
+     * such field.
+     *
+     * @param list<int> $positions
+     * @return array<int, list<int>> position → materials
+     */
+    private function alternativesOf(Table $table, array $positions): array
+    {
+        if (! $this->structure()->hasField('position_alternatives')) {
+            return [];
+        }
+
+        $field = $this->structure()->field('position_alternatives');
+        $out   = [];
+
+        foreach ($positions as $position) {
+            $also = array_values(array_filter(array_map('intval', $table->all($position, $field))));
+
+            if ($also !== []) {
+                $out[$position] = $also;
+            }
+        }
+
+        return $out;
     }
 
     /**
