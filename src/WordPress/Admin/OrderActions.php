@@ -126,10 +126,13 @@ final class OrderActions
             } elseif (in_array($action, TestSection::ACTIONS, true)) {
                 $back['msg'] = $this->test(absint($_POST['order'] ?? 0), $action, $today, $back);
             } elseif ($action === StagingSection::REMEMBER || $action === StagingSection::FORGET) {
-                // D-1737: the row names «line material:alternative»; the parts lists of the order's revisions change, nothing is booked.
-                [$thing, $other] = array_map('absint', explode(':', sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? ''))), 2) + [1 => '0']);
+                // D-1737: a row button names «parts list material:alternative»; the ticked rows carry it as altof[key]. The parts
+                // lists of the order's revisions change, nothing is booked.
                 $back['auftrag'] = absint($_POST['order'] ?? 0);
-                $this->service->rememberAlternative($back['auftrag'], $thing, $other, $action === StagingSection::FORGET);
+
+                foreach (\TaxmodManufacturing\Core\Staging::alternativePairs(sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? ''))), (array) ($_POST['selected'] ?? []), (array) ($_POST['altof'] ?? [])) as [$thing, $other]) {
+                    $this->service->rememberAlternative($back['auftrag'], $thing, $other, $action === StagingSection::FORGET);
+                }
                 $back['msg'] = $action === StagingSection::FORGET ? 'alternative_forgotten' : 'alternative_remembered';
             } elseif ($action === StagingSection::CHANGE || $action === StagingSection::RELEASE) {
                 $back['msg'] = $this->changeReservations(absint($_POST['order'] ?? 0), $today, $back, $action === StagingSection::RELEASE);

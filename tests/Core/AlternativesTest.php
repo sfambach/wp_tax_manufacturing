@@ -94,4 +94,32 @@ final class AlternativesTest extends TestCase
         self::assertSame([self::GUIDE => [self::OTHER => 4.0]], Staging::withAllowed([], [self::GUIDE => 2.0], [self::OTHER => 4.0], $allowed), 'any node, offered as alternative');
         self::assertSame([], Staging::withAllowed([], [self::GUIDE => 0.0], [self::OTHER => 4.0], $allowed), 'nothing missing, nothing offered');
     }
+
+    /** e2e 09.12.: D1 and D2 share the guide; one reserved alternative and the guide in the box cover both, nothing twice. */
+    public function testTwoPositionsMixedAreCoveredOnceEach(): void
+    {
+        $lists = [305 => [
+            ['id' => 700, 'thing' => self::GUIDE, 'count' => 1.0, 'fitting' => '', 'alternatives' => [self::OTHER]],
+            ['id' => 701, 'thing' => self::GUIDE, 'count' => 1.0, 'fitting' => '', 'alternatives' => [self::OTHER]],
+        ]];
+        $assigned = [701 => [['thing' => self::OTHER, 'quantity' => 2.0]]];
+        $lists    = Demand::withMixed(Demand::withAssigned($lists, Demand::ownOfAssigned($assigned, [700 => self::GUIDE, 701 => self::GUIDE])), $assigned);
+        $rows     = Demand::of([new Assembly(600, 305, [], [])], $lists, 2, [self::GUIDE => 2.0, self::OTHER => 2.0])[600];
+
+        self::assertSame([self::GUIDE, self::OTHER], array_column($rows, 'thing'), 'D2 takes the reserved alternative as its own');
+        self::assertSame([0.0, 0.0], array_column($rows, 'missing'));
+        self::assertSame([2.0, 2.0], array_column($rows, 'needed'), 'each position needs its two once');
+
+        $short = Demand::of([new Assembly(600, 305, [], [])], $lists, 2, [self::GUIDE => 1.0, self::OTHER => 2.0])[600];
+        self::assertSame([1.0, 0.0], array_column($short, 'missing'), 'the rest is missing once, as the guide');
+    }
+
+    public function testTheWayBackActsOnTheRowOrOnTheTickedRows(): void
+    {
+        self::assertSame([[self::GUIDE, self::OTHER]], Staging::alternativePairs(self::GUIDE . ':' . self::OTHER, [], []));
+        self::assertSame([], Staging::alternativePairs('res:5:6:7', [], []), 'a reservation key is no pair');
+
+        $keys = ['res:41:' . self::OTHER . ':12', self::OTHER . ':13', '5:13'];
+        self::assertSame([[self::GUIDE, self::OTHER]], Staging::alternativePairs('', $keys, [$keys[0] => (string) self::GUIDE, $keys[1] => (string) self::GUIDE]), 'each pair once; rows without altof are left alone');
+    }
 }

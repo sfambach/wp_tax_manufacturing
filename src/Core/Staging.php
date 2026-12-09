@@ -268,6 +268,36 @@ final class Staging
     }
 
     /**
+     * D-1737: which «parts list material → alternative» pairs a remember/forget acts on — the row button's own pair
+     * («123:456»), else each ticked row that carries the material it is an alternative of (`altof[key]`); the row's key holds
+     * the alternative («thing:place» or «res:line:thing:place»). Each pair once.
+     *
+     * @param list<mixed>         $selected ticked row keys
+     * @param array<string, mixed> $altof    row key → parts list material
+     * @return list<array{0: int, 1: int}>
+     */
+    public static function alternativePairs(string $row, array $selected, array $altof): array
+    {
+        if ($row !== '') {
+            return preg_match('/^(\d+):(\d+)$/', $row, $m) === 1 && (int) $m[1] > 0 && (int) $m[2] > 0 ? [[(int) $m[1], (int) $m[2]]] : [];
+        }
+
+        $out = [];
+
+        foreach ($selected as $key) {
+            $key   = (string) $key;
+            $of    = (int) ($altof[$key] ?? 0);
+            $thing = preg_match('/^res:\d+:(\d+):\d+$/', $key, $m) === 1 || preg_match('/^(\d+):\d+$/', $key, $m) === 1 ? (int) $m[1] : 0;
+
+            if ($of > 0 && $thing > 0 && $of !== $thing) {
+                $out[$of . ':' . $thing] = [$of, $thing];
+            }
+        }
+
+        return array_values($out);
+    }
+
+    /**
      * D-1737: the named alternatives of a missing material that lie in the box, whatever node they are in — added to the
      * stand-ins found by kind (D-1539), most first.
      *
