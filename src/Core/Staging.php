@@ -240,7 +240,7 @@ final class Staging
     }
 
     /**
-     * D-ALT: the materials a position allows stand for each other — the guide and each named alternative; any of them may be
+     * D-1737: the materials a position allows stand for each other — the guide and each named alternative; any of them may be
      * the line's material, so each one maps to the rest of its group.
      *
      * @param array<int, list<array<string, mixed>>> $plain revision → positions as the parts list has them
@@ -268,7 +268,7 @@ final class Staging
     }
 
     /**
-     * D-ALT: the named alternatives of a missing material that lie in the box, whatever node they are in — added to the
+     * D-1737: the named alternatives of a missing material that lie in the box, whatever node they are in — added to the
      * stand-ins found by kind (D-1539), most first.
      *
      * @param array<int, array<int, float>> $found   missing thing → stand-in → pieces, from {@see substitutes()}

@@ -282,7 +282,7 @@ final class DemandTest extends TestCase
 
         $kept = Demand::withFitting($lists, [700 => [60929]], [75143 => 5.0, 60929 => 40.0]);
         self::assertSame(75143, $kept[305][0]['thing'], 'the guide stays while the box holds it');
-        self::assertSame([60929 => 40.0], $kept[305][0]['mix'], 'D-ALT: what else fits in the box may cover the rest');
+        self::assertSame([60929 => 40.0], $kept[305][0]['mix'], 'D-1737: what else fits in the box may cover the rest');
         self::assertSame($lists, Demand::withFitting($lists, [], [60929 => 40.0]), 'without demands nothing changes');
         self::assertSame($lists, Demand::withFitting($lists, [700 => [60929]], []), 'nothing fitting in the box, the guide is needed as before');
     }

@@ -108,7 +108,7 @@ final class Demand
     }
 
     /**
-     * D-ALT (Stefan 08.12. «nur eines bzw. notfalls gemischte Menge»): a position is one demand, never one per alternative.
+     * D-1737 (Stefan 08.12. «nur eines bzw. notfalls gemischte Menge»): a position is one demand, never one per alternative.
      * Where its reservations hold more than one material, the position keeps one as its own — the guide material if reserved,
      * else the one {@see withAssigned()} chose — and the others become its mix, with the pieces reserved of each. Together
      * they cover the position; the rest is missing once, as its own material.
@@ -147,7 +147,7 @@ final class Demand
     }
 
     /**
-     * D-ALT: the material a position takes from its reservations — the guide material where one of them holds it, else the
+     * D-1737: the material a position takes from its reservations — the guide material where one of them holds it, else the
      * first reserved (D-1387).
      *
      * @param array<int, list<array{thing: int}>> $assigned position → its reservations
@@ -168,7 +168,7 @@ final class Demand
     }
 
     /**
-     * D-ALT: the alternatives a position allows count as materials that fit it (as D-1642), in the order they are named.
+     * D-1737: the alternatives a position allows count as materials that fit it (as D-1642), in the order they are named.
      *
      * @param array<int, list<array<string, mixed>>> $lists revision → positions with `alternatives`
      * @param array<int, list<int>>                  $fits  position → materials that fit its demands
@@ -232,7 +232,7 @@ final class Demand
                     $lists[$revision][$i]['guide'] = $guide;
                 }
 
-                // D-ALT «notfalls gemischt»: what else fits and lies in the box may cover the rest; it is used only where the
+                // D-1737 «notfalls gemischt»: what else fits and lies in the box may cover the rest; it is used only where the
                 // position's own material does not reach (row(), finished()).
                 $own = (int) $lists[$revision][$i]['thing'];
                 $mix = $lists[$revision][$i]['mix'] ?? [];
@@ -556,7 +556,7 @@ final class Demand
      *
      * @param list<array{id: int, thing: int, count: float, fitting: string}> $positions of the assembly's revision
      * @param list<int> $unused positions left out of this assembly
-     * @param array<int, float>|null $available D-ALT: thing → pieces in the box and reserved; with it a mixed position takes its
+     * @param array<int, float>|null $available D-1737: thing → pieces in the box and reserved; with it a mixed position takes its
      *        own material first. Without it the mix goes first (giving back takes only the own material).
      * @return array<int, float> thing → pieces, without zeros
      */
@@ -576,7 +576,7 @@ final class Demand
             $use = $made * $position['count'];
             $mix = $made > 0 ? ($position['mix'] ?? []) : [];
 
-            // D-ALT: a mixed position uses its own material as far as it is there, then the others, as Demand::of() covers it.
+            // D-1737: a mixed position uses its own material as far as it is there, then the others, as Demand::of() covers it.
             if ($mix !== [] && $available !== null) {
                 $own  = min($use, max(0.0, ($available[$position['thing']] ?? 0.0) - ($out[$position['thing']] ?? 0.0)));
                 $out[$position['thing']] = ($out[$position['thing']] ?? 0.0) + $own;
@@ -603,7 +603,7 @@ final class Demand
     }
 
     /**
-     * @param array<int, float> $mix D-ALT: further materials reserved for the position, thing → pieces; they cover it together
+     * @param array<int, float> $mix D-1737: further materials reserved for the position, thing → pieces; they cover it together
      *        with its own material, and what is still missing is missing once, as its own material
      */
     private static function row(int $position, int $thing, float $count, float $needed, int $boards, int $done, bool $optional, bool $unused, array &$left, bool $later = false, array $mix = []): array

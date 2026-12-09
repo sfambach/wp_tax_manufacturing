@@ -36,11 +36,11 @@ final class StagingSection
     /** D-1611: a pick into the box taken back by its Storno. */
     public const CANCEL_PICK = 'taxmod_manufacturing_cancel_pick';
 
-    /** D-ALT: a stand-in remembered as an alternative of the line's positions, or no longer. */
+    /** D-1737: a stand-in remembered as an alternative of the line's positions, or no longer. */
     public const REMEMBER = 'taxmod_manufacturing_alternative';
     public const FORGET   = 'taxmod_manufacturing_alternative_forget';
 
-    /** @var array<int, list<int>> material → the others its positions allow (D-ALT) */
+    /** @var array<int, list<int>> material → the others its positions allow (D-1737) */
     private array $allowed = [];
 
     /** @var array<int, string> material → its unit word, as the stock names it */
@@ -117,7 +117,7 @@ final class StagingSection
         // D-1601: another project's box only gives by «Umbuchen» — its strips are not cut for this order (Live-Check 68).
         $cuts    = $canPick && $needs !== [] ? self::outside($this->service->cutSources($needs, $order->box), $foreign) : [];
         // D-1539: what in the box could stand in for a missing material (same catalog node), offered as «Als Ersatz zuweisen».
-        // D-ALT: the alternatives the parts list names are offered like stand-ins, marked as such, whatever their node.
+        // D-1737: the alternatives the parts list names are offered like stand-ins, marked as such, whatever their node.
         $allowed = Staging::allowed($plain);
         $this->allowed = $allowed;
         $stand   = $this->service->canReserve() ? $this->service->substitutesInBox(array_column($lines, 'missing', 'thing'), array_column($lines, 'thing'), $order->box, $allowed) : [];
@@ -598,7 +598,7 @@ final class StagingSection
     {
         $key   = $thing . ':' . $place;
         $where = $place === (int) $order->box ? esc_html__('im Gebinde', 'taxmod-manufacturing') : esc_html($labels[$place] ?? '#' . $place);
-        // D-ALT: an alternative the parts list names is no stand-in; it says so and can be forgotten, a stand-in remembered.
+        // D-1737: an alternative the parts list names is no stand-in; it says so and can be forgotten, a stand-in remembered.
         $named = $for > 0 && in_array($thing, $this->allowed[$for] ?? [], true);
         // D-1619 F2, Stefan 01.12. «Vorschlag ja … muss am Ende der Benutzer entscheiden»: a near stand-in says how it differs.
         $mark  = $named ? esc_html__('(Alternative)', 'taxmod-manufacturing') : ($deviation === null || $deviation['have'] === '' ? esc_html__('(Ersatz)', 'taxmod-manufacturing')

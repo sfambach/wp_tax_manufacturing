@@ -441,12 +441,12 @@ final class ManufacturingService
         $nodes = array_map('intval', $this->modelNodesOf(array_values(array_unique([...array_keys($missing), ...array_keys($content)]))));
 
         // D-1718 (Stefan 05.12., box first): in the box a stand-in may also differ in one choice — «THT allgemein» for «radial RM 2 mm».
-        // D-ALT: the alternatives the parts list names come first-class, whatever their node.
+        // D-1737: the alternatives the parts list names come first-class, whatever their node.
         return Staging::withAllowed(Staging::substitutes($missing, $nodes, $content, $needed, $this->alikeOrNear(Staging::candidates($missing, $nodes, $content, $needed), true)), $missing, $content, $allowed);
     }
 
     /**
-     * D-ALT: where the named alternatives of the missing materials lie outside the box — one placesOf for all of them.
+     * D-1737: where the named alternatives of the missing materials lie outside the box — one placesOf for all of them.
      *
      * @param array<int, float>     $missing thing → pieces still missing
      * @param array<int, list<int>> $allowed material → the others its positions allow ({@see Staging::allowed()})
@@ -476,14 +476,14 @@ final class ManufacturingService
         return $out;
     }
 
-    /** D-ALT: whether the model has the field for a position's alternatives. */
+    /** D-1737: whether the model has the field for a position's alternatives. */
     public function canRemember(): bool
     {
         return $this->structure()->hasField('position_alternatives');
     }
 
     /**
-     * D-ALT «Als Alternative merken»: every position of the order whose parts list names `$thing` allows `$other` from now
+     * D-1737 «Als Alternative merken»: every position of the order whose parts list names `$thing` allows `$other` from now
      * on — or, with `$forget`, no longer. The parts list's own material stays the default. One write.
      */
     public function rememberAlternative(int $order, int $thing, int $other, bool $forget = false): int
@@ -891,7 +891,7 @@ final class ManufacturingService
     public function assignedLists(BuildOrder $order, array $lists, ?array $assigned = null, bool $fit = true): array
     {
         $assigned ??= $this->assignments([$order->id])[$order->id] ?? [];
-        // D-ALT: the guide material stays the position's own where it is reserved; other reserved materials mix in.
+        // D-1737: the guide material stays the position's own where it is reserved; other reserved materials mix in.
         $guide      = [];
 
         foreach ($lists as $positions) {
@@ -1993,7 +1993,7 @@ final class ManufacturingService
         $booked  = 'nothing';
         $cost    = null;
         // D-1302: parts are used up when a board is finished, not when it is fitted; a half-fitted board keeps its parts in the box.
-        // D-ALT: a mixed position takes its own material as far as box and reservations hold it, then its alternatives.
+        // D-1737: a mixed position takes its own material as far as box and reservations hold it, then its alternatives.
         $mixed   = $made > 0 && array_filter($list, static fn (array $p): bool => ($p['mix'] ?? []) !== []) !== [];
         $use     = Demand::finished($part, $made, $list, $out, $mixed ? Demand::together($this->presentIn($built->box), $this->reservedFor([$built->id], [$built->id => $built->box])[$built->id] ?? []) : null);
 
@@ -3884,7 +3884,7 @@ final class ManufacturingService
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
                     'demands' => $demands[$position] ?? [],
-                    // D-ALT: other materials the position allows; the guide material stays its default.
+                    // D-1737: other materials the position allows; the guide material stays its default.
                     'alternatives' => $alternatives[$position] ?? [],
                 ];
             }
@@ -3903,7 +3903,7 @@ final class ManufacturingService
     }
 
     /**
-     * D-ALT: the alternatives each of these positions allows, from the positions already read; none while the model has no
+     * D-1737: the alternatives each of these positions allows, from the positions already read; none while the model has no
      * such field.
      *
      * @param list<int> $positions

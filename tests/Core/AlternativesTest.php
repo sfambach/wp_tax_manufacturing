@@ -8,7 +8,7 @@ use TaxmodManufacturing\Core\Demand;
 use TaxmodManufacturing\Core\Staging;
 
 /**
- * D-ALT, Stefan 08.12.: of a position's alternatives only one is needed, at worst a mixed quantity that sums to the demand —
+ * D-1737, Stefan 08.12.: of a position's alternatives only one is needed, at worst a mixed quantity that sums to the demand —
  * never a full demand per alternative. Case: Uni-Cart D1, 1N4148 as MiniMELF (guide) or SOD-123 (alternative).
  */
 final class AlternativesTest extends TestCase
