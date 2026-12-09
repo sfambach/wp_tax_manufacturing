@@ -57,7 +57,19 @@ final class MadeMaterialPage
 
     public static function pageUrl(int $revision, bool $kit): string
     {
-        return add_query_arg(['page' => self::PAGE, 'revision' => $revision, 'kit' => $kit ? 1 : 0], admin_url('admin.php'));
+        return add_query_arg(['page' => 'taxmod-lager-modul', 'module' => self::PAGE, 'revision' => $revision, 'kit' => $kit ? 1 : 0], admin_url('admin.php'));
+    }
+
+    /**
+     * Design-Crawl 09.12.: the page opens inside Logistik › Fertigung, never as a modeller page.
+     *
+     * @param array<int, array<string, mixed>> $pages
+     */
+    public static function logisticsPage(array $pages): array
+    {
+        $pages[] = ['slug' => self::PAGE, 'label' => self::title(false), 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'hidden' => true, 'render' => static fn (): string => self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))), ! empty($_GET['kit']))]; // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
+
+        return $pages;
     }
 
     /** A page without a menu entry: it is reached from the revision page's buttons only. */
