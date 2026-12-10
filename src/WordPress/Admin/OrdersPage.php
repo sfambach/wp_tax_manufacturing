@@ -125,7 +125,7 @@ final class OrdersPage
 
     public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
 
-    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, StagingSection::WITHDRAW, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -2056,6 +2056,7 @@ final class OrdersPage
             'stepped_short' => __('Mit Fehlteilen nicht in Bau gegangen, bitte einzeln mit Grund in Bau geben:', 'taxmod-manufacturing'),
             'reordered' => __('Fehlendes als Bedarf im Einkauf angelegt.', 'taxmod-manufacturing'),
             'nothing_missing' => __('Es fehlt nichts, was nirgends am Lager liegt.', 'taxmod-manufacturing'),
+            'withdrawn' => __('Bedarf zurückgenommen: angemeldete Positionen und Positionen in Händler-Entwürfen sind aus dem Einkauf entfernt. Bestelltes bleibt.', 'taxmod-manufacturing'),
             'picked'    => __('Abgehakte Teile ins Gebinde umgebucht.', 'taxmod-manufacturing'),
             'nothing_picked' => __('Nichts abgehakt, nichts gebucht.', 'taxmod-manufacturing'),
             'whole_pieces' => __('Ablängen geht nur in ganzen Stück, nichts gebucht.', 'taxmod-manufacturing'),

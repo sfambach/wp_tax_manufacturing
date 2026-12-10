@@ -134,6 +134,17 @@ final class OrderActions
                     $this->service->rememberAlternative($back['auftrag'], $thing, $other, $action === StagingSection::FORGET);
                 }
                 $back['msg'] = $action === StagingSection::FORGET ? 'alternative_forgotten' : 'alternative_remembered';
+            } elseif ($action === StagingSection::WITHDRAW) {
+                // Stefan 10.12.: the way back of «Bedarf anmelden», per row and ticked; nothing is booked.
+                $back['auftrag'] = absint($_POST['order'] ?? 0);
+                $things          = StagingSection::withdrawThings(sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? ''))), (array) wp_unslash($_POST['selected'] ?? []));
+
+                if ($things === []) {
+                    $back['msg'] = 'nothing_selected';
+                } else {
+                    $this->service->withdraw($back['auftrag'], $things);
+                    $back['msg'] = 'withdrawn';
+                }
             } elseif ($action === StagingSection::CHANGE || $action === StagingSection::RELEASE) {
                 $back['msg'] = $this->changeReservations(absint($_POST['order'] ?? 0), $today, $back, $action === StagingSection::RELEASE);
             } else {
