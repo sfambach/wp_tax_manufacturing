@@ -276,6 +276,33 @@ final class ManufacturingService
         }
     }
 
+    /** Whether the stock module's purchasing takes an announced demand back (Stefan 10.12., D-1611). */
+    public function canWithdraw(): bool
+    {
+        return class_exists(\TaxmodStock\WordPress\StockService::class) && method_exists(\TaxmodStock\WordPress\StockService::class, 'withdrawReorder');
+    }
+
+    /**
+     * Stefan 10.12. «solange noch nichts wirklich bestellt ist sollte das doch gehen»: the way back of «Bedarf anmelden» — what
+     * is announced or in a supplier's draft for this order and these materials leaves purchasing; what is ordered stays.
+     *
+     * @param list<int> $things
+     */
+    public function withdraw(int $order, array $things): void
+    {
+        $this->order($order);
+
+        if (! $this->canWithdraw()) {
+            throw ManufacturingError::stockRefused(__('Der Einkauf im Lager nimmt noch keinen Bedarf zurück.', 'taxmod-manufacturing'));
+        }
+
+        try {
+            $this->stock()->withdrawReorder($order, $things);
+        } catch (\RuntimeException $error) {
+            throw ManufacturingError::stockRefused($error->getMessage());
+        }
+    }
+
     /**
      * Stefan 07.12. «dann weiß ich, wie weit jeder Auftrag ist»: what purchasing holds for this order per material — announced
      * (in a demand), in a supplier's draft, ordered and not yet received. Empty while the stock does not say.

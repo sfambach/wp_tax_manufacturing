@@ -40,6 +40,11 @@ final class StagingSection
     public const REMEMBER = 'taxmod_manufacturing_alternative';
     public const FORGET   = 'taxmod_manufacturing_alternative_forget';
 
+    /** Stefan 10.12.: the way back of «Bedarf anmelden» — announced or drafted for the order taken out of purchasing. */
+    public const WITHDRAW = 'taxmod_manufacturing_withdraw';
+    /** The tick of a row «an keinem Lagerort» for {@see self::WITHDRAW}. */
+    public const NEED = 'need:';
+
     /** @var array<int, list<int>> material → the others its positions allow (D-1737) */
     private array $allowed = [];
 
@@ -305,6 +310,8 @@ final class StagingSection
             LaterSection::REFILL => $this->service->canDefer() ? __('Doch jetzt bestücken', 'taxmod-manufacturing') : '',
             // D-1737: the way back for the ticked rows of an alternative.
             self::FORGET  => $this->service->canRemember() ? __('Nicht mehr als Alternative führen', 'taxmod-manufacturing') : '',
+            // Stefan 10.12.: «Bedarf anmelden» taken back for the ticked materials while nothing is ordered yet.
+            self::WITHDRAW => $this->service->canWithdraw() ? __('Bedarf zurücknehmen', 'taxmod-manufacturing') : '',
         ]), sprintf(_n('%d Material', '%d Materialien', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], self::FORM);
     }
@@ -485,6 +492,34 @@ final class StagingSection
             . ListPage::iconButton($icon, $label, '', 'action', $action) . '</form>' . $bulk;
     }
 
+    /**
+     * Stefan 10.12.: the materials {@see self::WITHDRAW} acts on — the row's own, or the ticked rows «an keinem Lagerort» and
+     * material rows.
+     *
+     * @param list<mixed> $selected
+     * @return list<int>
+     */
+    public static function withdrawThings(string $row, array $selected): array
+    {
+        if ($row !== '') {
+            return array_values(array_filter([absint($row)]));
+        }
+
+        $things = [];
+
+        foreach ($selected as $key) {
+            $key = is_scalar($key) ? (string) $key : '';
+
+            foreach ([self::NEED, LaterSection::MATERIAL] as $prefix) {
+                if (str_starts_with($key, $prefix) && absint(substr($key, strlen($prefix))) > 0) {
+                    $things[] = absint(substr($key, strlen($prefix)));
+                }
+            }
+        }
+
+        return array_values(array_unique($things));
+    }
+
     /** D-1652, Prüftor 02.12. «einzeln UND als Mehrfachaktion»: the material row's tick for «Später bestücken» in the bar. */
     private function deferTick(int $thing): string
     {
@@ -513,8 +548,18 @@ final class StagingSection
             : '';
 
         if ($source['kind'] === 'none') {
-            return ['', '', '<span class="taxmod-mf-source">' . esc_html__('an keinem Lagerort', 'taxmod-manufacturing') . '</span>', '', '', '', '', '',
-                esc_html($this->count($source['quantity'])), $this->status('warn', __('nicht zugewiesen', 'taxmod-manufacturing')), ''];
+            $stages = $this->supply[$source['thing']] ?? ['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 0.0];
+            // Stefan 10.12. «dann sollte das nicht zugewiesen verschwinden und ein wartet auf Lieferung bekommen».
+            $status = $this->held($source['thing']) + 1e-9 >= $source['quantity']
+                ? $this->status('info', __('wartet auf Lieferung', 'taxmod-manufacturing'))
+                : $this->status('warn', __('nicht zugewiesen', 'taxmod-manufacturing'));
+            // Stefan 10.12.: the way back of «Bedarf anmelden» while it is only announced or in a draft (D-1611).
+            $back   = $stages['announced'] + $stages['drafted'] > 1e-9 && $this->service->canWithdraw();
+
+            return [$back ? ListPage::field(InputKind::Tick, 'selected[]', self::NEED . $source['thing'], ['form' => self::FORM]) : '', '',
+                '<span class="taxmod-mf-source">' . esc_html__('an keinem Lagerort', 'taxmod-manufacturing') . '</span>', '', '', '', '', '',
+                esc_html($this->count($source['quantity'])), $status,
+                $back ? $this->rowAction(self::WITHDRAW, (string) $source['thing'], ListPage::ICON_UNDO, __('Bedarf zurücknehmen: angemeldet und in Bestellung, solange nicht bestellt', 'taxmod-manufacturing')) : ''];
         }
 
         $held = $source['kind'] === 'reserved' || $source['kind'] === 'reserved_box';
