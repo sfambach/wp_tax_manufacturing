@@ -1,11 +1,12 @@
 <?php declare(strict_types=1);
 /**
  * D-1611 at the boundary (Prüftor 01.12.): the bulk way back out of «Bau» for two orders, one of them fitted — the other goes
- * back, the fitted one is refused and named, both in one act that one undo takes back (PR-9).
+ * back, the fitted one is refused and named, both in one act that one undo takes back (PR-9). E22: an order without a box does
+ * not go into «Bau» — the row says why, the bulk leaves it out and names it.
  *
  *     php scripts/dev/back-bulk-check.php [path/to/wordpress]
  *
- * Needs the Taxonomy Modeller and this module active, and a project with a board revision — on a test WordPress run
+ * Needs the Taxonomy Modeller and this module active, and a project with a board revision and a box — on a test WordPress run
  * scripts/dev/seed-manufacturing.php once first (WP_ROOT, TAXMOD_ROOT override the paths). Uses the modeller's no-write bracket: nothing survives the run.
  */
 
@@ -34,6 +35,7 @@ $pruefe = static function (bool $ok, string $what) use (&$bad): void {
 $service = new ManufacturingService();
 $today   = current_time('Y-m-d');
 $orders  = [];
+$boxless = 0;
 
 // Two orders of the first project that has a board revision. ⚠️ *Prüftor 01.12.: a test WordPress without the manufacturing
 // model ended here in a fatal («No node …»); without a project the run says so and stops, it is not counted as green.*
@@ -47,9 +49,17 @@ try {
     exit(0);
 }
 
+// E22: «In Bau» needs a box, so both orders get one of their project's boxes.
 foreach ($projects as $project) {
+    $box = array_key_first($service->boxesOf($project));
+
+    if ($box === null) {
+        continue;
+    }
+
     try {
-        $orders = [$service->create($project, '1', null, '__back-bulk A'), $service->create($project, '1', null, '__back-bulk B')];
+        $orders = [$service->create($project, '1', (int) $box, '__back-bulk A'), $service->create($project, '1', (int) $box, '__back-bulk B')];
+        $boxless = $service->create($project, '1', null, '__back-bulk ohne Gebinde');
         break;
     } catch (\Throwable) {
         continue;
@@ -57,7 +67,7 @@ foreach ($projects as $project) {
 }
 
 if (count(array_filter($orders)) !== 2) {
-    echo "back-bulk-check: übersprungen, kein Projekt mit Bauplan\n";
+    echo "back-bulk-check: übersprungen, kein Projekt mit Bauplan und Gebinde\n";
     exit(0);
 }
 
@@ -94,6 +104,21 @@ if (is_int($back['act'] ?? null)) {
     // The undo goes past this service, whose reads are cached; a fresh one reads what the model now holds.
     $pruefe((new ManufacturingService())->order($free)->step === 'order_building', 'one undo takes it back');
 }
+
+// E22: the row refuses with the reason, the bulk leaves the order without a box where it is and names it.
+try {
+    $service->setStep($boxless, 'order_building', $today);
+    $pruefe(false, 'the row refuses «In Bau» without a box');
+} catch (\TaxmodManufacturing\Core\ManufacturingError $e) {
+    $pruefe($e->reason === 'stock_refused' && str_contains($e->detail, 'Gebinde'), 'the row refuses «In Bau» without a box: ' . $e->detail);
+}
+
+$back    = ['tab' => 'order_planned'];
+$message = (new ReflectionMethod(OrderActions::class, 'stepBulk'))->invokeArgs($actions, [OrdersPage::BULK_BUILDING, [$boxless], $today, &$back]);
+$back    = (array) $back;
+$pruefe($message === 'stepped_short', 'the bulk answer names a refusal: ' . $message);
+$pruefe(($back['short'] ?? '') === (string) $boxless, 'the order without a box is the one named');
+$pruefe((new ManufacturingService())->order($boxless)->step !== 'order_building', 'the order without a box stays out of «Bau»');
 
 echo $bad === 0 ? "back-bulk-check: green\n" : "back-bulk-check: {$bad} failed\n";
 exit($bad === 0 ? 0 : 1);
