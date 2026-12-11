@@ -124,8 +124,12 @@ final class TestSection
                 $note('note', __('Was ist aufgefallen?', 'taxmod-manufacturing'), $findings) . '<p class="description">' . esc_html__('Die Stücke warten auf Nacharbeit; danach zurück in den Test.', 'taxmod-manufacturing') . '</p>', 'action', self::FAILED, __('Eintragen', 'taxmod-manufacturing'), $form)],
         ];
 
-        $dialogs[$form . '-retest'] = [__('Zurück in Test …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-retest', __('Zurück in Test …', 'taxmod-manufacturing'), __('Zurück in Test: ausgewählte Stücke', 'taxmod-manufacturing'),
+        // E13 (e2e 11.12.): «Nacharbeit fertig» is the step of boards in «Nacharbeit» only — named apart from the way back of «Fertig»
+        // («← Zurück in Test …»), which it shared its name with, and offered only while such a board is there.
+        if (array_filter($lots, static fn (array $row): bool => Positions::ofLot($row['state']) === Positions::REWORK) !== []) {
+            $dialogs[$form . '-retest'] = [__('Nacharbeit fertig …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-retest', __('Nacharbeit fertig …', 'taxmod-manufacturing'), __('Nacharbeit fertig: ausgewählte Stücke zurück in den Test', 'taxmod-manufacturing'),
                 $note('retest_note', __('Was wurde nachgearbeitet? (optional)', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('Die Stücke kommen ungetestet zurück in den Test.', 'taxmod-manufacturing') . '</p>', 'action', self::RETEST, __('Zurück in Test', 'taxmod-manufacturing'), $form)];
+        }
         $dialogs[$form . '-scrap'] = [__('Verschrotten …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-scrap', __('Verschrotten …', 'taxmod-manufacturing'), __('Verschrotten: ausgewählte Stücke', 'taxmod-manufacturing'),
             $note('reason', __('Grund', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('Die Stücke gehen ganz als «Defekt/Ausschuss» aus dem Lager, mit diesem Auftrag als Bezug. Zurück per «Stornieren» am Stück.', 'taxmod-manufacturing') . '</p>', 'action', self::SCRAP, __('Verschrotten', 'taxmod-manufacturing'), $form)];
 
