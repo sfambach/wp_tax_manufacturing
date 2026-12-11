@@ -47,6 +47,9 @@ final class ManufacturingService
     /** @var array<int, list<int>> D-1460: material made in this request → the systems taken over from its plan */
     private array $made = [];
     /** Review F1: the one stock service of this request, and the stock's write count it was made at. */
+    /** @var array{0: int, 1: array<int, array{project: int, label: string, pieces: float|null}>}|null {@see self::projectBoxes()} */
+    private static ?array $boxes = null;
+
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
     private static int $stockReadAt = -1;
 
@@ -3644,6 +3647,22 @@ final class ManufacturingService
      * @return array<int, array{project: int, label: string, pieces: ?float}> place → box
      */
     public function projectBoxes(): array
+    {
+        // Profiled 11.12. (order page «Bereitstellung», 4 s): asked once per material row through projectOfBox(); held for the
+        // request until it writes into the model (D-1644).
+        $writes = ModelDoor::writes();
+
+        if (self::$boxes !== null && self::$boxes[0] === $writes) {
+            return self::$boxes[1];
+        }
+
+        self::$boxes = [$writes, $this->projectBoxesNow()];
+
+        return self::$boxes[1];
+    }
+
+    /** @return array<int, array{project: int, label: string, pieces: float|null}> */
+    private function projectBoxesNow(): array
     {
         if (has_filter(self::PROJECT_BOXES_FILTER)) {
             $answer = apply_filters(self::PROJECT_BOXES_FILTER, null, []);
