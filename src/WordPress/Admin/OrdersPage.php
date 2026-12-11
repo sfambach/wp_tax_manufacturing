@@ -2086,7 +2086,7 @@ final class OrdersPage
             'finish_all_refused' => __('Nicht fertiggestellt (Positionen «später» offen oder kein Wareneingang Produktion), bitte einzeln öffnen:', 'taxmod-manufacturing'),
             'finished_all_bulk'  => __('Die markierten Aufträge sind fertiggestellt: alle offenen Stücke bestanden und in «Wareneingang Produktion».', 'taxmod-manufacturing'),
             'fit_finished'  => __('Die markierten Aufträge sind voll bestückt und liegen ungeprüft auf «Test».', 'taxmod-manufacturing'),
-            'stepped_short' => __('Mit Fehlteilen nicht in Bau gegangen, bitte einzeln mit Grund in Bau geben:', 'taxmod-manufacturing'),
+            'stepped_short' => __('Nicht in Bau gegangen (Fehlteile oder kein Gebinde), bitte einzeln öffnen:', 'taxmod-manufacturing'),
             'reordered' => __('Fehlendes als Bedarf im Einkauf angelegt.', 'taxmod-manufacturing'),
             'nothing_missing' => __('Es fehlt nichts, was nirgends am Lager liegt.', 'taxmod-manufacturing'),
             'withdrawn' => __('Bedarf zurückgenommen: angemeldete Positionen und Positionen in Händler-Entwürfen sind aus dem Einkauf entfernt. Bestelltes bleibt.', 'taxmod-manufacturing'),

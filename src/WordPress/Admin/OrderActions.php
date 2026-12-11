@@ -1075,8 +1075,9 @@ final class OrderActions
 
         if ($action === OrdersPage::BULK_BUILDING) {
             $missing = $this->page->missingOf($chosen, $all);
-            $short   = array_filter($chosen, static fn (BuildOrder $o): bool => ($missing[$o->id] ?? 0) > 0);
-            $chosen  = array_values(array_filter($chosen, static fn (BuildOrder $o): bool => ($missing[$o->id] ?? 0) === 0));
+            // E22: an order without a box stays, named like one with missing parts.
+            $short   = array_filter($chosen, static fn (BuildOrder $o): bool => ($missing[$o->id] ?? 0) > 0 || $o->box === null);
+            $chosen  = array_values(array_filter($chosen, static fn (BuildOrder $o): bool => ($missing[$o->id] ?? 0) === 0 && $o->box !== null));
         }
 
         // Prüftor 01.12. (PR-9): the selected orders move as one act, taken back with one undo.
