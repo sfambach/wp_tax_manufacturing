@@ -559,7 +559,8 @@ final class StagingSection
             return [$back ? ListPage::field(InputKind::Tick, 'selected[]', self::NEED . $source['thing'], ['form' => self::FORM]) : '', '',
                 '<span class="taxmod-mf-source">' . esc_html__('an keinem Lagerort', 'taxmod-manufacturing') . '</span>', '', '', '', '', '',
                 esc_html($this->count($source['quantity'])), $status,
-                $back ? $this->rowAction(self::WITHDRAW, (string) $source['thing'], ListPage::ICON_UNDO, __('Bedarf zurücknehmen: angemeldet und in Bestellung, solange nicht bestellt', 'taxmod-manufacturing')) : ''];
+                $back ? $this->rowAction(self::WITHDRAW, (string) $source['thing'], ListPage::ICON_UNDO, __('Bedarf zurücknehmen: angemeldet und in Bestellung, solange nicht bestellt', 'taxmod-manufacturing'),
+                    __('Bedarf zurücknehmen? Die Position wird aus dem Bedarf und aus Händler-Entwürfen entfernt, samt dort eingetragener Art.-Nr. und Menge. «Bedarf anmelden» legt sie neu an.', 'taxmod-manufacturing')) : ''];
         }
 
         $held = $source['kind'] === 'reserved' || $source['kind'] === 'reserved_box';
@@ -704,9 +705,16 @@ final class StagingSection
      * One row's act as an icon square (D-1500): it submits the bulk form with its own choice and names its row in the address,
      * so the row counts whether it is ticked or not and its «Menge» is what is taken.
      */
-    private function rowAction(string $action, string $key, string $icon, string $label): string
+    private function rowAction(string $action, string $key, string $icon, string $label, string $confirm = ''): string
     {
-        return ListPage::iconButton($icon, $label, '', 'action', $action, self::FORM, formAction: add_query_arg('row', rawurlencode($key), admin_url('admin-post.php')));
+        // Review 10.12.: an act that removes something elsewhere asks first, in the shared dialog (D-1186).
+        $asks = $confirm === '' ? [] : ['data-taxmod-confirm' => $confirm];
+
+        if ($confirm !== '') {
+            ListPage::confirm($confirm);
+        }
+
+        return ListPage::iconButton($icon, $label, '', 'action', $action, self::FORM, formAction: add_query_arg('row', rawurlencode($key), admin_url('admin-post.php')), attributes: $asks);
     }
 
     /**
@@ -1039,7 +1047,8 @@ final class StagingSection
 
     private function part(int $thing, array $labels, BuildOrder $order): string
     {
-        $name = esc_html($labels[$thing] ?? '#' . $thing);
+        // Review 10.12.: a material without a name still shows a link with text (live: 58979).
+        $name = esc_html(trim((string) ($labels[$thing] ?? '')) ?: '#' . $thing);
         $url  = $this->service->stockUrl($thing);
 
         if ($url === null) {
