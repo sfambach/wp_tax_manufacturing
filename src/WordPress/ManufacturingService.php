@@ -3703,6 +3703,11 @@ final class ManufacturingService
     {
         $built = $this->order($order);
 
+        // E22 (e2e 11.12.): without a box nothing can be provided nor consumed at «Fertig» — «In Bau» waits for one.
+        if ($to === 'order_building' && $built->box === null) {
+            throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet: erst im Kopf ein Gebinde wählen, dann «In Bau».', 'taxmod-manufacturing'));
+        }
+
         // D-1419: out of «Test» only once every completed board has passed or is scrapped.
         if ($to === 'order_done' && $built->step === 'order_test' && ! $built->testsSettled(array_column($this->testLots($order), 'state'))) {
             throw ManufacturingError::testsOpen($order);
