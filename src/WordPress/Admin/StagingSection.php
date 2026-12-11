@@ -2,6 +2,8 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodManufacturing\Core\BuildOrder;
@@ -254,7 +256,7 @@ final class StagingSection
             . ($canPick ? '' : '<p class="description">' . esc_html__('Das Lager liefert die Lagerorte und das Umbuchen noch nicht; die Liste zeigt nur, was fehlt.', 'taxmod-manufacturing') . '</p>')
             // Live-Check 38 (1137 px, 85724): the table was 1058 px wide in 701 px; it scrolls in its own frame and the row
             // buttons stay pinned at the right edge, so «Zuweisen» and «Umbuchen» are always in sight.
-            . '<div class="taxmod-mf-staging-frame">' . ListPage::grid($columns, $rows, '', 'taxmod-mf-staging') . '</div>'
+            . '<div class="taxmod-mf-staging-frame">' . Table::plain($columns, $rows, '', 'taxmod-mf-staging') . '</div>'
             . ($canPick ? $this->cutting($lines, $pieces, $labels) : '')
             . '<p class="description taxmod-mf-noprint">' . esc_html__('Je Material: Bedarf = Stück × Menge je Stück, noch nicht verbaut. Fehlt = Bedarf − im Gebinde − reserviert. Darunter die Lagerorte: Zeilen anhaken, Aktion wählen, ausführen. «Menge» ist, was die Aktion nimmt; reservierte Mengen ändert man über «Reservierung aufheben» und neu reservieren.', 'taxmod-manufacturing') . '</p>'
             . '</div>';
@@ -272,7 +274,7 @@ final class StagingSection
         $print = ListPage::button(__('Drucken', 'taxmod-manufacturing'), attributes: ['type' => 'button', 'data-taxmod-mf-print' => '']);
 
         if (! $canPick) {
-            return ListPage::toolbar([$print]);
+            return Bar::buttons([$print]);
         }
 
         $list = '';
@@ -302,7 +304,7 @@ final class StagingSection
         // Live-Check 38 (3): the count names the materials shown, not their place rows («1 Zeile» at two materials).
         $rows      = count($lines);
 
-        return ListPage::bulkBar(self::FORM, $this->nonce, array_filter([
+        return Bar::bulk(self::FORM, $this->nonce, array_filter([
             self::PICK    => __('Ins Gebinde umbuchen', 'taxmod-manufacturing'),
             self::RESERVE => $reserving ? __('Reservieren', 'taxmod-manufacturing') : '',
             self::RELEASE => $releasing ? __('Reservierung aufheben', 'taxmod-manufacturing') : '',

@@ -2,13 +2,17 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Renderer\DecimalText;
 use Taxmod\Core\Renderer\Control;
 use Taxmod\WordPress\Draw\ControlMarkup;
 use Taxmod\WordPress\Draw\GridMarkup;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use Taxmod\Core\Description\InputKind;
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
+use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Admin\RecordPick;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
@@ -135,6 +139,13 @@ final class OrdersPage
     /** The process bar of the list, drawn by {@see self::content()} and placed by the page into its first card. */
     private string $processBar = '';
 
+    /**
+     * An order opened as the modeller's record page (D-1665, D-1675), kept by the content and drawn by render().
+     *
+     * @var array<string, mixed>|null
+     */
+    private ?array $opened = null;
+
     private ?array $projects = null;
 
     /** @var array<int, array<int, string>>|null */
@@ -169,6 +180,13 @@ final class OrdersPage
 
         $content = $this->content();
 
+        if ($this->opened !== null) {
+            $record            = $this->opened;
+            $record['summary'] = $content . $record['summary'];
+
+            return Screen::record(__('Fertigung', 'taxmod-manufacturing'), $record, (string) TAXMOD_MANUFACTURING_VERSION, __('Logistik', 'taxmod-manufacturing'));
+        }
+
         // D-1675: the process bar stands in the first card, under the head with the log line.
         // D-1675 (1), final drawing: «Logistik › Fertigung – …» — the module is the logistics menu, Fertigung its area.
         return ListPage::page(__('Fertigung', 'taxmod-manufacturing') . ' – ' . $title, [], [['html' => $content]], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistik', 'taxmod-manufacturing'), '', $this->processBar);
@@ -198,8 +216,13 @@ final class OrdersPage
         if ($revision > 0) {
             $board = $this->service->boardsOfRevisions([$revision])[$revision] ?? 0;
 
-            return $html . ($board > 0 ? $this->pages()->revision($revision, $this->createFor($this->service->projectOfBoard($board)))
-                : '<div class="notice notice-error"><p>' . esc_html(sprintf(__('#%s ist keine Revision eines Bauplans.', 'taxmod-manufacturing'), $revision)) . '</p></div>' . $this->revisionList());
+            if ($board > 0) {
+                $this->opened = $this->pages()->revision($revision, $this->createFor($this->service->projectOfBoard($board)));
+
+                return $html;
+            }
+
+            return $html . '<div class="notice notice-error"><p>' . esc_html(sprintf(__('#%s ist keine Revision eines Bauplans.', 'taxmod-manufacturing'), $revision)) . '</p></div>' . $this->revisionList();
         }
 
         if ($this->tab() === 'revisions') {
@@ -221,7 +244,9 @@ final class OrdersPage
 
             $orders = $open === [] ? '<p>—</p>' : '<ul>' . implode('', array_map(fn (BuildOrder $o): string => '<li><a href="' . esc_url($this->url(['auftrag' => $o->id])) . '">' . esc_html($o->label) . '</a></li>', $open)) . '</ul>';
 
-            return $html . $this->pages()->project($project, $this->createFor($project), $this->revisionList($project), $orders);
+            $this->opened = $this->pages()->project($project, $this->createFor($project), $this->revisionList($project), $orders);
+
+            return $html;
         }
 
         try {
@@ -267,7 +292,7 @@ final class OrdersPage
         // D-1526 (his word 20.11. 18:21 «eine Toolbar»): the bar, then the one row — bulk actions, «Neuer Auftrag», the count.
         $this->processBar = ListPage::steps($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('Alle', 'taxmod-manufacturing'), count($orders)]);
         $html .= $this->chooseBoards()
-            . ListPage::bulkBar(self::FORM, self::NONCE, $this->bulkChoices($tab),
+            . Bar::bulk(self::FORM, self::NONCE, $this->bulkChoices($tab),
                 sprintf(_n('%d Auftrag', '%d Aufträge', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
                 // Live check 21.11. C3: the rows no longer open (Stefan 21.11. 10:32 «aufklappen weg»), so «Expand all» went with them (D-1183).
                 false, match ($tab) { 'order_building' => $this->fitFinishBulk(), 'order_test' => $this->finishAllBulk(), default => [] });
@@ -314,7 +339,7 @@ final class OrdersPage
         // Stefan 30.11.: short values get narrow columns with a breaking head, the text columns the room (ListPage::FIT, Modeller ≥ the release that has it).
         $fit = defined(ListPage::class . '::FIT') ? ListPage::FIT : '';
 
-        return $html . ListPage::table([
+        return $html . Table::list([
             [__('Auftrag', 'taxmod-manufacturing')],
             [__('Projekt', 'taxmod-manufacturing')],
             [__('Stück', 'taxmod-manufacturing'), $fit ?: '5em'],
@@ -510,16 +535,23 @@ final class OrdersPage
             $sections[] = ['title' => __('Positionen', 'taxmod-manufacturing'), 'html' => $this->testSection()->render($order, $labels, $lots, $counts), 'open' => $order->step !== 'order_building'];
         }
 
-        $headed = method_exists(ListPage::class, 'recordHead');
+        // Stefan 20.11. 20:39 «oben wieder Fertigung, Aufträge und da kommt dann der Name hin»: D-1665/D-1675 the modeller's
+        // record page — head «Auftrag – Name», «← Aufträge» first in the bar, then the step back, the actions and the step forward.
+        $this->opened = [
+            'kind'      => __('Auftrag', 'taxmod-manufacturing'),
+            'name'      => $order->label,
+            'back'      => $list,
+            'backLabel' => __('Aufträge', 'taxmod-manufacturing'),
+            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+                . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail']) . '</form>',
+            // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
+            'status'    => StatusBar::status($steps, $order->step === 'order_test' && $counts[Positions::TEST] === 0 && $counts[Positions::REWORK] > 0 ? 'order_rework' : $order->step),
+            'bar'       => Bar::buttons([$back, $actions, $forward === '' ? '' : '<span class="taxmod-record-forward">' . $forward . '</span>']),
+            'details'   => $this->headForm($order, $labels, $missing, $demand),
+            'sections'  => $sections,
+        ];
 
-        return '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
-            . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail']) . '</form>'
-            // Stefan 20.11. 20:39 «oben wieder Fertigung, Aufträge und da kommt dann der Name hin»: the standard head (D-1526) with
-            // the way back; the record's own title stays empty, so the name stands once.
-            . ($headed ? ListPage::recordHead(__('Auftrag', 'taxmod-manufacturing'), $order->label, $list, __('Aufträge', 'taxmod-manufacturing')) : '')
-            . ListPage::record($headed ? '' : sprintf(__('Fertigungsauftrag · %s', 'taxmod-manufacturing'), $order->label), $steps,
-                // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
-                $order->step === 'order_test' && $counts[Positions::TEST] === 0 && $counts[Positions::REWORK] > 0 ? 'order_rework' : $order->step, $back, $forward, $actions, $this->headForm($order, $labels, $missing, $demand), $sections);
+        return '';
     }
 
     /**
@@ -588,7 +620,7 @@ final class OrdersPage
 
         // Architecture 16.11.: «Alle auswählen / abwählen» is the tick in the table head, not two buttons. One bar above the
         // table (D-1500), into which the list head puts grouping, filter and search.
-        return [ListPage::listBar(sprintf(_n('%d Position', '%d Positionen', $count, 'taxmod-manufacturing'), $count)) . ListPage::table([[__('Position', 'taxmod-manufacturing')], [__('Fehlt', 'taxmod-manufacturing')]], $list), $count];
+        return [Bar::list(sprintf(_n('%d Position', '%d Positionen', $count, 'taxmod-manufacturing'), $count)) . Table::list([[__('Position', 'taxmod-manufacturing')], [__('Fehlt', 'taxmod-manufacturing')]], $list), $count];
     }
 
     /**
@@ -1366,7 +1398,7 @@ final class OrdersPage
         }
 
         // The lines of a form, not a list: no filter, grouping or actions column (his report 17.11.).
-        $table = ListPage::grid(array_merge($closed ? [] : [[__('Alle wählen', 'taxmod-manufacturing')]], [
+        $table = Table::plain(array_merge($closed ? [] : [[__('Alle wählen', 'taxmod-manufacturing')]], [
             [__('Referenz', 'taxmod-manufacturing')], [__('Teil', 'taxmod-manufacturing')], [__('Bedarf (Teile)', 'taxmod-manufacturing'), GridMarkup::NUMBER],
             [__('Bestückt (Teile)', 'taxmod-manufacturing')], [__('Im Gebinde', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Fehlt', 'taxmod-manufacturing'), GridMarkup::NUMBER],
             [__('Option', 'taxmod-manufacturing')],
@@ -1375,7 +1407,7 @@ final class OrdersPage
         // D-1403: the choices on ticked rows; the save is the master data's one 💾.
         // Live-Check 21.11. (88226): a board with nothing to fit has no row to tick — and no bar that acts on none.
         $tickable = array_filter($rows, static fn (array $row): bool => $row['position'] > 0) !== [];
-        $bar = $closed || ! $tickable ? '' : ListPage::bulkBar($bulk, self::NONCE, [
+        $bar = $closed || ! $tickable ? '' : Bar::bulk($bulk, self::NONCE, [
             self::BULK_FIT_FULL => __('Voll bestückt (alle Stück)', 'taxmod-manufacturing'),
             self::BULK_FIT_NONE => __('Bestückt auf 0', 'taxmod-manufacturing'),
             self::BULK_UNUSE    => __('Nicht verwenden', 'taxmod-manufacturing'),
@@ -1739,7 +1771,7 @@ final class OrdersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('Keine Projekte.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return ListPage::table([
+        return Table::list([
             [__('Projekt', 'taxmod-manufacturing')],
             [__('Gebinde', 'taxmod-manufacturing')],
             [__('Inhalt (Stück)', 'taxmod-manufacturing'), '8em'],
@@ -1789,8 +1821,8 @@ final class OrdersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="' . ($onlyProject === 0 ? 6 : 5) . '">' . esc_html__('Keine Revisionen. Eine Revision entsteht am Bauplan eines Projekts.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return ListPage::listBar(sprintf(_n('%d Revision', '%d Revisionen', $count, 'taxmod-manufacturing'), $count))
-            . ListPage::table(array_values(array_filter([
+        return Bar::list(sprintf(_n('%d Revision', '%d Revisionen', $count, 'taxmod-manufacturing'), $count))
+            . Table::list(array_values(array_filter([
             [__('Revision', 'taxmod-manufacturing')],
             $onlyProject === 0 ? [__('Projekt', 'taxmod-manufacturing')] : null,
             [__('Bauplan', 'taxmod-manufacturing')],
@@ -1908,7 +1940,7 @@ final class OrdersPage
         return '<div class="notice notice-info"><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab(), 'do' => 'create', 'choosing' => '1', 'project' => (string) $project, 'count' => sanitize_text_field(wp_unslash((string) ($_GET['count'] ?? '1')))])
             . '<p><strong>' . esc_html(sprintf(__('Welche Baupläne von «%s» sollen gebaut werden?', 'taxmod-manufacturing'), $name)) . '</strong></p>'
-            . ListPage::toolbar([
+            . Bar::buttons([
                 ListPage::button(__('Anlegen', 'taxmod-manufacturing'), '', true),
                 ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), $this->url(['tab' => $this->tab()])),
             ])

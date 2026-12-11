@@ -2,6 +2,7 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodManufacturing\Core\ProjectLinks;
 use TaxmodManufacturing\WordPress\ManufacturingService;
@@ -34,8 +35,13 @@ final class ProjectPages
         return (new OrdersPage())->url(['tab' => 'boxes', 'projekt' => $project]);
     }
 
-    /** The revision's head, its process buttons and its record — with the parts list — in the modeller's editor. */
-    public function revision(int $revision, string $createAction): string
+    /**
+     * The revision's head, its process buttons and its record — with the parts list — in the modeller's editor, as the parts of the
+     * modeller's record page (D-1665, D-1675).
+     *
+     * @return array<string, mixed>
+     */
+    public function revision(int $revision, string $createAction): array
     {
         $board   = $this->service->boardsOfRevisions([$revision])[$revision] ?? 0;
         $project = $this->service->projectOfBoard($board);
@@ -61,12 +67,19 @@ final class ProjectPages
         $groups = [$material, array_values(array_filter($others)), [$createAction]];
         $form   = (string) apply_filters('taxmod_record_editor', '', $revision, self::revisionUrl($revision), $groups);
 
-        return ListPage::recordHead(__('Revision', 'taxmod-manufacturing'), $name, $back, $project > 0 ? __('Zum Projekt', 'taxmod-manufacturing') : __('Zu den Revisionen', 'taxmod-manufacturing'))
-            . ($form === '' ? ListPage::toolbar($groups) . self::editorMissing() : $form);
+        return [
+            'kind'      => __('Revision', 'taxmod-manufacturing'),
+            'name'      => $name,
+            'back'      => $back,
+            'backLabel' => $project > 0 ? __('Zum Projekt', 'taxmod-manufacturing') : __('Zu den Revisionen', 'taxmod-manufacturing'),
+            'bar'       => $form === '' ? Bar::buttons($groups) : '',
+            'details'   => $form === '' ? self::editorMissing() : $form,
+        ];
     }
 
     /** The project's head, «Neuer Auftrag», its record in the modeller's editor, and below it its revisions and open orders. */
-    public function project(int $project, string $createAction, string $revisions, string $orders): string
+    /** @return array<string, mixed> the parts of the modeller's record page (D-1665, D-1675) */
+    public function project(int $project, string $createAction, string $revisions, string $orders): array
     {
         $name  = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
         // Stefan 06.12.: the project's post and links (GitHub …) as buttons beside «Neuer Auftrag», each in a new tab (D-1682).
@@ -74,10 +87,18 @@ final class ProjectPages
             'url' => $l['url'], 'title' => $l['url'], 'new_tab' => true]), $this->service->projectLinks([$project])[$project] ?? []);
         $form  = (string) apply_filters('taxmod_record_editor', '', $project, self::projectUrl($project), array_values(array_filter([[$createAction], $jumps])));
 
-        return ListPage::recordHead(__('Projekt', 'taxmod-manufacturing'), $name, $this->orders->url(['tab' => 'boxes']), __('Zu den Projekten', 'taxmod-manufacturing'))
-            . ($form === '' ? ListPage::toolbar(array_values(array_filter([[$createAction], $jumps]))) . self::editorMissing() : $form)
-            . '<h3>' . esc_html__('Revisionen', 'taxmod-manufacturing') . '</h3>' . $revisions
-            . '<h3>' . esc_html__('Offene Aufträge', 'taxmod-manufacturing') . '</h3>' . $orders;
+        return [
+            'kind'      => __('Projekt', 'taxmod-manufacturing'),
+            'name'      => $name,
+            'back'      => $this->orders->url(['tab' => 'boxes']),
+            'backLabel' => __('Zu den Projekten', 'taxmod-manufacturing'),
+            'bar'       => $form === '' ? Bar::buttons(array_values(array_filter([[$createAction], $jumps]))) : '',
+            'details'   => $form === '' ? self::editorMissing() : $form,
+            'sections'  => [
+                ['title' => __('Revisionen', 'taxmod-manufacturing'), 'html' => $revisions],
+                ['title' => __('Offene Aufträge', 'taxmod-manufacturing'), 'html' => $orders],
+            ],
+        ];
     }
 
     /** @param array<string, mixed> $action */

@@ -2,7 +2,9 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
@@ -78,7 +80,7 @@ final class BareBoardPage
         $service = new ManufacturingService();
         $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
         $failed  = sanitize_text_field(wp_unslash((string) ($_GET['fehler'] ?? '')));
-        $html    = ListPage::recordHead(__('Revision', 'taxmod-manufacturing'), $name, ProjectPages::revisionUrl($revision), __('Zurück zur Revision', 'taxmod-manufacturing'));
+        $html    = '';
 
         if ($failed !== '') {
             $html .= '<div class="notice notice-error inline"><p>' . esc_html($failed) . '</p></div>';
@@ -87,15 +89,15 @@ final class BareBoardPage
         $have = $service->bareBoards()[$revision] ?? 0;
 
         if ($have > 0) {
-            return self::framed($html . '<p>' . esc_html__('Zu dieser Revision gibt es schon eine Platine.', 'taxmod-manufacturing') . '</p>'
-                . ListPage::toolbar([ListPage::button(__('Platine öffnen', 'taxmod-manufacturing'), $service->materialUrl($have) ?? self::recordUrl($service->structure()->node('bare_board'), $have), true)]));
+            return self::framed($name, ProjectPages::revisionUrl($revision), $html . '<p>' . esc_html__('Zu dieser Revision gibt es schon eine Platine.', 'taxmod-manufacturing') . '</p>'
+                . Bar::buttons([ListPage::button(__('Platine öffnen', 'taxmod-manufacturing'), $service->materialUrl($have) ?? self::recordUrl($service->structure()->node('bare_board'), $have), true)]));
         }
 
-        return self::framed($html
+        return self::framed($name, ProjectPages::revisionUrl($revision), $html
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
             . '<p>' . esc_html__('Legt unter «Platinen» ein Material an: gleicher Name, die Bilder der Revision, «für Revision» zeigt hierher. Rückgängig über Undo.', 'taxmod-manufacturing') . '</p>'
-            . ListPage::toolbar([
+            . Bar::buttons([
                 ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), '', true),
                 ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), ProjectPages::revisionUrl($revision)),
             ])
@@ -144,8 +146,15 @@ final class BareBoardPage
             : add_query_arg(['page' => 'taxmod-lager-datensatz', 'taxmod_open_record' => (string) $record], admin_url('admin.php'));
     }
 
-    private static function framed(string $body): string
+    /** D-1665/D-1675: the modeller's record page of the revision, «← Zurück zur Revision» first in its bar. */
+    private static function framed(string $name, string $back, string $body): string
     {
-        return ListPage::page(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), [], [['html' => $body]], TAXMOD_MANUFACTURING_VERSION);
+        return Screen::record(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), [
+            'kind'      => __('Revision', 'taxmod-manufacturing'),
+            'name'      => $name,
+            'back'      => $back,
+            'backLabel' => __('Zurück zur Revision', 'taxmod-manufacturing'),
+            'details'   => $body,
+        ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistik', 'taxmod-manufacturing'));
     }
 }

@@ -2,7 +2,9 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Screen;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
@@ -92,7 +94,7 @@ final class MadeMaterialPage
         $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
         $back    = ProjectPages::revisionUrl($revision);
         $failed  = sanitize_text_field(wp_unslash((string) ($_GET['fehler'] ?? '')));
-        $html    = ListPage::recordHead(__('Revision', 'taxmod-manufacturing'), $name, $back, __('Zurück zur Revision', 'taxmod-manufacturing'));
+        $html    = '';
 
         if ($failed !== '') {
             $html .= '<div class="notice notice-error inline"><p>' . esc_html($failed) . '</p></div>';
@@ -103,8 +105,8 @@ final class MadeMaterialPage
         if ($have !== null) {
             $open = $service->materialUrl($have);
 
-            return self::framed($kit, $html . '<p>' . esc_html($kit ? __('Zu dieser Revision gibt es schon ein Kit-Material.', 'taxmod-manufacturing') : __('Zu dieser Revision gibt es schon ein Fertigmaterial.', 'taxmod-manufacturing')) . '</p>'
-                . ($open === null ? '' : ListPage::toolbar([ListPage::button(__('Material öffnen', 'taxmod-manufacturing'), $open, true)])));
+            return self::framed($kit, $name, $back, $html . '<p>' . esc_html($kit ? __('Zu dieser Revision gibt es schon ein Kit-Material.', 'taxmod-manufacturing') : __('Zu dieser Revision gibt es schon ein Fertigmaterial.', 'taxmod-manufacturing')) . '</p>'
+                . ($open === null ? '' : Bar::buttons([ListPage::button(__('Material öffnen', 'taxmod-manufacturing'), $open, true)])));
         }
 
         $form    = 'taxmod-mf-made-material';
@@ -115,7 +117,7 @@ final class MadeMaterialPage
             'form'        => $form,
         ]);
 
-        return self::framed($kit, $html
+        return self::framed($kit, $name, $back, $html
             . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
             . '<input type="hidden" name="kit" value="' . ($kit ? '1' : '0') . '">'
@@ -124,7 +126,7 @@ final class MadeMaterialPage
                 : sprintf(__('Legt das Material «%s, bestückt» an, mit Verweis auf diese Revision, ohne Bestand. Rückgängig über Undo.', 'taxmod-manufacturing'), $name)) . '</p>'
             . '</form>'
             . '<p>' . esc_html__('Material-Kategorie:', 'taxmod-manufacturing') . ' ' . (is_string($chooser) ? $chooser : '') . '</p>'
-            . ListPage::toolbar([
+            . Bar::buttons([
                 ListPage::button(self::title($kit), '', true, form: $form),
                 ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), $back),
             ]));
@@ -165,8 +167,15 @@ final class MadeMaterialPage
         return $kit ? __('Kit-Material erzeugen', 'taxmod-manufacturing') : __('Fertigmaterial erzeugen', 'taxmod-manufacturing');
     }
 
-    private static function framed(bool $kit, string $body): string
+    /** D-1665/D-1675: the modeller's record page of the revision, «← Zurück zur Revision» first in its bar. */
+    private static function framed(bool $kit, string $name, string $back, string $body): string
     {
-        return ListPage::page(self::title($kit), [], [['html' => $body]], TAXMOD_MANUFACTURING_VERSION);
+        return Screen::record(self::title($kit), [
+            'kind'      => __('Revision', 'taxmod-manufacturing'),
+            'name'      => $name,
+            'back'      => $back,
+            'backLabel' => __('Zurück zur Revision', 'taxmod-manufacturing'),
+            'details'   => $body,
+        ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistik', 'taxmod-manufacturing'));
     }
 }

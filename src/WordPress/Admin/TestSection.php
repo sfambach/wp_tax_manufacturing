@@ -2,6 +2,8 @@
 
 namespace TaxmodManufacturing\WordPress\Admin;
 
+use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Draw\SelectMarkup;
@@ -143,7 +145,7 @@ final class TestSection
                 '<p class="description">' . esc_html__('Storno der Ausschuss-Buchung: die Stücke liegen wieder da, wo sie lagen, und stehen in «Nacharbeit». Wurden mehrere Stücke in einem Vorgang verschrottet, geht der ganze Vorgang zurück.', 'taxmod-manufacturing') . '</p>', 'action', self::UNSCRAP, __('Stornieren', 'taxmod-manufacturing'), $form)];
         }
 
-        $actions = ListPage::bulkBar($form, $this->nonce, [], '', '', false, $dialogs)
+        $actions = Bar::bulk($form, $this->nonce, [], '', '', false, $dialogs)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], $form);
 
         // The lines of a form, not a list: no filter, grouping or actions column (his report 17.11. «button chaos»).
@@ -153,7 +155,7 @@ final class TestSection
             $offered .= '<option value="' . esc_attr($finding) . '"></option>';
         }
 
-        return $bar . $actions . '<datalist id="' . esc_attr($findings) . '">' . $offered . '</datalist>' . ListPage::grid([
+        return $bar . $actions . '<datalist id="' . esc_attr($findings) . '">' . $offered . '</datalist>' . Table::plain([
             [__('Alle wählen', 'taxmod-manufacturing')], [__('Posten', 'taxmod-manufacturing')], [__('Bauplan', 'taxmod-manufacturing')], [__('Lagerort', 'taxmod-manufacturing')],
             [__('Status', 'taxmod-manufacturing')], [__('Getestet am', 'taxmod-manufacturing')], ...($noted ? [[__('Befund', 'taxmod-manufacturing')]] : []),
             ...($priced ? [[__('Preis je Stück', 'taxmod-manufacturing')]] : []),
