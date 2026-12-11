@@ -984,7 +984,8 @@ final class OrdersPage
      */
     private function part(int $thing, array $labels, BuildOrder $order): string
     {
-        $name = esc_html($labels[$thing] ?? '#' . $thing);
+        // Review 10.12.: a material without a name still shows a link with text (live: 58979).
+        $name = esc_html(trim((string) ($labels[$thing] ?? '')) ?: '#' . $thing);
         $url  = $this->service->stockUrl($thing);
 
         if ($url === null) {
