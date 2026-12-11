@@ -771,7 +771,12 @@ final class ManufacturingService
             $box = $boxes[(int) $order] ?? null;
 
             foreach ($box === null || ! is_array($lines) ? [] : $lines as $line) {
-                $pieces = is_array($line) && is_array($line['places'] ?? null) ? min((float) ($line['quantity'] ?? 0), (float) ($line['places'][$box] ?? 0.0)) : 0.0;
+                // e2e 11.12. (E3, INF-158): a reservation names no place — its pieces are taken to lie outside the box first, so
+                // what another order picks of the same lot's free part into the box does not count as given to this one.
+                $places  = is_array($line) && is_array($line['places'] ?? null) ? array_map('floatval', $line['places']) : [];
+                $inBox   = $places[$box] ?? 0.0;
+                $outside = max(0.0, array_sum($places) - $inBox);
+                $pieces  = min($inBox, max(0.0, (float) ($line['quantity'] ?? 0) - $outside));
 
                 if ($pieces > 0.0 && (int) ($line['thing'] ?? 0) > 0) {
                     $out[(int) $order][(int) $line['thing']] = ($out[(int) $order][(int) $line['thing']] ?? 0.0) + $pieces;

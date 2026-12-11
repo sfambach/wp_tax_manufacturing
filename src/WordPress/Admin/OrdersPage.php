@@ -1288,12 +1288,15 @@ final class OrdersPage
         // Stefan 21.11. 10:28: one «In Bau geben»; when something is missing it warns, and the user decides (D-1301: with a reason).
         // D-1300: only out of «Bereitstellung», out of «Planung» only where the model has no «Bereitstellung» (Stefan 02.12.).
         if ($order->step === ($this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned')) {
-            $buttons .= $missing === 0 || $order->box === null
+            // E22 (e2e 11.12.): without a box «In Bau» is refused — the button is greyed out with the reason, not «Alle Teile sind bereit».
+            $buttons .= $order->box === null
+                ? ListPage::iconButton(self::ICON_FORWARD, $name['order_building'] . ' →', disabled: __('Dem Auftrag ist kein Gebinde zugeordnet: erst im Kopf ein Gebinde wählen, dann «In Bau».', 'taxmod-manufacturing'))
+                : ($missing === 0
                 ? $this->dialogForm('building', $order, $name['order_building'] . ' →', __('In Bau geben', 'taxmod-manufacturing'),
                     esc_html__('Alle Teile sind bereit.', 'taxmod-manufacturing'), tooltip: __('Der Auftrag geht in den Bau.', 'taxmod-manufacturing'))
                 : $this->dialogForm('building', $order, $name['order_building'] . ' →', __('Trotz Fehlteilen in Bau geben', 'taxmod-manufacturing'),
                     esc_html(sprintf(_n('Achtung: Es fehlt noch %d Position. Der Auftrag bleibt mit «Fehlteile» markiert, bis alles da ist.', 'Achtung: Es fehlen noch %d Positionen. Der Auftrag bleibt mit «Fehlteile» markiert, bis alles da ist.', $missing, 'taxmod-manufacturing'), $missing))
-                    . '</p><p><label>' . esc_html__('Grund', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'reason', '', ['required' => true, 'size' => 40]) . '</label>', tooltip: __('In Bau geben, obwohl noch Teile fehlen; mit Grund.', 'taxmod-manufacturing'));
+                    . '</p><p><label>' . esc_html__('Grund', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'reason', '', ['required' => true, 'size' => 40]) . '</label>', tooltip: __('In Bau geben, obwohl noch Teile fehlen; mit Grund.', 'taxmod-manufacturing')));
         }
 
         // Stefan 30.11. 20:07 «sollte ich doch abschließen gar nicht angeboten bekommen … das sollte doch ausgegraut sein»: in
