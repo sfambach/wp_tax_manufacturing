@@ -1720,7 +1720,7 @@ final class ManufacturingService
         foreach (is_array($answer) ? $answer : [] as $thing => $sources) {
             foreach (is_array($sources) ? $sources : [] as $source) {
                 if (is_array($source) && isset($source['thing'], $source['lot'], $source['place'])) {
-                    $out[(int) $thing][] = ['thing' => (int) $source['thing'], 'pins' => (int) ($source['pins'] ?? 0), 'lot' => (int) $source['lot'], 'place' => (int) $source['place'], 'left' => (float) ($source['left'] ?? 0), 'single' => (int) ($source['single'] ?? 0), 'whole' => false];
+                    $out[(int) $thing][] = ['thing' => (int) $source['thing'], 'pins' => (int) ($source['pins'] ?? 0), 'lot' => (int) $source['lot'], 'place' => (int) $source['place'], 'left' => (float) ($source['left'] ?? 0), 'single' => (int) ($source['single'] ?? 0), 'whole' => false, 'gives' => (int) ($source['gives'] ?? 0)];
                 }
             }
         }

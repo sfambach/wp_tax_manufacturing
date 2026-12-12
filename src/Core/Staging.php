@@ -428,4 +428,10 @@ final class Staging
 
         return $out;
     }
+
+    /** E33 (e2e 12.12.): a source offers what its strips give — the rest of the need stays for the next source, not refused whole. */
+    public static function cutDefault(float $need, int $gives): float
+    {
+        return $gives > 0 ? min($need, (float) $gives) : $need;
+    }
 }
