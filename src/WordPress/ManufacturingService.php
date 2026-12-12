@@ -2080,7 +2080,8 @@ final class ManufacturingService
                     $returned = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => $built->box, 'lines' => array_map(static fn (float $q): float => -$q, $use), 'title' => $built->label, 'date' => $today]);
 
                     if (is_wp_error($returned)) {
-                        throw ManufacturingError::stockRefused($error->detail . ' ' . sprintf(__('Der Verbrauch ist schon gebucht und ließ sich nicht zurückbuchen (%s); bitte das Gebinde im Lager prüfen oder die Änderung rückgängig machen.', 'taxmod-manufacturing'), $returned->get_error_message()));
+                        // Pi1541 12.12.: the cause in words, not its bare detail («94581» for a missing Material-Kategorie).
+                        throw ManufacturingError::stockRefused((new \TaxmodManufacturing\WordPress\Admin\OrdersPage())->message($error) . ' ' . sprintf(__('Der Verbrauch ist schon gebucht und ließ sich nicht zurückbuchen (%s); bitte das Gebinde im Lager prüfen oder die Änderung rückgängig machen.', 'taxmod-manufacturing'), $returned->get_error_message()));
                     }
                 }
 
