@@ -112,6 +112,9 @@ final class LaterSection
         $items = '';
         // D-1693: the refills are taken back as the ticked ones — a Storno of many, both rights; without them no tick, no button.
         $cancelMany = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
+        // Nacht-Review 12.12. (Rückwege, fertigung-a 1; D-1611, D-1693): each refill has its own Storno in its row, with the
+        // right to cancel alone — as scrap and picks have. It was missing, so the role «Fertigung» had no way back at all.
+        $cancelOne  = $this->service->canCancelScrap() && current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
 
         foreach ($open as [$part, $position, $ref, $thing, $omitted]) {
             $items .= '<li>' . ($live ? $tick('pick', $part->id . ':' . $position) : '')
@@ -131,7 +134,12 @@ final class LaterSection
             $parts  = implode(', ', array_map(static fn (int $thing, float $qty): string => ($names[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($refill['lines']), $refill['lines']));
             $items .= '<li>' . ($live && $cancelMany ? $tick('refill_deal', (string) $refill['deal']) : '')
                 . '<strong>' . esc_html(($refRows[$refill['position']] ?? '') ?: '#' . $refill['position']) . '</strong> '
-                . esc_html(sprintf(__('nachbestückt am %1$s: %2$s', 'taxmod-manufacturing'), $refill['date'], $parts)) . '</li>';
+                // Nacht-Review 12.12. (fertigung-a 20): the day as the site writes it.
+                . esc_html(sprintf(__('nachbestückt am %1$s: %2$s', 'taxmod-manufacturing'), ListPage::date((string) $refill['date']) ?: (string) $refill['date'], $parts))
+                . ($live && $cancelOne ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Stornieren: Nachbestückung zurückbuchen, die Position ist wieder «später bestücken»', 'taxmod-manufacturing'), '', 'action', self::CANCEL_REFILL, $form, '',
+                    add_query_arg('row', (string) $refill['deal'], admin_url('admin-post.php')),
+                    attributes: OrdersPage::asks(__('Nachbestückung stornieren? Der Verbrauch wird zurückgebucht, die Position ist wieder «später bestücken».', 'taxmod-manufacturing'))) : '')
+                . '</li>';
         }
 
         $buttons = ! $live ? '' : '<p>'

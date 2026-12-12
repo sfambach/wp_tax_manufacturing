@@ -202,7 +202,7 @@ final class StagingSection
                 $rows[] = [
                     ListPage::field(InputKind::Tick, 'selected[]', 'cut:' . $key, ['form' => self::FORM]),
                     '<span class="taxmod-mf-source">' . esc_html($this->cutText($source, $labels[$source['thing']] ?? '#' . $source['thing'])) . '</span>',
-                    esc_html($labels[$source['place']] ?? '#' . $source['place']),
+                    $this->where((int) $source['place'], $labels),
                     '', '', '', '',
                     esc_html($this->count($source['left'])),
                     $this->quantity('cutqty[' . $key . ']', $this->stored(\TaxmodManufacturing\Core\Staging::cutDefault((float) ($needs[$line['thing']] ?? 0.0), (int) ($source['gives'] ?? 0))),
@@ -271,7 +271,8 @@ final class StagingSection
      */
     private function bar(BuildOrder $order, array $lines, array $labels, bool $canPick, string $round = ''): string
     {
-        $print = ListPage::button(__('Drucken', 'taxmod-manufacturing'), attributes: ['type' => 'button', 'data-taxmod-mf-print' => '']);
+        // Nacht-Review 12.12. (fertigung-b 34): the printer icon of the building blocks beside the word.
+        $print = ListPage::button(__('Drucken', 'taxmod-manufacturing'), attributes: ['type' => 'button', 'data-taxmod-mf-print' => '', 'title' => __('Pickliste drucken', 'taxmod-manufacturing')], icon: ListPage::ICON_PRINT);
 
         if (! $canPick) {
             return Bar::buttons([$print]);
@@ -347,11 +348,13 @@ final class StagingSection
 
         foreach ($this->takers[$thing] ?? [] as $other => $pieces) {
             if ($pieces > 0.0) {
-                $parts[] = sprintf(__('%1$s für Auftrag %2$d', 'taxmod-manufacturing'), $this->count($pieces), $other);
+                // Nacht-Review 12.12. (fertigung-b 15): the other order is a reference, so it opens its page.
+                /* translators: 1: pieces, 2: the order they are given to (a link) */
+                $parts[] = sprintf(esc_html__('%1$s für Auftrag %2$s', 'taxmod-manufacturing'), esc_html($this->count($pieces)), OrdersPage::linkTo((new OrdersPage($this->service))->url(['auftrag' => (int) $other]), (string) $other));
             }
         }
 
-        return $parts === [] ? '' : '<br><span class="description">' . esc_html(sprintf(__('im Gebinde, aber zugewiesen: %s', 'taxmod-manufacturing'), implode(', ', $parts))) . '</span>';
+        return $parts === [] ? '' : '<br><span class="description">' . sprintf(esc_html__('im Gebinde, aber zugewiesen: %s', 'taxmod-manufacturing'), implode(', ', $parts)) . '</span>';
     }
 
     private function materialRow(BuildOrder $order, array $line, array $labels, array $refs, int $position, array $base): array
@@ -408,7 +411,8 @@ final class StagingSection
         $chip   = function (string $kind, string $text, string $tab) use ($url): string {
             $link = $url($tab);
 
-            return $link === '' ? $this->status($kind, $text) : '<a href="' . esc_url($link) . '" class="taxmod-mf-status taxmod-mf-status-' . esc_attr($kind) . '">' . esc_html($text) . '</a>';
+            // Nacht-Review 12.12. (fertigung-b 16): through the renderer — purchasing is another area (D-1680).
+            return $link === '' ? $this->status($kind, $text) : \Taxmod\WordPress\Admin\Link::to($link, $text, 'taxmod-mf-status taxmod-mf-status-' . $kind);
         };
         $out    = [];
 
@@ -540,7 +544,7 @@ final class StagingSection
      */
     private function sourceRow(BuildOrder $order, array $source, array $labels, int $piece, int $material, array $cuts = []): array
     {
-        $place = $source['place'] === null ? '—' : esc_html($labels[$source['place']] ?? '#' . $source['place']);
+        $place = $source['place'] === null ? '—' : $this->where((int) $source['place'], $labels);
         // D-1737: a source of an alternative names the parts list's material it stands for; its way back is on the row and in the bulk choice.
         $altOf = $source['thing'] !== $material && in_array($source['thing'], $this->allowed[$material] ?? [], true) ? $material
             : ($source['thing'] === $material ? ($this->alternativeOf[$material] ?? 0) : 0);
@@ -677,7 +681,7 @@ final class StagingSection
     private function substituteRow(BuildOrder $order, int $thing, int $place, float $there, float $missing, int $position, array $labels, ?array $deviation = null, int $for = 0): array
     {
         $key   = $thing . ':' . $place;
-        $where = $place === (int) $order->box ? esc_html__('im Gebinde', 'taxmod-manufacturing') : esc_html($labels[$place] ?? '#' . $place);
+        $where = $place === (int) $order->box ? esc_html__('im Gebinde', 'taxmod-manufacturing') : $this->where($place, $labels);
         // D-1737: an alternative the parts list names is no stand-in; it says so and can be forgotten, a stand-in remembered.
         $named = $for > 0 && in_array($thing, $this->allowed[$for] ?? [], true);
         // D-1619 F2, Stefan 01.12. «Vorschlag ja … muss am Ende der Benutzer entscheiden»: a near stand-in says how it differs.
@@ -1047,19 +1051,33 @@ final class StagingSection
         ) . '</span>';
     }
 
+    /**
+     * A storage place by its name, leading to its stock in the stock module (Nacht-Review 12.12., fertigung-b 15: a reference is a link).
+     *
+     * @param array<int, string> $labels
+     */
+    private function where(int $place, array $labels): string
+    {
+        $name = $labels[$place] ?? '#' . $place;
+        $url  = $place > 0 ? $this->service->placeUrl($place) : null;
+
+        return $url === null ? esc_html($name) : OrdersPage::linkTo($url, $name);
+    }
+
     private function part(int $thing, array $labels, BuildOrder $order): string
     {
         // Review 10.12.: a material without a name still shows a link with text (live: 58979).
-        $name = esc_html(trim((string) ($labels[$thing] ?? '')) ?: '#' . $thing);
+        $name = trim((string) ($labels[$thing] ?? '')) ?: '#' . $thing;
         $url  = $this->service->stockUrl($thing);
 
         if ($url === null) {
-            return $name;
+            return esc_html($name);
         }
 
         $here = remove_query_arg(['taxmod_from', 'taxmod_from_label', 'taxmod_nav'], wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '')));
 
-        return '<a href="' . esc_url(add_query_arg(['taxmod_from' => rawurlencode($here), 'taxmod_from_label' => rawurlencode($order->label)], $url)) . '">' . $name . '</a>';
+        // Nacht-Review 12.12. (fertigung-b 16): through the renderer, which marks the change of area (D-1680).
+        return OrdersPage::linkTo(add_query_arg(['taxmod_from' => rawurlencode($here), 'taxmod_from_label' => rawurlencode($order->label)], $url), $name);
     }
 
     /** A quantity as a field holds it: a point, no thousands sign (the field shows the site's decimal sign itself). */

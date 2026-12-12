@@ -110,7 +110,9 @@ final class ProjectPages
 
         $attributes = is_string($action['title'] ?? null) ? ['title' => $action['title']] : [];
 
-        if (($action['new_tab'] ?? false) === true) {
+        // Nacht-Review 12.12. (fertigung-a 19): the renderer decides the tab of a link that leaves and draws its ↗ (D-1680) — a
+        // target set by hand made it skip both. Only an address it keeps in the tab (a post on this site) is still opened apart.
+        if (($action['new_tab'] ?? false) === true && \Taxmod\WordPress\Admin\Link::leaving($action['url']) === []) {
             $attributes += ['target' => '_blank', 'rel' => 'noopener'];
         }
 
