@@ -346,6 +346,13 @@ final class OrderChanges
         }
 
         if ($to === 'reopen') {
+            // Nacht-Review 12.12., A9: only an ended order is taken up again — «Abgebrochen», «Fehlgeschlagen», and «Fertig» where
+            // the model has no «Test» (with it a finished order goes back by «← Zurück in Test»). Unchecked, an order in «Test»
+            // jumped to «In Bau» without its bookings taken back, one in «Bereitstellung» to «Planung» with its reservations left.
+            if (! in_array($order->step, ['order_cancelled', 'order_failed'], true) && ($order->step !== 'order_done' || $this->s->hasValue('order_test'))) {
+                throw ManufacturingError::unknownStatus($to);
+            }
+
             $started = array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'boards')) !== []) !== [];
             return [['op' => 'set_values', 'record' => (string) $order->id, 'values' => $this->stepValues($started ? 'order_building' : 'order_planned', null, '')]];
         }
