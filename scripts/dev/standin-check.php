@@ -65,8 +65,20 @@ if ((int) ($roles['nodes']['project'] ?? 0) !== (int) $s->node('project')) {
     update_option(StockService::OPTION, $roles);
 }
 
+// D-1387: a reservation names its position in the field «line_position»; the seeded test stock has none (live has it), so
+// without it every assignment came back without its position. Added on the line node, inside the no-write bracket.
+$lineNode = (int) (new StockService())->structure()->node('line');
+
+if (! (new StockService())->structure()->hasField('line_position')) {
+    $added = taxmod_seed_apply([['op' => 'add_field', 'ref' => 'pos', 'node' => $lineNode, 'name' => '__E43 Stücklistenposition', 'target' => taxmod_seed_type('IntType'), 'kind' => 'composition', 'multiplicity' => '0..1']]);
+    $roles = (array) get_option(StockService::OPTION, []);
+    $roles['fields']['line_position'] = (int) ($added['pos'] ?? 0);
+    update_option(StockService::OPTION, $roles);
+}
+
 $stock = new StockService();
 $pruefe($stock->structure()->hasNode('project') && $stock->structure()->node('project') === (int) $s->node('project'), 'fixture: the stock reads the manufacturing\'s projects');
+$pruefe($stock->structure()->hasField('line_position'), 'fixture: the stock keeps a reservation\'s position');
 $home  = $stock->structure()->value('location_default');
 $box   = (int) ($stock->createPlace('__E43 Gebinde', $home, true, $project, true)['refs']['ort'] ?? 0);
 $stock->bookInventory([new InventoryRow($orig, null, '__E43 Original', '1', null, ''), new InventoryRow($alt, null, '__E43 Ersatz', '1', null, '')], $today, '__E43 Bestand');
@@ -98,6 +110,7 @@ $service = new ManufacturingService();
 $built   = $service->order($order);
 $after   = Demand::of($built->assemblies, $service->assignedLists($built, $service->partsLists([$revision])), $built->count, $service->available($built));
 $row     = $after[$built->assemblies[0]->id][0] ?? [];
+$pruefe(($service->assignments([$order])[$order][$position][0]['thing'] ?? 0) === $alt, 'the reservation names the position with the stand-in');
 $pruefe(($row['thing'] ?? 0) === $orig, 'the original stays the position\'s own material');
 $pruefe(($row['missing'] ?? 1.0) === 0.0, 'E43: original in the box + stand-in assigned cover the position, nothing missing');
 $pruefe(($row['mixed'] ?? []) === [$alt => 1.0], 'the stand-in is mixed in with its one piece');
