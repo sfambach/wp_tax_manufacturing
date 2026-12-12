@@ -205,7 +205,7 @@ final class StagingSection
                     esc_html($labels[$source['place']] ?? '#' . $source['place']),
                     '', '', '', '',
                     esc_html($this->count($source['left'])),
-                    $this->quantity('cutqty[' . $key . ']', $this->stored($needs[$line['thing']] ?? 0.0),
+                    $this->quantity('cutqty[' . $key . ']', $this->stored(\TaxmodManufacturing\Core\Staging::cutDefault((float) ($needs[$line['thing']] ?? 0.0), (int) ($source['gives'] ?? 0))),
                         ($piece[$line['thing']] ?? 0) > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$line['thing']] ?? '')),
                     $this->status('free', ($source['whole'] ?? false) ? __('Einzelleisten', 'taxmod-manufacturing') : __('ablängen', 'taxmod-manufacturing')),
                     $this->rowAction(self::PICK, 'cut:' . $key, ListPage::ICON_TRANSFER, ($source['whole'] ?? false) ? __('Einzelleisten für die Position reservieren', 'taxmod-manufacturing') : __('Ablängen und ins Gebinde umbuchen', 'taxmod-manufacturing'))

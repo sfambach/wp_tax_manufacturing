@@ -166,4 +166,12 @@ final class StagingTest extends TestCase
 
         self::assertSame([51307 => 131709], Staging::bomPieces($demand, [131450 => 131709, 5 => 77, 6 => 90, 7 => 91]), 'two pieces on one strip: the strip stays');
     }
+
+    /** E33 (e2e 12.12.): «1×12 aus 1×38» gives 3 — asked for 4, the row offers 3 and the rest waits for the next source. */
+    public function test_a_cut_row_offers_what_its_source_gives(): void
+    {
+        self::assertSame(3.0, Staging::cutDefault(4.0, 3));
+        self::assertSame(2.0, Staging::cutDefault(2.0, 3));
+        self::assertSame(4.0, Staging::cutDefault(4.0, 0), 'a stock module without «gives» offers the need as before');
+    }
 }
