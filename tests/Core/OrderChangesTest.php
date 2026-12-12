@@ -207,9 +207,28 @@ final class OrderChangesTest extends TestCase
 
     public function testReopenGoesBackToBuildingAndClearsTheEnd(): void
     {
+        // A finished order is taken up again only where the model has no «Test» (with it: «← Zurück in Test»).
+        $raw = self::S;
+        unset($raw['values']['order_test']);
+        $plain = new OrderChanges(Structure::fromArray($raw));
+        self::assertSame(['22' => '41', '25' => ''], $plain->setStep($this->order('42', [[[700 => 3], 3]]), 'reopen', '2026-11-04')[0]['values']);
+        self::assertSame(['22' => '40', '25' => ''], (new OrderChanges($this->s()))->setStep($this->order('43', [[[], 0]]), 'reopen', '2026-11-04')[0]['values']);
+    }
+
+    /** Nacht-Review 12.12., A9: «Wieder aufnehmen» is refused for an order that has not ended — its step stays as it is. */
+    public function testReopenIsRefusedForAnOrderThatHasNotEnded(): void
+    {
         $changes = new OrderChanges($this->s());
-        self::assertSame(['22' => '41', '25' => ''], $changes->setStep($this->order('42', [[[700 => 3], 3]]), 'reopen', '2026-11-04')[0]['values']);
-        self::assertSame(['22' => '40', '25' => ''], $changes->setStep($this->order('43', [[[], 0]]), 'reopen', '2026-11-04')[0]['values']);
+
+        // «Planung», «Bereitstellung», «In Bau», «Test», and «Fertig» in a model with «Test».
+        foreach (['40', '44', '41', '45', '42'] as $status) {
+            try {
+                $changes->setStep($this->order($status, [[[700 => 3], 3]]), 'reopen', '2026-11-04');
+                self::fail('reopen out of status ' . $status . ' is refused');
+            } catch (ManufacturingError $error) {
+                self::assertSame('unknown_status', $error->reason);
+            }
+        }
     }
 
     /** D-1464: with «Fehlgeschlagen» in the model an assembly holds only that mark — none at creation. */
