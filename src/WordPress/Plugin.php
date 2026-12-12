@@ -35,7 +35,7 @@ final class Plugin
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    public const MIN_MODELLER = '0.2.348'; // ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
+    public const MIN_MODELLER = '0.2.382'; // ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
