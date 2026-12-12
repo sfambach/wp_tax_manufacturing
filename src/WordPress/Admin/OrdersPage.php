@@ -391,6 +391,8 @@ final class OrdersPage
         $held    = $this->service->reservationRows($order->id);
         // Spec. §3: what counts as there is the box and what is reserved outside it; a reserved lot in the box counts once.
         $demand  = Demand::of($order->assemblies, $lists, $order->count, Staging::available($share, $held, $order->box));
+        // E41 (e2e 12.12., «#94033» for FE2010A): a material that came in by assignment, mix or fit has its name too, in one read.
+        $labels += $this->namesBeyond($labels, $lists, $held, array_keys($share));
         $missing = Demand::missingRows($demand);
         $name    = self::viewLabels();
         $staging = $this->service->structure()->hasValue('order_staging');
@@ -723,6 +725,38 @@ final class OrdersPage
         return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
             $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab()]) . '</form>'];
+    }
+
+    /**
+     * E41: the materials the order's lists and reservations name beyond the parts lists (a stand-in assigned, mixed in, a fit
+     * from the box) — their names, read once; the rows showed «#94033» for them.
+     *
+     * @param array<int, string>                         $labels the names known already
+     * @param array<int, list<array<string, mixed>>>     $lists  revision → positions as the order takes them
+     * @param array<int, mixed>                          $held   the order's reservation rows
+     * @param list<int>                                  $inBox  the materials in the order's box
+     * @return array<int, string>
+     */
+    private function namesBeyond(array $labels, array $lists, array $held, array $inBox = []): array
+    {
+        $things = array_map('intval', $inBox);
+
+        foreach ($lists as $positions) {
+            foreach ($positions as $position) {
+                $things[] = (int) ($position['thing'] ?? 0);
+                foreach (array_keys((array) ($position['mix'] ?? [])) as $mixed) {
+                    $things[] = (int) $mixed;
+                }
+            }
+        }
+
+        foreach ($held as $row) {
+            $things[] = is_array($row) ? (int) ($row['thing'] ?? 0) : 0;
+        }
+
+        $unknown = array_values(array_diff(array_unique(array_filter($things)), array_keys($labels)));
+
+        return $unknown === [] ? [] : $this->service->labelsOf($unknown);
     }
 
     /**
