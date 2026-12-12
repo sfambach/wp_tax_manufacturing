@@ -147,6 +147,44 @@ final class Demand
     }
 
     /**
+     * D-1535 (P4) «Rundkontakt statt eckig»: per position its round counterpart from the place that holds most of it.
+     * E40 (e2e 12.12.): a longer round strip is not cut into the plain piece here (another «Kontaktart», D-1724) — it is
+     * reserved whole, as many strips as the missing pieces need; the position counts the pieces per strip (D-1724).
+     * A position whose counterpart is not there in that number is left as it is.
+     *
+     * @param array<int, array{thing: int, quantity: float}> $positions position → its strip and the pieces missing
+     * @param array<int, int>                                $round     plain strip → round counterpart
+     * @param array<int, array<int, float>>                  $places    thing → place → pieces there
+     * @param array<int, int>                                $pins      strip → pins
+     * @param array<int, int>                                $rows      strip → rows
+     * @param array<int, int>                                $loss      strip → pins lost per cut
+     * @return list<array{thing: int, from: int, qty: float, position: int}>
+     */
+    public static function roundLines(array $positions, array $round, array $places, array $pins, array $rows, array $loss): array
+    {
+        $lines = [];
+        $left  = $places;
+
+        foreach ($positions as $position => $want) {
+            $other = $round[$want['thing']] ?? 0;
+            $at    = $left[$other] ?? [];
+            arsort($at);
+            $place = (int) array_key_first($at);
+            $per   = $other === 0 ? 0.0 : (self::piecesPerStrip([$position => $pins[$want['thing']] ?? 0], [$position => $rows[$want['thing']] ?? 1], [$position => $other], $pins, $rows, [], $loss)[$position] ?? 0.0);
+            $qty   = $per > 0.0 ? (float) ceil($want['quantity'] / $per - 1e-9) : $want['quantity'];
+
+            if ($other === 0 || $place === 0 || $at[$place] + 0.000001 < $qty) {
+                continue;
+            }
+
+            $lines[]               = ['thing' => $other, 'from' => $place, 'qty' => $qty, 'position' => (int) $position];
+            $left[$other][$place] -= $qty;
+        }
+
+        return $lines;
+    }
+
+    /**
      * D-1737: the material a position takes from its reservations — the guide material where one of them holds it, else the
      * first reserved (D-1387).
      *
