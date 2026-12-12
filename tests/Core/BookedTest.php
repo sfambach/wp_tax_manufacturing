@@ -32,6 +32,18 @@ final class BookedTest extends TestCase
         ]));
     }
 
+    /** E47 (e2e 12.12.): a cut — 1×40 out, three 1×12 in — is «Abgelängt», not a consumption and a «Zurück ins Gebinde». */
+    public function testACutIsNamedAsOne(): void
+    {
+        self::assertSame([
+            ['date' => '2026-12-12', 'kind' => Booked::CUT, 'lines' => [40 => -1.0, 12 => 3.0], 'cancelled' => false],
+            ['date' => '2026-12-12', 'kind' => Booked::CONSUMED, 'lines' => [1 => -2.0], 'cancelled' => false],
+        ], Booked::summary([
+            ['date' => '2026-12-12', 'kind' => 'consumption', 'lines' => [40 => -1.0, 12 => 3.0]],
+            ['date' => '2026-12-12', 'kind' => 'consumption', 'lines' => [1 => -2.0]],
+        ]));
+    }
+
     /** e2e 08.12. (D-1701): «Zurück in Bau» cancels the consumption by a Storno — it stays listed, marked, never netted with the rest. */
     public function testACancelledConsumptionIsMarkedAndKeptApart(): void
     {

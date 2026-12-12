@@ -838,6 +838,7 @@ final class OrdersPage
                 \TaxmodManufacturing\Core\Booked::RETURNED => __('Zurück ins Gebinde', 'taxmod-manufacturing'),
                 \TaxmodManufacturing\Core\Booked::RECEIVED => __('Wareneingang', 'taxmod-manufacturing'),
                 \TaxmodManufacturing\Core\Booked::REMOVED  => __('Stücke zurückgenommen', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::CUT      => __('Abgelängt', 'taxmod-manufacturing'),
             ];
             // e2e 08.12. (D-1701): a Vorgang a Storno took back stays listed, struck through and named «storniert».
             $rows[] = ['label' => __('Gebucht', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . implode('', array_map(static fn (array $b): string => '<li' . ($b['cancelled'] ? ' class="taxmod-mf-cancelled"' : '') . '>'
@@ -847,7 +848,8 @@ final class OrdersPage
                     $words[$b['kind']],
                     ListPage::dateCell($b['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($b['date'])) : $b['date']
                 )) . ':</strong> '
-                . esc_html(implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($b['lines']), $b['lines'])))
+                // E47: a cut shows what left (−) and what came in (+).
+                . esc_html(implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ($b['kind'] === \TaxmodManufacturing\Core\Booked::CUT ? ($qty < 0 ? '−' : '+') : '') . ListPage::number(abs($qty)), array_keys($b['lines']), $b['lines'])))
                 . ($b['cancelled'] ? '</del> <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('storniert', 'taxmod-manufacturing') . '</span>' : '')
                 . '</li>', $booked)) . '</ul>'];
         }
