@@ -228,6 +228,19 @@ final class DemandTest extends TestCase
         self::assertSame([1 => 12], Demand::withoutCutStrips([1 => 12], [1 => 5], []));
     }
 
+    /** E40 (e2e 12.12.): «Rundkontakt statt eckig» reserves a longer round strip whole — as many strips as the pieces need. */
+    public function testARoundStripStandsInWholeForThePiecesItGives(): void
+    {
+        $pins = [10 => 12, 20 => 40, 21 => 12];
+        $rows = [10 => 2, 20 => 2, 21 => 2];
+
+        self::assertSame([['thing' => 20, 'from' => 500, 'qty' => 2.0, 'position' => 7]], Demand::roundLines([7 => ['thing' => 10, 'quantity' => 4.0]], [10 => 20], [20 => [500 => 2.0]], $pins, $rows, []),
+            'four 2×6 from 2×20 round strips: three per strip, two strips');
+        self::assertSame([['thing' => 21, 'from' => 501, 'qty' => 4.0, 'position' => 7]], Demand::roundLines([7 => ['thing' => 10, 'quantity' => 4.0]], [10 => 21], [21 => [500 => 1.0, 501 => 5.0]], $pins, $rows, []),
+            'the same length: one round strip per piece, from the place holding most');
+        self::assertSame([], Demand::roundLines([7 => ['thing' => 10, 'quantity' => 4.0]], [10 => 20], [20 => [500 => 1.0]], $pins, $rows, []), 'one strip is not enough: left as it is');
+    }
+
     /** Live 06.12. (Auftrag 131636): «U1 · 2 × 12 polig» on a 1×40 kept in whole strips needs one strip, not 24 pins. */
     public function testAStripKeptInWholeStripsIsNeededInStrips(): void
     {

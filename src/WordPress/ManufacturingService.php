@@ -1068,10 +1068,10 @@ final class ManufacturingService
      *
      * @param list<array{thing: int, from: int, qty: float}> $lines from the picking list
      */
-    public function reserve(int $order, array $lines, string $today): void
+    public function reserve(int $order, array $lines, string $today, bool $cut = true): void
     {
         $built = $this->order($order);
-        $lines = $this->cutInstead($built, $lines, $today);
+        $lines = $cut ? $this->cutInstead($built, $lines, $today) : $lines;
         $rows  = [];
 
         foreach ($lines as $line) {
@@ -1912,24 +1912,14 @@ final class ManufacturingService
         $built  = $this->order($order);
         $round  = $this->roundCounterparts(array_values(array_unique(array_column($positions, 'thing'))));
         $places = $round === [] ? [] : $this->placesOf(array_values(array_unique($round)), (int) $built->box);
-        $lines  = [];
-        $left   = $places;
+        // E40 (e2e 12.12.): a longer round strip is reserved whole, never cut into the plain piece ({@see Demand::roundLines()}).
+        $both   = array_values(array_unique([...array_column($positions, 'thing'), ...array_values($round)]));
+        $pins   = $round === [] ? [] : $this->partPins($both);
+        $rows   = $round === [] ? [] : $this->partRows($both);
+        [$loss] = $round === [] ? [[]] : $this->stripStock(array_values(array_unique(array_values($round))));
+        $lines  = Demand::roundLines($positions, $round, $places, $pins, $rows, $loss);
 
-        foreach ($positions as $position => $want) {
-            $other = $round[$want['thing']] ?? 0;
-            $at    = $left[$other] ?? [];
-            arsort($at);
-            $place = (int) array_key_first($at);
-
-            if ($other === 0 || $place === 0 || $at[$place] + 0.000001 < $want['quantity']) {
-                continue;
-            }
-
-            $lines[]               = ['thing' => $other, 'from' => $place, 'qty' => $want['quantity'], 'position' => $position];
-            $left[$other][$place] -= $want['quantity'];
-        }
-
-        $this->reserve($order, $lines, $today);
+        $this->reserve($order, $lines, $today, false);
 
         return count($lines);
     }

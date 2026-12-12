@@ -17,12 +17,14 @@ final class Booked
     public const RETURNED = 'returned';
     public const RECEIVED = 'received';
     public const REMOVED  = 'removed';
+    /** E47 (e2e 12.12.): a cut — the strip out, its pieces in, in one consumption — is no «Zurück ins Gebinde». */
+    public const CUT      = 'cut';
 
     /**
      * e2e 08.12. (D-1701): a Vorgang a Storno took back is netted apart and comes out with `cancelled` — the head strikes it
      * through instead of showing it as if it still held.
      *
-     * @param list<array{date: string, kind: string, lines: array<int, float>, cancelled?: bool}> $bookings kind: consumption | receipt
+     * @param list<array{date: string, kind: string, lines: array<int, float>, cancelled?: bool}> $bookings kind: consumption | receipt (a consumption of mixed signs is a cut)
      * @return list<array{date: string, kind: string, lines: array<int, float>, cancelled: bool}> kind: one of the constants; quantities as booked (signed)
      */
     public static function summary(array $bookings): array
@@ -30,9 +32,13 @@ final class Booked
         $net = [];
 
         foreach ($bookings as $booking) {
+            $signs = array_map(static fn (float $q): int => $q <=> 0.0, array_map('floatval', $booking['lines']));
+            // E47: a consumption that takes one material and brings another in is a cut (Ablängen, D-1328), named as one.
+            $kind  = $booking['kind'] === 'consumption' && in_array(-1, $signs, true) && in_array(1, $signs, true) ? 'cut' : $booking['kind'];
+
             foreach ($booking['lines'] as $thing => $quantity) {
-                $key                             = $booking['date'] . (($booking['cancelled'] ?? false) ? '|x' : '');
-                $net[$key][$booking['kind']][$thing] = ($net[$key][$booking['kind']][$thing] ?? 0.0) + $quantity;
+                $key                         = $booking['date'] . (($booking['cancelled'] ?? false) ? '|x' : '');
+                $net[$key][$kind][$thing]    = ($net[$key][$kind][$thing] ?? 0.0) + $quantity;
             }
         }
 
@@ -41,6 +47,12 @@ final class Booked
 
         foreach ($net as $key => $kinds) {
             [$date, $cancelled] = [explode('|', (string) $key)[0], str_ends_with((string) $key, '|x')];
+
+            $cut = array_filter($kinds['cut'] ?? [], static fn (float $q): bool => abs($q) >= 1e-9);
+
+            if ($cut !== []) {
+                $out[] = ['date' => $date, 'kind' => self::CUT, 'lines' => $cut, 'cancelled' => $cancelled];
+            }
 
             foreach (['consumption', 'receipt'] as $kind) {
                 $split = [];
