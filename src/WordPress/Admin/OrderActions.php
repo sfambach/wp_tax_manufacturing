@@ -626,7 +626,9 @@ final class OrderActions
             return 'saved';
         }
 
-        $counts = array_column($this->service->partsLists([$part->revision])[$part->revision] ?? [], 'count', 'id');
+        // E35 (e2e 12.12.): «Voll bestückt» set an assigned single strip (JP1) to 2 of 4 — the pieces must come from the counts
+        // updateAssembly() reads them back with, the list with what is assigned to its positions.
+        $counts = array_column($this->service->assignedLists($built, $this->service->partsLists([$part->revision]))[$part->revision] ?? [], 'count', 'id');
         $pieces = [];
 
         foreach ($selected as $position) {

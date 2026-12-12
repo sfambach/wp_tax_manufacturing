@@ -2192,7 +2192,8 @@ final class ManufacturingService
             throw ManufacturingError::notAnAmount('minutes', (string) $minutes);
         }
 
-        $lists  = $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies));
+        // E35 (e2e 12.12.): the counts {@see updateAssembly()} turns pieces into boards with — with what is assigned to a position.
+        $lists  = $this->assignedLists($built, $this->partsLists(array_map(static fn (Assembly $a): int => $a->revision, $built->assemblies)));
         $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($built, $boards, $lists, $today, $categories, $minutes): array {
             foreach ($built->assemblies as $part) {
                 $pieces = [];
