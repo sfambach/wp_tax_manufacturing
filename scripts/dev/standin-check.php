@@ -56,7 +56,17 @@ $refs = taxmod_seed_apply([
 ]);
 [$orig, $alt, $revision, $project] = [$refs['orig'], $refs['alt'], $refs['revision'], $refs['project']];
 
+// D-1582: the stock gives from a project box only to an order of a project it knows. A seeded test stock names no node
+// «project» (optional there, Prüftor 12.12.), so it is pointed at the manufacturing's projects, inside the no-write bracket.
+$roles = (array) get_option(StockService::OPTION, []);
+
+if ((int) ($roles['nodes']['project'] ?? 0) !== (int) $s->node('project')) {
+    $roles['nodes']['project'] = (int) $s->node('project');
+    update_option(StockService::OPTION, $roles);
+}
+
 $stock = new StockService();
+$pruefe($stock->structure()->hasNode('project') && $stock->structure()->node('project') === (int) $s->node('project'), 'fixture: the stock reads the manufacturing\'s projects');
 $home  = $stock->structure()->value('location_default');
 $box   = (int) ($stock->createPlace('__E43 Gebinde', $home, true, $project, true)['refs']['ort'] ?? 0);
 $stock->bookInventory([new InventoryRow($orig, null, '__E43 Original', '1', null, ''), new InventoryRow($alt, null, '__E43 Ersatz', '1', null, '')], $today, '__E43 Bestand');
