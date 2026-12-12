@@ -936,6 +936,10 @@ final class ManufacturingService
         }
 
         $things     = Demand::ownOfAssigned($assigned, $guide);
+        // E43 (e2e 12.12.): where a stand-in replaced the guide, the guide still in the box keeps the position (read only then).
+        if (array_diff_assoc(array_intersect_key($guide, $things), $things) !== []) {
+            $things = Demand::ownOfAssigned($assigned, $guide, $this->presentIn($order->box));
+        }
         $strips     = $this->assignedStrips($lists, $things);
         $lists      = Demand::withAssigned($lists, $things, $strips);
         // A strip counted per strip is never mixed (D-1724): its pieces per strip belong to one material.

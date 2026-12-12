@@ -150,18 +150,22 @@ final class Demand
      * D-1737: the material a position takes from its reservations — the guide material where one of them holds it, else the
      * first reserved (D-1387).
      *
+     * E43 (e2e 12.12.): the guide material also stays where it lies in the box (`$present`) — a stand-in assigned beside it
+     * then mixes in ({@see withMixed()}), so 1 original + 1 stand-in cover 2, not just the stand-in's 1.
+     *
      * @param array<int, list<array{thing: int}>> $assigned position → its reservations
      * @param array<int, int>                     $guide    position → material of the parts list
+     * @param array<int, float>                   $present  thing → pieces in the order's box
      * @return array<int, int> position → material
      */
-    public static function ownOfAssigned(array $assigned, array $guide): array
+    public static function ownOfAssigned(array $assigned, array $guide, array $present = []): array
     {
         $out = [];
 
         foreach ($assigned as $position => $lines) {
             $things = array_map(static fn (array $line): int => (int) ($line['thing'] ?? 0), $lines);
             $own    = (int) ($guide[$position] ?? 0);
-            $out[$position] = $own > 0 && in_array($own, $things, true) ? $own : (int) ($things[0] ?? 0);
+            $out[$position] = $own > 0 && (in_array($own, $things, true) || ($present[$own] ?? 0.0) > 1e-9) ? $own : (int) ($things[0] ?? 0);
         }
 
         return $out;
