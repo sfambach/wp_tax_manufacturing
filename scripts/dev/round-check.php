@@ -50,7 +50,8 @@ $field   = static fn (string $ref, int|string $on, string $name, int|string $tar
 // Own strip fields on the materials' node: poles, rows and pitch as amounts (unit values), orientation, «Kontaktart».
 $f = taxmod_seed_apply([
     ['op' => 'create_node', 'ref' => 'kontakt', 'name' => '__E40 Kontaktart', 'parent' => $door->constantsRoot()],
-    ['op' => 'create_record', 'ref' => 'rund', 'node' => '@kontakt', 'values' => [$label => '__E40 Rundkontakt']],
+    // A constant carries no «Bezeichnung» of the model branch (Prüftor 12.12.): the record alone is the kind, found by its id.
+    ['op' => 'create_record', 'ref' => 'rund', 'node' => '@kontakt'],
     $field('pole', $node, '__E40 Polzahl', $money, 'composition', '0..1'),
     $field('reihen', $node, '__E40 Reihen', $money, 'composition', '0..1'),
     $field('raster', $node, '__E40 Raster', $money, 'composition', '0..1'),
