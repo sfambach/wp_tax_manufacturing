@@ -290,7 +290,7 @@ final class OrdersPage
         $shown = array_values(array_filter($orders, fn (BuildOrder $o): bool => $this->inTab($o, $tab)));
 
         // D-1526 (his word 20.11. 18:21 «eine Toolbar»): the bar, then the one row — bulk actions, «Neuer Auftrag», the count.
-        $this->processBar = ListPage::steps($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('Alle', 'taxmod-manufacturing'), count($orders)]);
+        $this->processBar = StatusBar::process($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('Alle', 'taxmod-manufacturing'), count($orders)]);
         $html .= $this->chooseBoards()
             . Bar::bulk(self::FORM, self::NONCE, $this->bulkChoices($tab),
                 sprintf(_n('%d Auftrag', '%d Aufträge', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
@@ -1451,14 +1451,14 @@ final class OrdersPage
     private function scrapBody(string $form, ?float $outside, bool $replace): string
     {
         $list  = 'taxmod-mf-scrap-reasons';
-        $lines = '';
+        $lines = [];
 
         for ($i = 0; $i < 3; ++$i) {
-            $lines .= '<tr><td>' . ListPage::field(InputKind::Number, 'scrap_qty[' . $i . ']', '', ['form' => $form, 'label' => __('Anzahl', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1', 'size' => 4])
-                . '</td><td>' . ListPage::field(InputKind::Line, 'scrap_reason[' . $i . ']', '', ['form' => $form, 'label' => __('Grund', 'taxmod-manufacturing'), 'size' => 30, 'list' => $list]) . '</td></tr>';
+            $lines[] = [ListPage::field(InputKind::Number, 'scrap_qty[' . $i . ']', '', ['form' => $form, 'label' => __('Anzahl', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1', 'size' => 4]),
+                ListPage::field(InputKind::Line, 'scrap_reason[' . $i . ']', '', ['form' => $form, 'label' => __('Grund', 'taxmod-manufacturing'), 'size' => 30, 'list' => $list])];
         }
 
-        return '<table class="taxmod-mf-scrap-lines"><thead><tr><th>' . esc_html__('Anzahl', 'taxmod-manufacturing') . '</th><th>' . esc_html__('Grund', 'taxmod-manufacturing') . '</th></tr></thead><tbody>' . $lines . '</tbody></table>'
+        return Table::plain([[__('Anzahl', 'taxmod-manufacturing')], [__('Grund', 'taxmod-manufacturing')]], $lines, '', 'taxmod-mf-scrap-lines')
             . '<p class="description">' . esc_html__('Je Grund eine Zeile; leere Zeilen zählen nicht. «Bestückt» bleibt, wie es ist.', 'taxmod-manufacturing') . '</p>'
             . '<p><label>' . ListPage::field(InputKind::Tick, 'replace', '1', ['form' => $form, 'checked' => $replace]) . ' '
             . esc_html($outside === null

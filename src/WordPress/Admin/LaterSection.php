@@ -4,6 +4,7 @@ namespace TaxmodManufacturing\WordPress\Admin;
 
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\Table;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
@@ -161,20 +162,20 @@ final class LaterSection
         }
 
         $names = $this->names[$order->id] ??= $this->service->labelsOf(array_values(array_unique(array_column($open, 'thing'))));
-        $rows  = '';
+        $rows  = [];
 
         foreach ($open as $o) {
             $name  = self::CHOICE . '[' . $o['assembly'] . ':' . $o['position'] . ']';
             // Inside the dialog's own form no `form` attribute: an empty one would tie the radio to no form at all (the drawer
             // leaves an empty attribute out).
-            $rows .= '<tr><td><strong>' . esc_html($o['ref'] === '' ? '#' . $o['position'] : $o['ref']) . '</strong> ' . esc_html($names[$o['thing']] ?? '#' . $o['thing']) . '</td><td>'
-                . ListPage::field(InputKind::Choice, $name, '', ['form' => $form, 'required' => $required, 'choices' => [
+            $rows[] = ['<strong>' . esc_html($o['ref'] === '' ? '#' . $o['position'] : $o['ref']) . '</strong> ' . esc_html($names[$o['thing']] ?? '#' . $o['thing']),
+                ListPage::field(InputKind::Choice, $name, '', ['form' => $form, 'required' => $required, 'choices' => [
                     'refill' => __('Nachbestücken', 'taxmod-manufacturing'),
                     'omit'   => __('Nicht im Lieferumfang', 'taxmod-manufacturing'),
-                ]]) . '</td></tr>';
+                ]])];
         }
 
-        return '<p><strong>' . esc_html__('Offene Positionen', 'taxmod-manufacturing') . '</strong></p><table class="taxmod-mf-later-choices">' . $rows . '</table>'
+        return '<p><strong>' . esc_html__('Offene Positionen', 'taxmod-manufacturing') . '</strong></p>' . Table::plain([], $rows, '', 'taxmod-mf-later-choices')
             . '<p class="description">' . esc_html__('«Nachbestücken» bucht das Teil für die fertigen Stücke. «Nicht im Lieferumfang» kommt als Vermerk an den Auftrag und in den Verkaufstext; «← Zurück in Test» nimmt ihn zurück.', 'taxmod-manufacturing') . '</p>';
     }
 
