@@ -6,6 +6,7 @@ use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\Table;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
+use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\Positions;
@@ -180,7 +181,7 @@ final class TestSection
         $bar  = [$step(Positions::BUILDING, __('In Bau', 'taxmod-manufacturing')), [$step(Positions::TEST, __('In Test', 'taxmod-manufacturing')), $step(Positions::REWORK, __('Nacharbeit', 'taxmod-manufacturing'))], $ends];
 
         // Prüftor 20.11.: «Alle» first, with the sum, as a step of its own; each step links `pos`, the chosen one is active.
-        // D-1530 (modeller 0.2.183): ListPage::steps puts «Alle» first itself; an older modeller gets it as the first step.
+        // D-1530 (modeller 0.2.183): StatusBar::process puts «Alle» first itself; an older modeller gets it as the first step.
         $all   = ['all', __('Alle', 'taxmod-manufacturing'), array_sum(array_intersect_key($counts, array_flip(Positions::ALL)))];
         $front = version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.183', '>=');
 
@@ -188,7 +189,7 @@ final class TestSection
             array_unshift($bar, $all);
         }
 
-        return '<div class="taxmod-mf-positions">' . ListPage::steps($bar, $shown, static function (string $status): string {
+        return '<div class="taxmod-mf-positions">' . StatusBar::process($bar, $shown, static function (string $status): string {
             // The notice of the last act stays behind; only the page and the order travel.
             $here = remove_query_arg(['pos', 'msg', 'act', 'err', 'made', 'systems']);
 
