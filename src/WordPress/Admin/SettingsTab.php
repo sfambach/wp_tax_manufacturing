@@ -105,9 +105,11 @@ final class SettingsTab
                 'hint' => __('Gilt für fertige Stücke, wenn weder Material noch Sparte ein Etikett nennen.', 'taxmod-manufacturing')];
         }
 
+        // Nacht-Review 12.12. (fertigung-a 24, D-1715): an amount of money stands with two decimals («38,50», not «38,5»).
+        $money  = static fn (float $amount): string => DecimalText::padded(DecimalText::stored($amount, 2), 2);
         // D-1425: the price of a completed board.
         $rows[] = ['label' => __('Stundenlohn', 'taxmod-manufacturing'), 'for' => 'taxmod-production-wage',
-            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_wage', (string) round(self::settings()->wage, 2), ['id' => 'taxmod-production-wage', 'size' => 6]) . ' ' . esc_html__('€ je Stunde', 'taxmod-manufacturing'),
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_wage', $money(self::settings()->wage), ['id' => 'taxmod-production-wage', 'size' => 6]) . ' ' . esc_html__('€ je Stunde', 'taxmod-manufacturing'),
             'hint' => __('Arbeitslohn für den Fertigungspreis: Produktionszeit je Stück und Bereitstellung mal diesen Lohn. Gilt ab dem nächsten Abschluss; abgeschlossene Stücke behalten ihren Preis.', 'taxmod-manufacturing')];
         $rows[] = ['label' => __('Bereitstellung', 'taxmod-manufacturing'), 'for' => 'taxmod-production-setup',
             'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_setup', (string) round(self::settings()->setupHours, 2), ['id' => 'taxmod-production-setup', 'size' => 6]) . ' ' . esc_html__('Stunden je Auftrag', 'taxmod-manufacturing'),
@@ -117,14 +119,15 @@ final class SettingsTab
             'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_rate', (string) round(self::settings()->jointRate, 4), ['id' => 'taxmod-production-joint-rate', 'size' => 6]) . ' ' . esc_html__('€ je Lötstelle', 'taxmod-manufacturing'),
             'hint' => __('Lötstellen je Stück = Pins der Stücklistenpositionen (sonst Polzahl des Teils, sonst 2 je Teil). Kits haben keinen Verbrauch. Gilt ab dem nächsten Abschluss.', 'taxmod-manufacturing')];
         $rows[] = ['label' => __('Mindestverbrauch', 'taxmod-manufacturing'), 'for' => 'taxmod-production-joint-minimum',
-            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_minimum', (string) round(self::settings()->jointMinimum, 2), ['id' => 'taxmod-production-joint-minimum', 'size' => 6]) . ' ' . esc_html__('€ je Stück', 'taxmod-manufacturing'),
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_minimum', $money(self::settings()->jointMinimum), ['id' => 'taxmod-production-joint-minimum', 'size' => 6]) . ' ' . esc_html__('€ je Stück', 'taxmod-manufacturing'),
             'hint' => __('Mindestbetrag je bestücktem Stück, wenn die Lötstellen weniger ergeben.', 'taxmod-manufacturing')];
         $rows[] = ['label' => __('Im Verbrauch enthalten', 'taxmod-manufacturing'), 'for' => 'taxmod-production-consumables',
             'control' => ListPage::field(InputKind::Line, 'taxmod_production_consumables', self::settings()->consumables, ['id' => 'taxmod-production-consumables', 'size' => 60]),
             'hint' => __('Erscheint im Angebotstext beim Verbrauchsmaterial (Platzhalter {verbrauch_inhalt}).', 'taxmod-manufacturing')];
 
         $stock = class_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class) && method_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class, 'url')
-            ? ' <a href="' . esc_url(\TaxmodStock\WordPress\Admin\SettingsPage::url()) . '">' . esc_html__('Zu den Grundeinstellungen des Lagers', 'taxmod-manufacturing') . '</a>'
+            // Nacht-Review 12.12. (fertigung-a 12): through the renderer, which decides the tab (D-1680).
+            ? ' ' . OrdersPage::linkTo(\TaxmodStock\WordPress\Admin\SettingsPage::url(), __('Zu den Grundeinstellungen des Lagers', 'taxmod-manufacturing'))
             : '';
 
         return $html . '<h2>' . esc_html__('Produktion', 'taxmod-manufacturing') . '</h2>'

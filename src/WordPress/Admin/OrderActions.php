@@ -88,11 +88,22 @@ final class OrderActions
 
                 $back['msg'] = $this->deleteBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $back);
             } elseif ($action === OrdersPage::BULK_REOPEN) {
+                // Nacht-Review 12.12., A9: only an ended order is taken up again; the others stay and are named.
+                $refused = [];
+
                 foreach (array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))) as $order) {
-                    $this->service->setStep($order, 'reopen', $today);
+                    try {
+                        $this->service->setStep($order, 'reopen', $today);
+                    } catch (ManufacturingError) {
+                        $refused[] = $order;
+                    }
                 }
 
-                $back['msg'] = 'reopened';
+                if ($refused !== []) {
+                    $back['short'] = implode(',', $refused);
+                }
+
+                $back['msg'] = $refused === [] ? 'reopened' : 'reopen_refused';
             } elseif ($action === OrdersPage::BULK_BACK_TEST || $action === OrdersPage::BULK_BACK_BUILD) {
                 $back['msg'] = $this->backBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_FINISH_ALL) {
@@ -237,7 +248,9 @@ final class OrderActions
      */
     private function saveFittings(int $order, string $today): void
     {
-        $decimal = static fn (mixed $v): float => max(0.0, (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) $v))));
+        // Nacht-Review 12.12., A10: a field the browser sent empty or with no number leaves its position as stored — it is not a
+        // guessed 0, which took the fitting back without a word.
+        $decimal = static fn (mixed $v): ?string => DecimalText::typed(sanitize_text_field(wp_unslash((string) $v)));
         $sent    = (array) ($_POST['fitted'] ?? []);
         $notes   = (array) ($_POST['note'] ?? []);
 
@@ -246,7 +259,11 @@ final class OrderActions
             $fitted   = [];
 
             foreach ((array) ($sent[$assembly] ?? []) as $position => $pieces) {
-                $fitted[absint($position)] = $decimal($pieces);
+                $typed = $decimal($pieces);
+
+                if ($typed !== null) {
+                    $fitted[absint($position)] = max(0.0, (float) $typed);
+                }
             }
 
             $unused = array_values(array_filter(array_map('absint', (array) ($_POST['unused'][$assembly] ?? []))));
@@ -343,12 +360,15 @@ final class OrderActions
             return 'refilled';
         }
 
-        // D-1693: the refills are taken back as the ticked ones — a Storno of many, both rights.
-        if (! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany()) {
+        // D-1693: a row's own Storno asks the right to cancel; the ticked ones at once the right to change many too.
+        // Nacht-Review 12.12. (fertigung-a 1): the row's Storno was missing, so a role without the bulk right had no way back.
+        $row = absint($_GET['row'] ?? 0);
+
+        if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || ($row === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
             $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
         }
 
-        $deals = array_values(array_filter(array_map('absint', (array) ($_POST['refill_deal'] ?? []))));
+        $deals = $row > 0 ? [$row] : array_values(array_filter(array_map('absint', (array) ($_POST['refill_deal'] ?? []))));
 
         if ($deals === []) {
             return 'nothing_picked';
@@ -536,7 +556,7 @@ final class OrderActions
      */
     private function positions(int $order, array &$back, callable $act, string $message): string
     {
-        $back['auftrag'] = $order;
+        $this->backToPage($order, $back);
         $back['act']     = $act();
 
         return $message;
@@ -550,7 +570,7 @@ final class OrderActions
      */
     private function finish(int $order, string $today, array &$back, bool $fitAll = false): string
     {
-        $back['auftrag'] = $order;
+        $this->backToPage($order, $back);
         $categories      = [];
 
         foreach ((array) ($_POST['category'] ?? []) as $assembly => $category) {
@@ -835,8 +855,15 @@ final class OrderActions
                 continue;
             }
 
-            $line = (int) $match[1];
-            $qty  = max(0.0, (float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($quantities[$key] ?? '0')))));
+            $line  = (int) $match[1];
+            $typed = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($quantities[$key] ?? '0'))));
+
+            // Nacht-Review 12.12. (fertigung-b 32): an emptied or unreadable quantity changes nothing — as a 0 it gave the reservation free.
+            if (! $release && $typed === null) {
+                continue;
+            }
+
+            $qty  = max(0.0, (float) $typed);
             $old  = $this->reservedQuantity($order, $line);
 
             if (! $release && abs($qty - $old) < 1e-9) {
@@ -1045,12 +1072,25 @@ final class OrderActions
         return 'readded';
     }
 
+    /**
+     * Nacht-Review 12.12. (fertigung-a 5): a step sent from the order's page comes back to that page, one sent from a list's row
+     * to the list — «In Bereitstellung →» and «Wieder aufnehmen» did so, «← Zurück», «In Bau →», «In Test →» jumped to the page.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function backToPage(int $order, array &$back): void
+    {
+        if (sanitize_key((string) ($_POST['view'] ?? '')) === 'detail') {
+            $back['auftrag'] = $order;
+        }
+    }
+
     /** @param array<string, string|int> $back */
     private function stepBack(int $order, array &$back): string
     {
         // His report 16.11.: back at «Angelegt» nothing stays reserved for the order; the box keeps what was moved (D-1384).
         $this->backOne($this->service->order($order));
-        $back['auftrag'] = $order;
+        $this->backToPage($order, $back);
 
         return 'stepped_back';
     }
@@ -1274,7 +1314,7 @@ final class OrderActions
         $lists           = $this->service->assignedLists($built, $lists);
         $share           = $this->page->boxShare($this->service->orders(), $built) ?? $this->service->presentIn($built->box);
         $missing         = Demand::missingRows(Demand::of($built->assemblies, $lists, $built->count, Staging::available($share, $this->service->reservationRows($order), $built->box)));
-        $back['auftrag'] = $order;
+        $this->backToPage($order, $back);
 
         $this->service->setStep($order, 'order_building', $today, $missing, sanitize_text_field(wp_unslash((string) ($_POST['reason'] ?? ''))));
 
@@ -1340,9 +1380,7 @@ final class OrderActions
     private function step(int $order, string $to, string $today, array &$back): string
     {
         $this->service->setStep($order, $to, $today);
-        if (sanitize_key((string) ($_POST['view'] ?? '')) === 'detail') {
-            $back['auftrag'] = $order;
-        }
+        $this->backToPage($order, $back);
 
         return ['order_staging' => 'staging', 'order_done' => 'closed', 'order_cancelled' => 'cancelled', 'reopen' => 'reopened'][$to];
     }

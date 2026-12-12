@@ -93,12 +93,9 @@ final class MadeMaterialPage
         $service = new ManufacturingService();
         $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
         $back    = ProjectPages::revisionUrl($revision);
-        $failed  = sanitize_text_field(wp_unslash((string) ($_GET['fehler'] ?? '')));
+        // Nacht-Review 12.12. (fertigung-a 18): a refusal comes through the message field of the page (ListPage::fail), no longer
+        // as a box whose text any link could set by `fehler=` in the address.
         $html    = '';
-
-        if ($failed !== '') {
-            $html .= '<div class="notice notice-error inline"><p>' . esc_html($failed) . '</p></div>';
-        }
 
         $have = $service->existingMaterial($revision, $kit);
 
@@ -106,7 +103,8 @@ final class MadeMaterialPage
             $open = $service->materialUrl($have);
 
             return self::framed($kit, $name, $back, $html . '<p>' . esc_html($kit ? __('Zu dieser Revision gibt es schon ein Kit-Material.', 'taxmod-manufacturing') : __('Zu dieser Revision gibt es schon ein Fertigmaterial.', 'taxmod-manufacturing')) . '</p>'
-                . ($open === null ? '' : Bar::buttons([ListPage::button(__('Material öffnen', 'taxmod-manufacturing'), $open, true)])));
+                // Nacht-Review 12.12. (D-1683): in a bar, so not filled blue.
+                . ($open === null ? '' : Bar::buttons([ListPage::button(__('Material öffnen', 'taxmod-manufacturing'), $open)])));
         }
 
         $form    = 'taxmod-mf-made-material';
@@ -122,12 +120,13 @@ final class MadeMaterialPage
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
             . '<input type="hidden" name="kit" value="' . ($kit ? '1' : '0') . '">'
             . '<p>' . esc_html($kit
-                ? sprintf(__('Legt das Material «%s, Kit» an, mit Verweis auf diese Revision, ohne Bestand. Rückgängig über Undo.', 'taxmod-manufacturing'), $name)
-                : sprintf(__('Legt das Material «%s, bestückt» an, mit Verweis auf diese Revision, ohne Bestand. Rückgängig über Undo.', 'taxmod-manufacturing'), $name)) . '</p>'
+                // Nacht-Review 12.12. (Abschnitt 3, englische Texte): «Undo» said in German, with where it is found. Nothing is booked.
+                ? sprintf(__('Legt das Material «%s, Kit» an, mit Verweis auf diese Revision, ohne Bestand. Zurücknehmen unter Taxonomy Modeller › Änderungen.', 'taxmod-manufacturing'), $name)
+                : sprintf(__('Legt das Material «%s, bestückt» an, mit Verweis auf diese Revision, ohne Bestand. Zurücknehmen unter Taxonomy Modeller › Änderungen.', 'taxmod-manufacturing'), $name)) . '</p>'
             . '</form>'
             . '<p>' . esc_html__('Material-Kategorie:', 'taxmod-manufacturing') . ' ' . (is_string($chooser) ? $chooser : '') . '</p>'
             . Bar::buttons([
-                ListPage::button(self::title($kit), '', true, form: $form),
+                ListPage::button(self::title($kit), form: $form),
                 ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), $back),
             ]));
     }
@@ -146,20 +145,22 @@ final class MadeMaterialPage
         $sparte  = absint(wp_unslash((string) ($_POST['sparte'] ?? '0')));
         $service = new ManufacturingService();
 
-        try {
-            $material = $service->makeMadeMaterial($revision, $sparte > 0 ? $sparte : null, $kit);
-        } catch (ManufacturingError $error) {
-            self::back($revision, $kit, (new OrdersPage())->message($error));
-        }
+        // Nacht-Review 12.12. (fertigung-a 18): through ListPage::act, so any other error is said on the page too, not a blank page.
+        ListPage::act(static function () use ($service, $revision, $sparte, $kit): string {
+            try {
+                $material = $service->makeMadeMaterial($revision, $sparte > 0 ? $sparte : null, $kit);
+            } catch (ManufacturingError $error) {
+                self::back($revision, $kit, (new OrdersPage())->message($error));
+            }
 
-        wp_safe_redirect($service->materialUrl($material) ?? self::pageUrl($revision, $kit));
-        exit;
+            return $service->materialUrl($material) ?? self::pageUrl($revision, $kit);
+        }, self::pageUrl($revision, $kit));
     }
 
+    /** The refusal goes back to the page and shows in its message field. */
     private static function back(int $revision, bool $kit, string $why): never
     {
-        wp_safe_redirect(add_query_arg(['fehler' => rawurlencode($why)], self::pageUrl($revision, $kit)));
-        exit;
+        ListPage::fail($why, self::pageUrl($revision, $kit));
     }
 
     private static function title(bool $kit): string

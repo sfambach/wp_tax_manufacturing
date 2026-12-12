@@ -105,10 +105,11 @@ final class TestSection
             $grid[] = [
                 $tick,
                 $this->lot($lot, $row['thing']),
-                esc_html($names[$row['thing']] ?? '#' . $row['thing']),
+                // Nacht-Review 12.12. (fertigung-b 15): the piece's material opens its stock; the day as the site writes it (fertigung-a 20).
+                $this->material((int) $row['thing'], $names),
                 $this->place((int) $row['place'], $names),
                 $this->state($status),
-                esc_html($row['tested_on']),
+                esc_html(ListPage::date((string) $row['tested_on']) ?: (string) $row['tested_on']),
                 ...($noted ? [esc_html($row['note'])] : []),
                 ...($priced ? [isset($costs[$lot]) ? $this->cost($costs[$lot], $names) . $this->recalculate($order, $lot, $costs[$lot]) : '—'] : []),
                 $this->rowActions($order, $lot, $status, $row['note'], $names[$row['thing']] ?? '#' . $row['thing'], 'taxmod-mf-findings-' . $order->id, (int) $row['thing'], $back($lot, $row)),
@@ -161,10 +162,11 @@ final class TestSection
         }
 
         return $bar . $actions . '<datalist id="' . esc_attr($findings) . '">' . $offered . '</datalist>' . Table::plain([
-            [__('Alle wählen', 'taxmod-manufacturing')], [__('Posten', 'taxmod-manufacturing')], [__('Bauplan', 'taxmod-manufacturing')], [__('Lagerort', 'taxmod-manufacturing')],
+            [__('Alle wählen', 'taxmod-manufacturing')], [__('Posten', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Lagerort', 'taxmod-manufacturing')],
             [__('Status', 'taxmod-manufacturing')], [__('Getestet am', 'taxmod-manufacturing')], ...($noted ? [[__('Befund', 'taxmod-manufacturing')]] : []),
             ...($priced ? [[__('Preis je Stück', 'taxmod-manufacturing')]] : []),
-            [''],
+            // Nacht-Review 12.12. (fertigung-a 15): the column of the row's buttons has its name, as in the fitting.
+            [__('Funktionen', 'taxmod-manufacturing')],
         ], $grid, __('Kein Stück in diesem Status.', 'taxmod-manufacturing'), 'taxmod-mf-ticks');
     }
 
@@ -211,11 +213,13 @@ final class TestSection
             . '<p class="description">' . esc_html($hint) . '</p>';
         $act    = static fn (string $id, string $opener, string $title, string $body, string $value, string $submit): string => ListPage::dialogAction($id . '-dialog', $opener, $title, $body, 'action', $value, $submit, $id);
         $inner  = match ($status) {
-            Positions::TEST => $form($base, $act($base, __('Bestanden', 'taxmod-manufacturing'), sprintf(__('Bestanden: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+            // Nacht-Review 12.12. (fertigung-b 12): the opener asks in a dialog, so it reads «Bestanden …» like the bar's choice.
+            Positions::TEST => $form($base, $act($base, __('Bestanden …', 'taxmod-manufacturing'), sprintf(__('Bestanden: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
                     $this->testTime($base, [$lot], $thing, false, $order->id) . $this->later()->choices($order, $base), self::PASSED, __('Bestanden', 'taxmod-manufacturing')))
                 . $form($base . '-failed', $act($base . '-failed', __('Nacharbeit …', 'taxmod-manufacturing'), sprintf(__('Nacharbeit: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
                     $text($base . '-failed', 'note', __('Befund', 'taxmod-manufacturing'), $note, __('Das Stück wartet auf Nacharbeit; danach zurück in den Test.', 'taxmod-manufacturing'), true, $findings), self::FAILED, __('Eintragen', 'taxmod-manufacturing'))),
-            Positions::REWORK => $form($base . '-retest', $act($base . '-retest', __('Zurück in Test …', 'taxmod-manufacturing'), sprintf(__('Zurück in Test: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+            // Nacht-Review 12.12. (fertigung-b 11, E13): the row says «Nacharbeit fertig …» like the bar — «Zurück in Test» is the way back of «Fertig».
+            Positions::REWORK => $form($base . '-retest', $act($base . '-retest', __('Nacharbeit fertig …', 'taxmod-manufacturing'), sprintf(__('Nacharbeit fertig: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
                     $text($base . '-retest', 'retest_note', __('Was wurde nachgearbeitet? (optional)', 'taxmod-manufacturing'), '', __('Das Stück kommt ungetestet zurück in den Test.', 'taxmod-manufacturing'), false), self::RETEST, __('Zurück in Test', 'taxmod-manufacturing')))
                 . $form($base . '-scrap', $act($base . '-scrap', __('Verschrotten …', 'taxmod-manufacturing'), sprintf(__('Verschrotten: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
                     $text($base . '-scrap', 'reason', __('Grund', 'taxmod-manufacturing'), '', __('Das Stück geht ganz als «Defekt/Ausschuss» aus dem Lager. Zurück per «Stornieren» am Stück.', 'taxmod-manufacturing'), true), self::SCRAP, __('Verschrotten', 'taxmod-manufacturing'))),
@@ -273,7 +277,7 @@ final class TestSection
         foreach ($missing as $thing => $name) {
             $url    = $this->service->stockUrl($thing);
             $label  = $name === '' ? '#' . $thing : $name;
-            $items .= '<li>' . ($url === null ? esc_html($label) : '<a href="' . esc_url($url) . '">' . esc_html($label) . '</a>') . '</li>';
+            $items .= '<li>' . ($url === null ? esc_html($label) : OrdersPage::linkTo($url, $label)) . '</li>';
         }
 
         return $html . '<div class="notice notice-warning inline"><p>' . esc_html__('Ohne Preis — erst den Wert je Stück im Lager eintragen, sonst bleibt der Preis «unvollständig» (später «Preis neu berechnen»):', 'taxmod-manufacturing') . '</p><ul>' . $items . '</ul></div>';
@@ -332,7 +336,20 @@ final class TestSection
 
         $url = $this->service->placeUrl($place);
 
-        return $url === null ? esc_html($names[$place] ?? '#' . $place) : '<a href="' . esc_url($url) . '">' . esc_html($names[$place] ?? '#' . $place) . '</a>';
+        // Nacht-Review 12.12. (fertigung-b 16): through the renderer, which marks the change of area (D-1680).
+        return $url === null ? esc_html($names[$place] ?? '#' . $place) : OrdersPage::linkTo($url, $names[$place] ?? '#' . $place);
+    }
+
+    /**
+     * The piece's material by its name, leading to its stock (Nacht-Review 12.12., fertigung-b 15).
+     *
+     * @param array<int, string> $names
+     */
+    private function material(int $thing, array $names): string
+    {
+        $url = $this->service->stockUrl($thing);
+
+        return $url === null ? esc_html($names[$thing] ?? '#' . $thing) : OrdersPage::linkTo($url, $names[$thing] ?? '#' . $thing);
     }
 
     /**
@@ -351,7 +368,7 @@ final class TestSection
         foreach ((array) ($cost['parts'] ?? []) as $part) {
             $name   = $names[(int) ($part['thing'] ?? 0)] ?? '#' . (int) ($part['thing'] ?? 0);
             $price  = $part['unit_price'] === null ? __('ohne Preis', 'taxmod-manufacturing') : $money($part['unit_price']) . ' = ' . $money((float) $part['quantity'] * (float) $part['unit_price']);
-            $marker = ($part['source'] ?? '') === 'last_purchase' ? ' ' . __('(letzter Kaufpreis)', 'taxmod-manufacturing') : '';
+            $marker = ($part['source'] ?? '') === 'last_purchase' ? ' ' . __('(Preis der letzten Bestellposition)', 'taxmod-manufacturing') : '';
             $lines .= '<li>' . esc_html($number($part['quantity']) . ' × ' . $name . ': ' . $price . $marker) . '</li>';
         }
 
@@ -410,7 +427,7 @@ final class TestSection
             return esc_html('#' . $lot);
         }
 
-        return '<a href="' . esc_url($page::lotUrl($thing, $lot)) . '">' . esc_html('#' . $lot) . '</a>';
+        return OrdersPage::linkTo($page::lotUrl($thing, $lot), '#' . $lot);
     }
 
     /** @param array<string, string> $fields */

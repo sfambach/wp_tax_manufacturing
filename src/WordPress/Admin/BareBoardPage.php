@@ -79,26 +79,24 @@ final class BareBoardPage
 
         $service = new ManufacturingService();
         $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
-        $failed  = sanitize_text_field(wp_unslash((string) ($_GET['fehler'] ?? '')));
+        // Nacht-Review 12.12. (fertigung-a 18): a refusal comes through the message field of the page (ListPage::fail), no longer
+        // as a box whose text any link could set by `fehler=` in the address.
         $html    = '';
-
-        if ($failed !== '') {
-            $html .= '<div class="notice notice-error inline"><p>' . esc_html($failed) . '</p></div>';
-        }
 
         $have = $service->bareBoards()[$revision] ?? 0;
 
         if ($have > 0) {
             return self::framed($name, ProjectPages::revisionUrl($revision), $html . '<p>' . esc_html__('Zu dieser Revision gibt es schon eine Platine.', 'taxmod-manufacturing') . '</p>'
-                . Bar::buttons([ListPage::button(__('Platine öffnen', 'taxmod-manufacturing'), $service->materialUrl($have) ?? self::recordUrl($service->structure()->node('bare_board'), $have), true)]));
+                . Bar::buttons([ListPage::button(__('Platine öffnen', 'taxmod-manufacturing'), $service->materialUrl($have) ?? self::recordUrl($service->structure()->node('bare_board'), $have))]));
         }
 
         return self::framed($name, ProjectPages::revisionUrl($revision), $html
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
-            . '<p>' . esc_html__('Legt unter «Platinen» ein Material an: gleicher Name, die Bilder der Revision, «für Revision» zeigt hierher. Rückgängig über Undo.', 'taxmod-manufacturing') . '</p>'
+            . '<p>' . esc_html__('Legt unter «Platinen» ein Material an: gleicher Name, die Bilder der Revision, «für Revision» zeigt hierher. Zurücknehmen unter Taxonomy Modeller › Änderungen.', 'taxmod-manufacturing') . '</p>'
             . Bar::buttons([
-                ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), '', true),
+                // Nacht-Review 12.12. (D-1683): in a bar, so not filled blue.
+                ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing')),
                 ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), ProjectPages::revisionUrl($revision)),
             ])
             . '</form>');
@@ -116,21 +114,23 @@ final class BareBoardPage
 
         $service = new ManufacturingService();
 
-        try {
-            $board = $service->makeBareBoard($revision);
-        } catch (ManufacturingError $error) {
-            self::back($revision, (new OrdersPage())->message($error));
-        }
+        // Nacht-Review 12.12. (fertigung-a 18): through ListPage::act, so any other error is said on the page too, not a blank page.
+        ListPage::act(static function () use ($service, $revision): string {
+            try {
+                $board = $service->makeBareBoard($revision);
+            } catch (ManufacturingError $error) {
+                self::back($revision, (new OrdersPage())->message($error));
+            }
 
-        // Stefan 29.11.: a material opens in the Lager module, never in the model.
-        wp_safe_redirect($service->materialUrl($board) ?? self::recordUrl($service->structure()->node('bare_board'), $board));
-        exit;
+            // Stefan 29.11.: a material opens in the Lager module, never in the model.
+            return $service->materialUrl($board) ?? self::recordUrl($service->structure()->node('bare_board'), $board);
+        }, self::pageUrl($revision));
     }
 
+    /** The refusal goes back to the page and shows in its message field. */
     private static function back(int $revision, string $why): never
     {
-        wp_safe_redirect(add_query_arg(['revision' => $revision, 'fehler' => rawurlencode($why)], self::moduleUrl()));
-        exit;
+        ListPage::fail($why, self::pageUrl($revision));
     }
 
     /**
