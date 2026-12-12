@@ -75,6 +75,23 @@ final class AlternativesTest extends TestCase
         self::assertSame([self::OTHER => 1.0], $rows[0]['mixed']);
     }
 
+    /** E43 (e2e 12.12., ATF16V8B): 1 original in the box + 1 stand-in assigned cover a position of 2. */
+    public function testAStandInBesideTheOriginalInTheBoxAddsUp(): void
+    {
+        $assigned = [700 => [['thing' => self::OTHER, 'quantity' => 1.0]]];
+        $box      = [self::GUIDE => 1.0, self::OTHER => 1.0];
+
+        self::assertSame([700 => self::OTHER], Demand::ownOfAssigned($assigned, [700 => self::GUIDE]), 'without the box: as before');
+
+        $own   = Demand::ownOfAssigned($assigned, [700 => self::GUIDE], $box);
+        $lists = Demand::withMixed(Demand::withAssigned(self::lists(), $own), $assigned);
+        $rows  = Demand::of([new Assembly(600, 305, [], [])], $lists, 2, $box)[600];
+
+        self::assertSame([700 => self::GUIDE], $own);
+        self::assertSame(0.0, $rows[0]['missing']);
+        self::assertSame([self::OTHER => 1.0], $rows[0]['mixed']);
+    }
+
     public function testFinishingTakesTheOwnMaterialFirstThenTheMix(): void
     {
         $box      = [self::GUIDE => 1.0, self::OTHER => 5.0];
