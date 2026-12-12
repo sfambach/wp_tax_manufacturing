@@ -391,6 +391,8 @@ final class OrdersPage
         $held    = $this->service->reservationRows($order->id);
         // Spec. §3: what counts as there is the box and what is reserved outside it; a reserved lot in the box counts once.
         $demand  = Demand::of($order->assemblies, $lists, $order->count, Staging::available($share, $held, $order->box));
+        // E41 (e2e 12.12., «#94033» for FE2010A): a material that came in by assignment, mix or fit has its name too, in one read.
+        $labels += $this->namesBeyond($labels, $lists, $held, array_keys($share));
         $missing = Demand::missingRows($demand);
         $name    = self::viewLabels();
         $staging = $this->service->structure()->hasValue('order_staging');
@@ -726,6 +728,38 @@ final class OrdersPage
     }
 
     /**
+     * E41: the materials the order's lists and reservations name beyond the parts lists (a stand-in assigned, mixed in, a fit
+     * from the box) — their names, read once; the rows showed «#94033» for them.
+     *
+     * @param array<int, string>                         $labels the names known already
+     * @param array<int, list<array<string, mixed>>>     $lists  revision → positions as the order takes them
+     * @param array<int, mixed>                          $held   the order's reservation rows
+     * @param list<int>                                  $inBox  the materials in the order's box
+     * @return array<int, string>
+     */
+    private function namesBeyond(array $labels, array $lists, array $held, array $inBox = []): array
+    {
+        $things = array_map('intval', $inBox);
+
+        foreach ($lists as $positions) {
+            foreach ($positions as $position) {
+                $things[] = (int) ($position['thing'] ?? 0);
+                foreach (array_keys((array) ($position['mix'] ?? [])) as $mixed) {
+                    $things[] = (int) $mixed;
+                }
+            }
+        }
+
+        foreach ($held as $row) {
+            $things[] = is_array($row) ? (int) ($row['thing'] ?? 0) : 0;
+        }
+
+        $unknown = array_values(array_diff(array_unique(array_filter($things)), array_keys($labels)));
+
+        return $unknown === [] ? [] : $this->service->labelsOf($unknown);
+    }
+
+    /**
      * D-1376: the order's fields through the form renderer. Count and the board's revision change while it is «Angelegt»
      * (one revision per order for now), the box while it is open; the rest is shown.
      *
@@ -804,6 +838,7 @@ final class OrdersPage
                 \TaxmodManufacturing\Core\Booked::RETURNED => __('Zurück ins Gebinde', 'taxmod-manufacturing'),
                 \TaxmodManufacturing\Core\Booked::RECEIVED => __('Wareneingang', 'taxmod-manufacturing'),
                 \TaxmodManufacturing\Core\Booked::REMOVED  => __('Stücke zurückgenommen', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::CUT      => __('Abgelängt', 'taxmod-manufacturing'),
             ];
             // e2e 08.12. (D-1701): a Vorgang a Storno took back stays listed, struck through and named «storniert».
             $rows[] = ['label' => __('Gebucht', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . implode('', array_map(static fn (array $b): string => '<li' . ($b['cancelled'] ? ' class="taxmod-mf-cancelled"' : '') . '>'
@@ -813,7 +848,8 @@ final class OrdersPage
                     $words[$b['kind']],
                     ListPage::dateCell($b['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($b['date'])) : $b['date']
                 )) . ':</strong> '
-                . esc_html(implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($b['lines']), $b['lines'])))
+                // E47: a cut shows what left (−) and what came in (+).
+                . esc_html(implode(', ', array_map(static fn (int $thing, float $qty): string => ($things[$thing] ?? '#' . $thing) . ' ' . ($b['kind'] === \TaxmodManufacturing\Core\Booked::CUT ? ($qty < 0 ? '−' : '+') : '') . ListPage::number(abs($qty)), array_keys($b['lines']), $b['lines'])))
                 . ($b['cancelled'] ? '</del> <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('storniert', 'taxmod-manufacturing') . '</span>' : '')
                 . '</li>', $booked)) . '</ul>'];
         }
