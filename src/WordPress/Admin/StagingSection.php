@@ -561,7 +561,9 @@ final class StagingSection
         // D-1737: a source of an alternative names the parts list's material it stands for; its way back is on the row and in the bulk choice.
         $altOf = $source['thing'] !== $material && in_array($source['thing'], $this->allowed[$material] ?? [], true) ? $material
             : ($source['thing'] === $material ? ($this->alternativeOf[$material] ?? 0) : 0);
-        $name  = $source['thing'] !== $material ? $this->part($source['thing'], $labels, $order) . ' ' . ($altOf > 0 ? esc_html__('(Alternative)', 'taxmod-manufacturing') : esc_html__('(Ersatz)', 'taxmod-manufacturing')) : '';
+        // Stefan 13.12. «ich hätte gerne, dass hier der Name angezeigt wird»: the material's name on every place row, also when it is
+        // the line's own material; another one says whether it is an alternative or a stand-in.
+        $name  = $this->part($source['thing'], $labels, $order) . ($source['thing'] !== $material ? ' ' . ($altOf > 0 ? esc_html__('(Alternative)', 'taxmod-manufacturing') : esc_html__('(Ersatz)', 'taxmod-manufacturing')) : '');
         $forget = $altOf > 0 && $this->service->canRemember() && $source['kind'] !== 'none'
             ? ' ' . $this->rowAction(self::FORGET, $altOf . ':' . $source['thing'], ListPage::ICON_UNDO, __('Nicht mehr als Alternative führen', 'taxmod-manufacturing'))
             : '';
@@ -589,7 +591,7 @@ final class StagingSection
 
         return [
             ListPage::field(InputKind::Tick, 'selected[]', $key, ['form' => self::FORM]),
-            $name === '' ? '' : '<span class="taxmod-mf-source">' . $name . '</span>',
+            '<span class="taxmod-mf-source">' . $name . '</span>',
             $place,
             '', '', '', '',
             esc_html($this->count($source['there'])),
