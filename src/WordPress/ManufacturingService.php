@@ -2712,6 +2712,45 @@ final class ManufacturingService
         return $moved;
     }
 
+    /** D-1763: set once the stored boards stand as parts (the migration below): the act's number, or the time where nothing moved. */
+    public const PIECES_OPTION = 'taxmod_mf_fitted_as_pieces';
+
+    /**
+     * D-1763 (Stefan 13.12. «Einzelschritt»): every fitted count, stored as whole boards up to 0.0.226 (D-1146), becomes the parts it
+     * stands for — boards × parts per board, as the page takes them. One act for all orders, so one undo takes it back; runs once,
+     * a second run writes nothing. Read once (CD-7): the orders, their lists and assignments.
+     *
+     * @return array{act: int, records: int}
+     */
+    public function migrateFittedToPieces(): array
+    {
+        if (get_option(self::PIECES_OPTION, '') !== '') {
+            return ['act' => 0, 'records' => 0];
+        }
+
+        $orders  = array_values(array_filter($this->orders(), static fn (BuildOrder $o): bool => array_filter($o->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'pieces')) !== []) !== []));
+        $changes = [];
+
+        if ($orders !== []) {
+            $plain    = $this->partsLists(array_values(array_unique(array_merge([], ...array_map(static fn (BuildOrder $o): array => array_map(static fn (Assembly $a): int => $a->revision, $o->assemblies), $orders)))));
+            $assigned = $this->assignments(array_map(static fn (BuildOrder $o): int => $o->id, $orders));
+            $writer   = new OrderChanges($this->structure());
+
+            foreach ($orders as $order) {
+                array_push($changes, ...$writer->piecesFromBoards($order, $this->assignedLists($order, $plain, $assigned[$order->id] ?? [])));
+            }
+        }
+
+        $act = $changes === [] ? 0 : $this->inOneAct(function () use ($changes): int {
+            $this->modelWrite($changes);
+
+            return 0;
+        });
+        update_option(self::PIECES_OPTION, $act > 0 ? (string) $act : self::now(), false);
+
+        return ['act' => $act, 'records' => count($changes)];
+    }
+
     private function buildOrderOrNull(int $record): ?BuildOrder
     {
         if ($record <= 0) {

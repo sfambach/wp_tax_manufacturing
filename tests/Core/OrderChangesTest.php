@@ -144,6 +144,15 @@ final class OrderChangesTest extends TestCase
         (new OrderChanges($this->s()))->updateAssembly($this->order('41', [[[], 0]]), 600, [700 => 31.0], [], [700], [], null, null, null, '2026-11-04', [700 => 3.0]);
     }
 
+    /** D-1763, once: 2 boards of a position with 3 per board become 6 parts; 1 per board and unknown counts stay. */
+    public function testStoredBoardsBecomeParts(): void
+    {
+        $order   = $this->order('41', [[[700 => 2, 701 => 2, 702 => 1], 0]]);
+        $changes = (new OrderChanges($this->s()))->piecesFromBoards($order, [305 => [['id' => 700, 'count' => 3.0], ['id' => 701, 'count' => 1.0]]]);
+
+        self::assertSame([['op' => 'set_values', 'record' => '800', 'values' => ['36' => '6']]], $changes);
+    }
+
     public function testCountsStayWithinThePieces(): void
     {
         $this->expectException(ManufacturingError::class);

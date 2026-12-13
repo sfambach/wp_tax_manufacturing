@@ -512,6 +512,33 @@ final class OrderChanges
         return $values;
     }
 
+    /**
+     * D-1763, once: the counts stored before as whole boards (D-1146) become the parts they stand for — boards × the position's
+     * parts per board, as the page takes them (with what is assigned). A position whose count is unknown keeps its number.
+     *
+     * @param array<int, list<array{id: int, count: float}>> $lists revision → positions as the order takes them
+     * @return list<array<string, mixed>>
+     */
+    public function piecesFromBoards(BuildOrder $order, array $lists): array
+    {
+        $field   = (string) $this->s->field('fitting_pieces');
+        $changes = [];
+
+        foreach ($order->assemblies as $assembly) {
+            $per = array_column($lists[$assembly->revision] ?? [], 'count', 'id');
+
+            foreach ($assembly->fitted as $position => $fitted) {
+                $each = (float) ($per[$position] ?? 1.0);
+
+                if ($fitted['pieces'] > 0.0 && abs($each - 1.0) > 1e-9) {
+                    $changes[] = ['op' => 'set_values', 'record' => (string) $fitted['part'], 'values' => [$field => self::decimal($fitted['pieces'] * $each)]];
+                }
+            }
+        }
+
+        return $changes;
+    }
+
     /** D-1763: a part count as stored — «2», «1.5»; no trailing zeros. */
     private static function decimal(float $n): string
     {
