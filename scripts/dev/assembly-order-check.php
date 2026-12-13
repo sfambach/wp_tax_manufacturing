@@ -16,8 +16,14 @@ foreach (['Bereitstellung/Druck' => $staging, 'Bestückungsliste' => $orders] as
     }
 }
 
-if (! str_contains($core, 'if ($ranks === [] && $heights === []) {' . "\n" . '            return array_values($items);')) {
-    $fail[] = 'ohne Bestückregeln bleibt die Reihenfolge nicht wie sie war';
+if (! str_contains($core, "in_array(\$thing, \$boards, true) ? 0 : 1, isset(\$ranks[\$thing])")) {
+    $fail[] = 'die Platine steht nicht fest vorn (e2e 13.12.)';
+}
+
+foreach (['Bereitstellung/Druck' => [$staging, '$this->boards]'], 'Bestückungsliste' => [$orders, "\$row['position'] === 0)))]"]] as $where => [$code, $boards]) {
+    if (! str_contains($code, $boards)) {
+        $fail[] = $where . ' gibt die Platine nicht als erste Zeile an';
+    }
 }
 
 $start = strpos($service, 'private function readAssemblyRanks(');

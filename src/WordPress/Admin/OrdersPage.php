@@ -1505,8 +1505,9 @@ final class OrdersPage
         $a      = (string) $assembly->id;
         $grid   = [];
         // D-1762: the same fitting order as staging and the pick list (Bestückregeln, then height).
+        // e2e 13.12.: the bare board (position 0) stays the first row.
         $rows   = AssemblyOrder::sort($rows, static fn (array $row): int => (int) $row['thing'],
-            ...$this->service->assemblyOrder(array_map(static fn (array $row): int => (int) $row['thing'], $rows)));
+            ...[...$this->service->assemblyOrder(array_map(static fn (array $row): int => (int) $row['thing'], $rows)), array_values(array_map(static fn (array $row): int => (int) $row['thing'], array_filter($rows, static fn (array $row): bool => $row['position'] === 0)))]);
 
         foreach ($rows as $row) {
             $position = (string) $row['position'];

@@ -79,11 +79,17 @@ final class StagingSection
         // D-1652: a material only open positions need is «später», not «nicht mehr nötig» or «fehlt».
         $this->later  = [];
         $this->picks  = [];
+        $this->boards = [];
 
         foreach ($demand as $assembly => $rows) {
             foreach ($rows as $row) {
                 if ($row['later'] ?? false) {
                     $this->later[$row['thing']] = true;
+                }
+
+                // e2e 13.12.: the bare board (position 0) stays the first line.
+                if ($row['position'] === 0) {
+                    $this->boards[] = $row['thing'];
                 }
 
                 // D-1652 (Live-Check 100, 87247): «Später bestücken» is marked in «Bereitstellung» too, per material row.
@@ -190,7 +196,7 @@ final class StagingSection
 
         // D-1762: in the order parts are fitted (Bestückregeln); a strip piece counts as the parts list's material it is cut for.
         $lines = \TaxmodManufacturing\Core\AssemblyOrder::sort($lines, fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'],
-            ...$this->service->assemblyOrder(array_map(fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'], $lines)));
+            ...[...$this->service->assemblyOrder(array_map(fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'], $lines)), $this->boards]);
 
         foreach ($lines as $band => $line) {
             $from   = count($rows);
@@ -347,6 +353,9 @@ final class StagingSection
 
     /** @var array<int, array{now?: list<string>, later?: list<string>}> material → its positions as `assembly:position` */
     private array $picks = [];
+
+    /** @var list<int> e2e 13.12.: the bare boards' materials, always the first lines */
+    private array $boards = [];
 
     /** @var array<int, array{announced: float, drafted: float, ordered: float}> Stefan 07.12.: thing → what purchasing holds for the order */
     private array $supply = [];

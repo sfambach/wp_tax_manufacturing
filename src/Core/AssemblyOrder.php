@@ -53,31 +53,29 @@ final class AssemblyOrder
     }
 
     /**
-     * Stable: ranked items first by rank, then the others. Within one rank (and among the unranked) a material with a height comes
-     * first, lowest first (Stefan 13.12. «nach Bauteilhöhe»); without a height an item keeps its place in the parts list's order.
+     * Stable: the bare board first (e2e 13.12.: «the board stays first» — it is fitted onto, not fitted), then ranked items by
+     * rank, then the others. Within one rank (and among the unranked) a material with a height comes first, lowest first
+     * (Stefan 13.12. «nach Bauteilhöhe»); without a height an item keeps its place in the parts list's order.
      *
      * @template T
      * @param list<T>            $items
      * @param \Closure(T): int   $thingOf
      * @param array<int, int>    $ranks   {@see self::ranks()}
      * @param array<int, float>  $heights material → height in the base unit, where filled
+     * @param list<int>          $boards  the bare boards' materials — always in front
      * @return list<T>
      */
-    public static function sort(array $items, \Closure $thingOf, array $ranks, array $heights = []): array
+    public static function sort(array $items, \Closure $thingOf, array $ranks, array $heights = [], array $boards = []): array
     {
-        if ($ranks === [] && $heights === []) {
-            return array_values($items);
-        }
-
         $keyed = [];
 
         foreach (array_values($items) as $i => $item) {
             $thing   = $thingOf($item);
-            $keyed[] = [isset($ranks[$thing]) ? 0 : 1, $ranks[$thing] ?? 0, isset($heights[$thing]) ? 0 : 1, $heights[$thing] ?? 0.0, $i, $item];
+            $keyed[] = [in_array($thing, $boards, true) ? 0 : 1, isset($ranks[$thing]) ? 0 : 1, $ranks[$thing] ?? 0, isset($heights[$thing]) ? 0 : 1, $heights[$thing] ?? 0.0, $i, $item];
         }
 
-        usort($keyed, static fn (array $a, array $b): int => array_slice($a, 0, 5) <=> array_slice($b, 0, 5));
+        usort($keyed, static fn (array $a, array $b): int => array_slice($a, 0, 6) <=> array_slice($b, 0, 6));
 
-        return array_column($keyed, 5);
+        return array_column($keyed, 6);
     }
 }
