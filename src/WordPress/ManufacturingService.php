@@ -4,6 +4,7 @@ namespace TaxmodManufacturing\WordPress;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\Core\Renderer\DecimalText;
+use TaxmodManufacturing\Core\AssemblyOrder;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
@@ -51,6 +52,8 @@ final class ManufacturingService
     private static ?array $boxes = null;
 
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
+    /** @var array<string, array<int, int>> D-1762: the fitting ranks read in this request, by model state and materials */
+    private static array $ranks = [];
     private static int $stockReadAt = -1;
 
 
@@ -4764,4 +4767,130 @@ final class ManufacturingService
     {
         $this->ask(static fn (ModelDoor $door): mixed => $door->markForReview($records));
     }
+
+    /**
+     * D-1761/D-1762: each material's rank in the fitting order, from the «Bestückregeln» of the one rule book (D-1541). Reads
+     * the rules, their filters, the materials' nodes and values and the material tree once for all materials (CD-7) — the number
+     * of reads does not grow with the materials. Empty while the model has no such rules: the parts list's order stays.
+     *
+     * @param list<int> $things
+     * @return array<int, int> material → rank
+     */
+    public function assemblyRanks(array $things): array
+    {
+        $things = array_values(array_unique(array_filter(array_map('intval', $things))));
+
+        if ($things === [] || ! method_exists(ModelDoor::class, 'roles') || ! class_exists(\Taxmod\Core\Rules\RuleBook::class)) {
+            return [];
+        }
+
+        // Staging and the fitting list of one page ask for the same materials: read once per request and model state.
+        $key = ModelDoor::writes() . ':' . implode(',', $things);
+
+        return self::$ranks[$key] ??= $this->readAssemblyRanks($things);
+    }
+
+    /**
+     * @param list<int> $things
+     * @return array<int, int>
+     */
+    private function readAssemblyRanks(array $things): array
+    {
+
+        $roles = ModelDoor::roles();
+        $id    = static fn (string $group, string $key): int => (int) ($roles->find($group, $key) ?? 0);
+        $node  = $id('nodes', 'assembly_rule');
+
+        if ($node === 0) {
+            return [];
+        }
+
+        $door  = ModelDoor::shared();
+        $rules = $door->records($node);
+
+        if ($rules === []) {
+            return [];
+        }
+
+        [$ruleNode, $ruleFilters, $position] = [$id('fields', 'rule_node'), $id('fields', 'rule_filters'), $id('fields', 'assembly_rule_position')];
+        [$filterField, $filterValue, $filterOperator, $equals] = [$id('fields', 'filter_field'), $id('fields', 'filter_value'), $id('fields', 'filter_operator'), (string) $id('nodes', 'operator_equals')];
+        $first   = static fn (array $values, int $field): string => trim((string) (($values[$field] ?? [])[0] ?? ''));
+        $pointed = [];
+
+        foreach ($rules as $values) {
+            array_push($pointed, ...array_map('intval', $values[$ruleFilters] ?? []));
+        }
+
+        $filters = $pointed === [] ? [] : $door->valuesOf(array_values(array_unique($pointed)));
+        $book    = [];
+        $fields  = [];
+
+        foreach ($rules as $rule => $values) {
+            $own = [];
+
+            foreach ($values[$ruleFilters] ?? [] as $filter) {
+                $f     = $filters[(int) $filter] ?? [];
+                $field = (int) $first($f, $filterField);
+
+                if ($field > 0) {
+                    $fields[$field] = true;
+                    $operator       = $first($f, $filterOperator);
+                    // As the shipping and print rules: an empty operator is «gleich»; one not built is passed on and never holds (D-1541).
+                    $own[] = ['field' => $field, 'value' => $first($f, $filterValue), 'operator' => $operator === '' || $operator === $equals ? \Taxmod\Core\Rules\RuleBook::EQUALS : $operator];
+                }
+            }
+
+            $at = (int) $first($values, $ruleNode);
+
+            if ($at > 0) {
+                $book[] = ['id' => (int) $rule, 'position' => (int) $first($values, $position), 'conditions' => [AssemblyOrder::NODE => $at], 'filters' => $own];
+            }
+        }
+
+        if ($book === []) {
+            return [];
+        }
+
+        // The material tree once: each material's node with every node above it, and the same for values «liegt unter» asks about.
+        $parent = [];
+        $roots  = class_exists(\TaxmodStock\WordPress\StockService::class) && method_exists(\TaxmodStock\WordPress\StockService::class, 'materialRoots')
+            ? $this->stock()->materialRoots() : array_filter([$id('nodes', 'material_root')]);
+
+        foreach ($roots as $root) {
+            foreach ($door->tree((int) $root) as $at => $row) {
+                $parent[(int) $at] = (int) $row['parent'];
+            }
+        }
+
+        $above = static function (int $at) use ($parent): array {
+            $path = [];
+
+            for (; $at > 0 && count($path) < 32; $at = $parent[$at] ?? 0) {
+                $path[] = $at;
+            }
+
+            return $path;
+        };
+        $nodes  = $door->nodesOf($things);
+        $values = $fields === [] ? [] : $door->valuesOf($things);
+        $paths  = [];
+        $own    = [];
+        $over   = [];
+
+        foreach ($things as $thing) {
+            $paths[$thing] = $above($nodes[$thing] ?? 0);
+            $own[$thing]   = array_intersect_key($values[$thing] ?? [], $fields);
+
+            foreach ($own[$thing] as $list) {
+                foreach ($list as $value) {
+                    if (ctype_digit((string) $value) && isset($parent[(int) $value])) {
+                        $over[(string) $value] = array_map('strval', $above((int) $value));
+                    }
+                }
+            }
+        }
+
+        return AssemblyOrder::ranks($book, $paths, $own, $over);
+    }
+
 }

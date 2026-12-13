@@ -188,6 +188,10 @@ final class StagingSection
         $this->units = $this->service->unitsOf(array_values(array_unique(array_filter($ids))));
         $rows      = [];
 
+        // D-1762: in the order parts are fitted (Bestückregeln); a strip piece counts as the parts list's material it is cut for.
+        $lines = \TaxmodManufacturing\Core\AssemblyOrder::sort($lines, fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'],
+            $this->service->assemblyRanks(array_map(fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'], $lines)));
+
         foreach ($lines as $band => $line) {
             $from   = count($rows);
             $rows[] = $this->materialRow($order, $line, $labels, $first[$line['thing']] ?? 0, $base);
