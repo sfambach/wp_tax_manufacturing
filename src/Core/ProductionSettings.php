@@ -31,6 +31,8 @@ final class ProductionSettings
      * @param float $jointRate EUR per solder joint
      * @param float $jointMinimum EUR per board at least, when it has any joint
      * @param string $consumables what the flat rate covers, in words
+     * @param bool $skipPlanning Stefan 13.12.2026: a new order starts in «Bereitstellung» — the creating dialog already sets all
+     *                           «Planung» would; «← In Planung» stays to change the head
      */
     private function __construct(
         public readonly array $deadlines,
@@ -40,6 +42,7 @@ final class ProductionSettings
         public readonly float $jointRate = self::DEFAULT_JOINT_RATE,
         public readonly float $jointMinimum = self::DEFAULT_JOINT_MINIMUM,
         public readonly string $consumables = self::DEFAULT_CONSUMABLES,
+        public readonly bool $skipPlanning = false,
     ) {
     }
 
@@ -54,6 +57,7 @@ final class ProductionSettings
             is_numeric($stored['joint_rate'] ?? null) && (float) $stored['joint_rate'] >= 0 ? (float) $stored['joint_rate'] : self::DEFAULT_JOINT_RATE,
             is_numeric($stored['joint_minimum'] ?? null) && (float) $stored['joint_minimum'] >= 0 ? (float) $stored['joint_minimum'] : self::DEFAULT_JOINT_MINIMUM,
             is_string($stored['consumables'] ?? null) ? trim($stored['consumables']) : self::DEFAULT_CONSUMABLES,
+            (bool) ($stored['skip_planning'] ?? false),
         );
     }
 
@@ -63,7 +67,7 @@ final class ProductionSettings
      * @param list<string> $channels
      * @param list<string> $days
      */
-    public static function fromRows(array $channels, array $days, int $label = 0, string $wage = '', string $setup = '', string $jointRate = '', string $jointMinimum = '', ?string $consumables = null): self
+    public static function fromRows(array $channels, array $days, int $label = 0, string $wage = '', string $setup = '', string $jointRate = '', string $jointMinimum = '', ?string $consumables = null, bool $skipPlanning = false): self
     {
         $out = [];
 
@@ -84,14 +88,15 @@ final class ProductionSettings
 
         return new self($out, max(0, $label), self::amount('wage', $wage, self::DEFAULT_WAGE), self::amount('setup', $setup, self::DEFAULT_SETUP),
             self::amount('joint_rate', $jointRate, self::DEFAULT_JOINT_RATE), self::amount('joint_minimum', $jointMinimum, self::DEFAULT_JOINT_MINIMUM),
-            $consumables === null ? self::DEFAULT_CONSUMABLES : trim($consumables));
+            $consumables === null ? self::DEFAULT_CONSUMABLES : trim($consumables), $skipPlanning);
     }
 
-    /** @return array{deadlines: array<string, int>, label: int, wage: float, setup: float, joint_rate: float, joint_minimum: float, consumables: string} */
+    /** @return array{deadlines: array<string, int>, label: int, wage: float, setup: float, joint_rate: float, joint_minimum: float, consumables: string, skip_planning: bool} */
     public function toArray(): array
     {
         return ['deadlines' => $this->deadlines, 'label' => $this->label, 'wage' => $this->wage, 'setup' => $this->setupHours,
-            'joint_rate' => $this->jointRate, 'joint_minimum' => $this->jointMinimum, 'consumables' => $this->consumables];
+            'joint_rate' => $this->jointRate, 'joint_minimum' => $this->jointMinimum, 'consumables' => $this->consumables,
+            'skip_planning' => $this->skipPlanning];
     }
 
     /**

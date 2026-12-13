@@ -51,9 +51,10 @@ final class OrderChanges
 
     /**
      * @param list<int> $revisions from {@see revisionsOf()}
+     * @param bool $skipPlanning Stefan 13.12.2026: the order starts in «Bereitstellung» where the model has it
      * @return list<array<string, mixed>>
      */
-    public function create(int $project, array $revisions, string $count, ?int $box, string $title, bool $kit = false): array
+    public function create(int $project, array $revisions, string $count, ?int $box, string $title, bool $kit = false, bool $skipPlanning = false): array
     {
         $s = $this->s;
 
@@ -80,7 +81,7 @@ final class OrderChanges
             (string) $s->field('label')            => $title,
             (string) $s->field('order_project')    => (string) $project,
             (string) $s->field('order_count')      => (string) (int) $count,
-            (string) $s->field('order_status')     => (string) $s->value('order_planned'),
+            (string) $s->field('order_status')     => (string) $s->value($skipPlanning && $s->hasValue('order_staging') ? 'order_staging' : 'order_planned'),
             (string) $s->field('order_assemblies') => $parts,
         ];
 

@@ -125,6 +125,11 @@ final class SettingsTab
             'control' => ListPage::field(InputKind::Line, 'taxmod_production_consumables', self::settings()->consumables, ['id' => 'taxmod-production-consumables', 'size' => 60]),
             'hint' => __('Erscheint im Angebotstext beim Verbrauchsmaterial (Platzhalter {verbrauch_inhalt}).', 'taxmod-manufacturing')];
 
+        // Stefan 13.12.2026: «Planung überspringen» — the creating dialog already sets count, box and boards.
+        $rows[] = ['label' => __('Planung überspringen', 'taxmod-manufacturing'), 'for' => 'taxmod-production-skip-planning',
+            'control' => ListPage::field(InputKind::Tick, 'taxmod_production_skip_planning', '1', ['id' => 'taxmod-production-skip-planning', 'checked' => self::settings()->skipPlanning]),
+            'hint' => __('Neue Aufträge starten direkt in Bereitstellung. Stück, Gebinde und Baupläne ändern geht weiter über «← In Planung».', 'taxmod-manufacturing')];
+
         $stock = class_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class) && method_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class, 'url')
             // Nacht-Review 12.12. (fertigung-a 12): through the renderer, which decides the tab (D-1680).
             ? ' ' . OrdersPage::linkTo(\TaxmodStock\WordPress\Admin\SettingsPage::url(), __('Zu den Grundeinstellungen des Lagers', 'taxmod-manufacturing'))
@@ -157,7 +162,8 @@ final class SettingsTab
             update_option(self::OPTION, ProductionSettings::fromRows(array_values($channels), array_values($days), absint($post['taxmod_production_label'] ?? 0),
                 $amount((string) ($post['taxmod_production_wage'] ?? '')), $amount((string) ($post['taxmod_production_setup'] ?? '')),
                 $amount((string) ($post['taxmod_production_joint_rate'] ?? '')), $amount((string) ($post['taxmod_production_joint_minimum'] ?? '')),
-                isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null)->toArray(), false);
+                isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null,
+                ! empty($post['taxmod_production_skip_planning']))->toArray(), false);
         } catch (ManufacturingError $e) {
             $message = $e->reason === 'not_an_amount'
                 /* translators: %s: the setting and the value given */

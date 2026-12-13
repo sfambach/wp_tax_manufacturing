@@ -226,7 +226,7 @@ final class ManufacturingService
                 throw ManufacturingError::noBoardChosen($project);
             }
         }
-        $answer    = $this->modelWrite($changes->create($project, $revisions, $count, $box, $title, $kit));
+        $answer    = $this->modelWrite($changes->create($project, $revisions, $count, $box, $title, $kit, \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings()->skipPlanning));
 
         return (int) ($answer['refs']['auftrag'] ?? 0);
     }

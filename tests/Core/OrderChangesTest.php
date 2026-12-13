@@ -244,6 +244,17 @@ final class OrderChangesTest extends TestCase
         self::assertSame([['30' => '305']], array_values($list[1]['values']['23']));
     }
 
+    /** Stefan 13.12.2026: «Planung überspringen» — a new order starts in «Bereitstellung»; without it in the model, in «Planung». */
+    public function testSkipPlanningStartsInStaging(): void
+    {
+        self::assertSame('44', (new OrderChanges($this->s()))->create(100, [305], '1', null, 'A', false, true)[1]['values']['22']);
+        self::assertSame('40', (new OrderChanges($this->s()))->create(100, [305], '1', null, 'A')[1]['values']['22']);
+
+        $raw = self::S;
+        unset($raw['values']['order_staging']);
+        self::assertSame('40', (new OrderChanges(Structure::fromArray($raw)))->create(100, [305], '1', null, 'A', false, true)[1]['values']['22']);
+    }
+
     /** D-1464: «Fehlgeschlagen» is the whole order's — only from «Fertig», with a finding added to the order's note. */
     public function testMarkFailedOnlyAfterDoneWithAFinding(): void
     {
