@@ -155,6 +155,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('position_not_on_revision', $position . '/' . $revision);
     }
 
+    /** D-1763: fitted parts below 0 or above parts per board × boards of the order. */
+    public static function piecesOutOfRange(float $given, float $most): self
+    {
+        return new self('pieces_out_of_range', $given . '/' . $most);
+    }
+
     public static function boardsOutOfRange(int $given, int $pieces): self
     {
         return new self('boards_out_of_range', $given . '/' . $pieces);

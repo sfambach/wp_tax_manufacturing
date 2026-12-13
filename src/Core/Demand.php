@@ -29,8 +29,8 @@ final class Demand
      * @param array<int, list<array{id: int, thing: int, count: float, fitting: string}>> $positions revision → positions;
      *        fitting: '' (fitted), 'optional' or 'no'
      * @param array<int, float> $present thing → pieces in the box
-     * @return array<int, list<array{position: int, thing: int, count: float, needed: float, boards: int, open: float, present: float, missing: float, optional: bool, unused: bool, later: bool}>>
-     *         assembly id → rows, the board itself first (position 0); `boards`: on how many boards it is fitted, `open`: still to fit, `later`: fitted later (D-1652)
+     * @return array<int, list<array{position: int, thing: int, count: float, needed: float, boards: int, fitted: float, open: float, present: float, missing: float, optional: bool, unused: bool, later: bool}>>
+     *         assembly id → rows, the board itself first (position 0); `boards`: on how many boards it is complete, `fitted`: its parts fitted (D-1763), `open`: still to fit, `later`: fitted later (D-1652)
      */
     public static function of(array $assemblies, array $positions, int $pieces, array $present): array
     {
@@ -55,9 +55,12 @@ final class Demand
                 // D-1652: fitted later counts like left out — nothing needed, nothing missing — but stays marked as open.
                 $later    = ! $unused && in_array($position['id'], $assembly->deferred(), true);
                 $skip     = $unused || $later;
-                $boards   = $skip ? 0 : min($pieces, $assembly->fittedOn($position['id']));
+                $needed   = $skip ? 0.0 : $position['count'] * $pieces;
+                // D-1763: the parts as entered, capped at what the build needs; whole boards only derived from them.
+                $fitted   = $skip ? 0.0 : min($needed, $assembly->fittedPieces($position['id']));
+                $boards   = $skip ? 0 : min($pieces, $assembly->fittedOn($position['id'], (float) $position['count']));
                 $most     = max($most, $boards);
-                $rows[]   = self::row($position['id'], $position['thing'], $position['count'], $skip ? 0.0 : $position['count'] * $pieces, $boards, $skip ? 0 : $done, $optional, $unused, $left, $later, $position['mix'] ?? []);
+                $rows[]   = self::row($position['id'], $position['thing'], $position['count'], $needed, $boards, $skip ? 0 : $done, $optional, $unused, $left, $later, $position['mix'] ?? [], $fitted);
             }
 
             // D-1572: the bare board is its own material pointing at the revision. A revision without one has no board row
@@ -570,9 +573,16 @@ final class Demand
     }
 
     /**
-     * Fitted parts as entered → the boards they make up per position, which is what is stored (D-1146). The page asks for
-     * parts because «3 / 10» next to a demand of 30 read as parts (his question 2026-11-04 «Soll ich dann da 3 eintragen?»).
-     * Started boards do not count: 10 parts at 3 per board are 3 boards.
+     * D-1763: whole boards a position's fitted parts make up — `floor(parts ÷ count)`; started boards do not count (10 parts at
+     * 3 per board are 3 boards). Only derived: the parts are what is stored (replaces D-1146's stored boards).
+     */
+    public static function boardsOf(float $pieces, float $count): int
+    {
+        return $count > 0.0 ? (int) floor($pieces / $count + 1e-9) : 0;
+    }
+
+    /**
+     * Fitted parts → the boards they make up per position (D-1763: derived for the check «Fertig ≤ voll bestückt»).
      *
      * @param array<int, float> $pieces position → fitted parts
      * @param list<array{id: int, count: float}> $positions of the assembly's revision
@@ -584,8 +594,7 @@ final class Demand
         $boards = [];
 
         foreach ($pieces as $position => $count) {
-            $each               = (float) ($per[$position] ?? 0.0);
-            $boards[$position] = $each > 0.0 ? (int) floor($count / $each + 1e-9) : 0;
+            $boards[$position] = self::boardsOf((float) $count, (float) ($per[$position] ?? 0.0));
         }
 
         return $boards;
@@ -648,7 +657,7 @@ final class Demand
      * @param array<int, float> $mix D-1737: further materials reserved for the position, thing → pieces; they cover it together
      *        with its own material, and what is still missing is missing once, as its own material
      */
-    private static function row(int $position, int $thing, float $count, float $needed, int $boards, int $done, bool $optional, bool $unused, array &$left, bool $later = false, array $mix = []): array
+    private static function row(int $position, int $thing, float $count, float $needed, int $boards, int $done, bool $optional, bool $unused, array &$left, bool $later = false, array $mix = [], ?float $fitted = null): array
     {
         $open         = max(0.0, $needed - $done * $count);
         $there        = min($open, $left[$thing] ?? 0.0);
@@ -665,7 +674,10 @@ final class Demand
             }
         }
 
-        return ['position' => $position, 'thing' => $thing, 'count' => $count, 'needed' => $needed, 'boards' => $boards, 'open' => $open, 'present' => $there, 'missing' => max(0.0, $open - $there), 'optional' => $optional, 'unused' => $unused, 'later' => $later, 'mixed' => $mixed];
+        // D-1763: the board row (and a row without parts) shows its boards as parts.
+        $fitted ??= $boards * $count;
+
+        return ['position' => $position, 'thing' => $thing, 'count' => $count, 'needed' => $needed, 'boards' => $boards, 'fitted' => $fitted, 'open' => $open, 'present' => $there, 'missing' => max(0.0, $open - $there), 'optional' => $optional, 'unused' => $unused, 'later' => $later, 'mixed' => $mixed];
     }
 
     /**

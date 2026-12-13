@@ -660,7 +660,7 @@ final class OrdersPage
         $items = '';
 
         foreach ($order->assemblies as $assembly) {
-            $used = array_filter(array_column($assembly->fitted, 'boards')) !== [];
+            $used = array_filter(array_column($assembly->fitted, 'pieces')) !== [];
 
             foreach ($demand[$assembly->id] ?? [] as $row) {
                 if (! $row['unused'] || $row['position'] <= 0) {
@@ -1509,8 +1509,9 @@ final class OrdersPage
             // His report 17.11. «button chaos»: the fields join the master data's form, whose one 💾 saves both.
             $later    = (bool) ($row['later'] ?? false);
             $fit      = $row['position'] === 0 || $row['unused'] || $later || $closed
-                ? esc_html($count($row['boards'] * $row['count']))
-                : ListPage::field(InputKind::Number, 'fitted[' . $a . '][' . $position . ']', $point($row['boards'] * $row['count']), ['form' => $form, 'label' => __('Bestückt (Teile)', 'taxmod-manufacturing'), 'min' => '0', 'max' => $point($row['needed']), 'step' => $row['count'] > 0.0 ? $point($row['count']) : 'any']);
+                ? esc_html($count($row['fitted']))
+                // D-1763 (Stefan 13.12. «Einzelschritt»): the parts one by one, not in steps of a whole board.
+                : ListPage::field(InputKind::Number, 'fitted[' . $a . '][' . $position . ']', $point($row['fitted']), ['form' => $form, 'label' => __('Bestückt (Teile)', 'taxmod-manufacturing'), 'min' => '0', 'max' => $point($row['needed']), 'step' => fmod($row['count'], 1.0) === 0.0 ? '1' : 'any']);
             // D-1403: what acts on rows is a bulk choice («Nicht verwenden», «Wieder verwenden»); the save keeps what is left out.
             $kept     = $row['unused'] ? '<input type="hidden" name="unused[' . esc_attr($a) . '][]" form="' . esc_attr($form) . '" value="' . esc_attr($position) . '">' : '';
             $tick     = $row['position'] === 0 || $closed ? '' : ListPage::field(InputKind::Tick, 'selected[]', $position, ['form' => $bulk, 'label' => __('Auswählen', 'taxmod-manufacturing')]);
@@ -2186,7 +2187,7 @@ final class OrdersPage
 
     public static function isFitted(BuildOrder $order): bool
     {
-        return array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'boards')) !== []) !== [];
+        return array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'pieces')) !== []) !== [];
     }
 
     private function clearLink(int $box, string $label): string
@@ -2360,6 +2361,7 @@ final class OrdersPage
             'unknown_order'            => __('Diesen Auftrag gibt es nicht.', 'taxmod-manufacturing'),
             'assembly_not_of_order'    => __('Diese Baugruppe gehört nicht zum Auftrag.', 'taxmod-manufacturing'),
             'boards_out_of_range'      => __('Eine Stückzahl liegt außerhalb von 0 bis zur Stückzahl.', 'taxmod-manufacturing'),
+            'pieces_out_of_range'      => __('Bestückt liegt außerhalb von 0 bis zum Bedarf.', 'taxmod-manufacturing'),
             'done_beyond_fitted'       => __('Fertig können höchstens so viele Stücke sein, wie voll bestückt sind.', 'taxmod-manufacturing'),
             'sparte_needed'            => __('Für das erste fertige Stück dieser Revision bitte die Material-Kategorie wählen.', 'taxmod-manufacturing'),
             /* translators: %s: what was typed */

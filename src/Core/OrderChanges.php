@@ -104,24 +104,34 @@ final class OrderChanges
     }
 
     /**
-     * An assembly's fitted counts, options left out, tested and finished boards and note; a planned order goes «in Bau»,
+     * An assembly's fitted parts, options left out, tested and finished boards and note; a planned order goes «in Bau»,
      * with today as its start, once anything is fitted (D-1146). A count is a part of the assembly: an existing one is
      * rewritten in place, a new one added — none is removed, a count taken back is written as the lower number.
+     * D-1763: the parts are stored as entered, one by one (before, whole boards: R6–R8 stepped 0/3/6).
      *
-     * @param array<int, int> $fitted    position → boards
-     * @param list<int>       $unused
-     * @param list<int>       $positions every position of the revision
-     * @param list<int>       $options   the positions that may be left out
+     * @param array<int, float> $fitted    position → fitted parts
+     * @param list<int>         $unused
+     * @param list<int>         $positions every position of the revision
+     * @param list<int>         $options   the positions that may be left out
+     * @param array<int, float> $per       position → parts per board; at most that many per board of the order (1 where unknown)
      * @return list<array<string, mixed>>
      */
-    public function updateAssembly(BuildOrder $order, int $assembly, array $fitted, array $unused, array $positions, array $options, ?int $tested, ?int $done, ?string $note, string $today): array
+    public function updateAssembly(BuildOrder $order, int $assembly, array $fitted, array $unused, array $positions, array $options, ?int $tested, ?int $done, ?string $note, string $today, array $per = []): array
     {
         $s    = $this->s;
         $part = $order->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order->id);
 
-        foreach ([...array_values($fitted), $tested ?? 0, $done ?? 0] as $boards) {
+        foreach ([$tested ?? 0, $done ?? 0] as $boards) {
             if ($boards < 0 || $boards > $order->count) {
                 throw ManufacturingError::boardsOutOfRange($boards, $order->count);
+            }
+        }
+
+        foreach ($fitted as $position => $pieces) {
+            $most = ($per[$position] ?? 1.0) * $order->count;
+
+            if ($pieces < 0.0 || $pieces > $most + 1e-9) {
+                throw ManufacturingError::piecesOutOfRange((float) $pieces, $most);
             }
         }
 
@@ -136,15 +146,16 @@ final class OrderChanges
         $changes = [];
         $added   = [];
 
-        foreach ($fitted as $position => $boards) {
+        foreach ($fitted as $position => $pieces) {
             $existing = $part->fitted[$position] ?? null;
+            $value    = self::decimal((float) $pieces);
 
             if ($existing !== null) {
-                if ($existing['boards'] !== $boards) {
-                    $changes[] = ['op' => 'set_values', 'record' => (string) $existing['part'], 'values' => [(string) $s->field('fitting_boards') => (string) $boards]];
+                if (abs($existing['pieces'] - $pieces) > 1e-9) {
+                    $changes[] = ['op' => 'set_values', 'record' => (string) $existing['part'], 'values' => [(string) $s->field('fitting_pieces') => $value]];
                 }
-            } elseif ($boards > 0) {
-                $added['f' . $position] = [(string) $s->field('fitting_position') => (string) $position, (string) $s->field('fitting_boards') => (string) $boards];
+            } elseif ($pieces > 0.0) {
+                $added['f' . $position] = [(string) $s->field('fitting_position') => (string) $position, (string) $s->field('fitting_pieces') => $value];
             }
         }
 
@@ -353,7 +364,7 @@ final class OrderChanges
                 throw ManufacturingError::unknownStatus($to);
             }
 
-            $started = array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'boards')) !== []) !== [];
+            $started = array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'pieces')) !== []) !== [];
             return [['op' => 'set_values', 'record' => (string) $order->id, 'values' => $this->stepValues($started ? 'order_building' : 'order_planned', null, '')]];
         }
 
@@ -467,7 +478,7 @@ final class OrderChanges
      */
     public function stepBack(BuildOrder $order): array
     {
-        $fitted = array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'boards')) !== []) !== [];
+        $fitted = array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'pieces')) !== []) !== [];
         $to     = match ($order->step) {
             'order_staging'  => 'order_planned',
             'order_building' => $fitted ? null : ($this->s->hasValue('order_staging') ? 'order_staging' : 'order_planned'),
@@ -499,5 +510,11 @@ final class OrderChanges
         }
 
         return $values;
+    }
+
+    /** D-1763: a part count as stored — «2», «1.5»; no trailing zeros. */
+    private static function decimal(float $n): string
+    {
+        return rtrim(rtrim(sprintf('%.4F', $n), '0'), '.');
     }
 }

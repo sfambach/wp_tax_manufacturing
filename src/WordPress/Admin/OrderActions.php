@@ -1063,7 +1063,7 @@ final class OrderActions
         $part            = $this->service->order($order)->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
         $back['auftrag'] = $order;
 
-        if (array_filter(array_column($part->fitted, 'boards')) !== []) {
+        if (array_filter(array_column($part->fitted, 'pieces')) !== []) {
             throw ManufacturingError::readdAfterUse($assembly);
         }
 
