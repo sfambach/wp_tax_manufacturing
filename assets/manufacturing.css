@@ -32,9 +32,11 @@
 .taxmod-mf-staging .taxmod-quantity { flex-wrap: wrap; white-space: normal; }
 .taxmod-mf-staging .taxmod-quantity-value { width: 3em; }
 .taxmod-mf-staging .taxmod-mf-status { display: inline-block; max-width: 7em; white-space: normal; hyphens: auto; -webkit-hyphens: auto; }
-.taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse { font-size: 0; padding: 0 4px; min-width: 30px; }
-.taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse .dashicons { font-size: 20px; width: 20px; height: 20px; vertical-align: middle; }
-.taxmod-mf-staging form.taxmod-mf-assign, .taxmod-mf-staging .taxmod-material-search.is-picker { display: inline-block; margin: 0; }
+/* Stefan 13.12. «Bestand hinzufügen … nimmt ziemlich viel Platz weg»: in the fitting too only its icon, the words stay its name. */
+.taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse, .taxmod-mf-functions .taxmod-mf-addstock .taxmod-record-browse { font-size: 0; padding: 0 4px; min-width: 30px; }
+.taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse .dashicons, .taxmod-mf-functions .taxmod-mf-addstock .taxmod-record-browse .dashicons { font-size: 20px; width: 20px; height: 20px; vertical-align: middle; }
+.taxmod-mf-staging form.taxmod-mf-assign, .taxmod-mf-staging .taxmod-material-search.is-picker,
+.taxmod-mf-functions form.taxmod-mf-addstock, .taxmod-mf-functions .taxmod-material-search.is-picker { display: inline-block; margin: 0; }
 /* Live-Check 38: a wide pick list scrolls in its frame; the headers wrap, the row buttons stay at the right edge. */
 .taxmod-mf-staging-frame { max-width: 100%; overflow-x: auto; }
 .taxmod-mf-staging > thead th, .taxmod-mf-staging > thead th.is-number { white-space: normal; }

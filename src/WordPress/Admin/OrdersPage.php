@@ -92,6 +92,8 @@ final class OrdersPage
     private const ICON_BACK    = 'arrow-left-alt';
     private const ICON_FORWARD = 'arrow-right-alt';
     private const ICON_DELETE  = 'trash';
+    // Stefan 13.12.: «Ausschuss …» read as «Position löschen» under the bin — scrap has its own sign.
+    private const ICON_SCRAP   = 'warning';
     private const ICON_CREATE  = 'plus-alt2';
     /** D-1611: every step has its way back, as a button and as a bulk action — here «Test» → «Bau». */
     public const BULK_BACK_BUILD = 'taxmod_manufacturing_back_build';
@@ -409,6 +411,10 @@ final class OrdersPage
         $demand  = Demand::of($order->assemblies, $lists, $order->count, Staging::available($share, $held, $order->box));
         // E41 (e2e 12.12., «#94033» for FE2010A): a material that came in by assignment, mix or fit has its name too, in one read.
         $labels += $this->namesBeyond($labels, $lists, $held, array_keys($share));
+        // Stefan 13.12. «zwischen Material und Bedarf»: where the parts of the fitting lie — the box and the reserved places.
+        $where   = self::placesOfParts($order->box, $share, $held);
+        $places  = array_values(array_diff(array_unique(array_merge([], ...array_values($where))), array_keys($labels)));
+        $labels += $places === [] ? [] : $this->service->labelsOf($places);
         $missing = Demand::missingRows($demand);
         $name    = self::viewLabels();
         $staging = $this->service->structure()->hasValue('order_staging');
@@ -520,7 +526,9 @@ final class OrdersPage
 
         $sections = [];
         // His word 2026-11-15: taking parts out belongs to «Bereitstellung», not to «Angelegt» (without that stage in the model it stays at «Angelegt»).
-        $picking  = $order->step === 'order_staging' || ($order->step === 'order_planned' && ! $staging) || $order->step === 'order_building';
+        // Stefan 13.12. «Wenn ich was umändern müsste, … zum Schritt zurückführen»: in «Bau» no staging any more — changes go
+        // back through «← In Bereitstellung» (D-1611); where the parts lie shows the fitting's column «Lagerort».
+        $picking  = $order->step === 'order_staging' || ($order->step === 'order_planned' && ! $staging);
         $picks    = $picking ? (new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()))->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order), self::take()) : '';
 
         if ($picks !== '') {
@@ -550,7 +558,7 @@ final class OrdersPage
             $fitting = '';
 
             foreach ($order->assemblies as $assembly) {
-                $fitting .= $this->assemblyForm($order, $assembly, $labels, $lists[$assembly->revision] ?? [], $demand[$assembly->id] ?? []);
+                $fitting .= $this->assemblyForm($order, $assembly, $labels, $lists[$assembly->revision] ?? [], $demand[$assembly->id] ?? [], $where);
             }
 
             $sections[] = ['title' => __('Bestückung', 'taxmod-manufacturing'), 'html' => $fitting, 'open' => $order->step === 'order_building'];
@@ -1100,6 +1108,35 @@ final class OrdersPage
     }
 
     /** A storage place by its name, linked to its stock where the stock module is there (Nacht-Review 12.12., fertigung-b 13). */
+    /**
+     * Stefan 13.12.: per material the places its parts for this order lie at — the order's box where it holds them, then each
+     * place a reservation names (D-1302: a part reserved at a place is used there). From data read once already (CD-7).
+     *
+     * @param array<int, float> $share thing → pieces of the box for this order
+     * @param list<array{thing: int, places: array<int, float>}> $held the order's reservation rows
+     * @return array<int, list<int>> thing → places
+     */
+    private static function placesOfParts(?int $box, array $share, array $held): array
+    {
+        $where = [];
+
+        foreach ($share as $thing => $pieces) {
+            if ($box !== null && (float) $pieces > 0.0) {
+                $where[(int) $thing][] = $box;
+            }
+        }
+
+        foreach ($held as $row) {
+            foreach ($row['places'] as $place => $pieces) {
+                if ($pieces > 0.0 && ! in_array((int) $place, $where[$row['thing']] ?? [], true)) {
+                    $where[$row['thing']][] = (int) $place;
+                }
+            }
+        }
+
+        return $where;
+    }
+
     private function placeLink(int $place, string $label): string
     {
         $url = $this->service->placeUrl($place);
@@ -1484,7 +1521,7 @@ final class OrdersPage
      * @param list<array{id: int, thing: int, count: float, fitting: string, ref: string}> $positions
      * @param list<array{position: int, thing: int, count: float, needed: float, boards: int, open: float, present: float, missing: float, optional: bool, unused: bool}> $rows
      */
-    private function assemblyForm(BuildOrder $order, Assembly $assembly, array $labels, array $positions, array $rows): string
+    private function assemblyForm(BuildOrder $order, Assembly $assembly, array $labels, array $positions, array $rows, array $where = []): string
     {
         $refs   = array_column($positions, 'ref', 'id');
         $count  = static fn (float $n): string => ListPage::number($n, 2);
@@ -1493,11 +1530,12 @@ final class OrdersPage
         $point  = static fn (float $n): string => DecimalText::stored($n);
         $boxed  = $order->box !== null;
         $form   = self::headFormId($order);
-        // D-1615: per position its functions — «Ausschuss …» and «Bestand hinzufügen …» — instead of a scrap column and a head field.
+        // D-1615: per position its functions — «Ausschuss …» and «Bestand hinzufügen …» (Stefan 13.12.: stays, the replacement) —
+        // instead of a scrap column and a head field.
         $functions = $boxed && $order->step === 'order_building' && ! $order->isClosed();
         $scrap     = $functions && $this->service->canScrap();
-        $outside   = $scrap ? $this->service->placesOf(array_values(array_unique(array_column($rows, 'thing'))), (int) $order->box) : [];
         $staging   = $functions ? new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()) : null;
+        $outside   = $scrap ? $this->service->placesOf(array_values(array_unique(array_column($rows, 'thing'))), (int) $order->box) : [];
         $bulk   = 'taxmod-mf-fitbulk-' . $assembly->id;
         // The gate 18.11.: from «Test» on the fitting is done; it is shown, not entered.
         $closed = $order->isClosed() || $order->step !== 'order_building';
@@ -1519,8 +1557,11 @@ final class OrdersPage
                 $tick,
                 esc_html($row['position'] === 0 ? __('Platine', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '')),
                 $this->part($row['thing'], $labels, $order),
+                implode(', ', array_map(fn (int $place): string => $this->placeLink($place, $labels[$place] ?? '#' . $place), $where[$row['thing']] ?? [])) ?: '—',
                 esc_html($count($row['needed'])),
-                '<span class="taxmod-mf-nowrap">' . $fit . '</span>',
+                // Stefan 13.12. «nach jeder Position nach oben scrollen und speichern»: each count saves itself — the renderer's
+                // autosave (D-854/D-1089) on the count alone, so the ticks of the bulk form never send that form.
+                '<span class="taxmod-mf-nowrap"' . ($closed ? '' : ' data-taxmod-autosave="on"') . '>' . $fit . '</span>',
                 esc_html($boxed ? $count($row['present']) : '—'),
                 $boxed && $row['missing'] > 0.0 ? '<span class="taxmod-mf-status taxmod-mf-status-warn">' . esc_html($count($row['missing'])) . '</span>' : '',
                 match (true) {
@@ -1546,7 +1587,7 @@ final class OrdersPage
         // The lines of a form, not a list: no filter, grouping or actions column (his report 17.11.).
         $table = Table::plain(array_merge($closed ? [] : [[__('Alle wählen', 'taxmod-manufacturing')]], [
             // Nacht-Review 12.12. (fertigung-b 30): the column is called «Material», as in «Material bereitstellen».
-            [__('Referenz', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Bedarf (Teile)', 'taxmod-manufacturing'), GridMarkup::NUMBER],
+            [__('Referenz', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Lagerort', 'taxmod-manufacturing')], [__('Bedarf (Teile)', 'taxmod-manufacturing'), GridMarkup::NUMBER],
             [__('Bestückt (Teile)', 'taxmod-manufacturing')], [__('Im Gebinde', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Fehlt', 'taxmod-manufacturing'), GridMarkup::NUMBER],
             [__('Option', 'taxmod-manufacturing')],
         ], $functions ? [[__('Funktionen', 'taxmod-manufacturing')]] : []), $grid, '', $closed ? '' : 'taxmod-mf-ticks');
@@ -1585,7 +1626,7 @@ final class OrdersPage
         return '<form method="post" id="' . esc_attr($id) . '" class="taxmod-mf-noprint" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['order' => (string) $order->id, 'assembly' => (string) $assembly->id, 'selected[]' => (string) $position, 'tab' => $this->tab()], $id)
             . ListPage::dialogAction($id . '-dialog', __('Ausschuss …', 'taxmod-manufacturing'), sprintf(__('Ausschuss: %s', 'taxmod-manufacturing'), $name),
-                $this->scrapBody($id, $outside, $outside > 0.0), 'action', self::BULK_SCRAP, __('Ausschuss buchen', 'taxmod-manufacturing'), $id, ListPage::ICON_DELETE,
+                $this->scrapBody($id, $outside, $outside > 0.0), 'action', self::BULK_SCRAP, __('Ausschuss buchen', 'taxmod-manufacturing'), $id, self::ICON_SCRAP,
                 tooltip: __('Ausschuss: wie viele und warum, mit Ersatz aus dem Lager', 'taxmod-manufacturing'))
             . '</form>';
     }

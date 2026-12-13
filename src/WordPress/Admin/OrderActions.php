@@ -206,6 +206,18 @@ final class OrderActions
             }
         }
 
+        // Stefan 13.12. «nach jeder Position nach oben scrollen und speichern»: the fitting in «Bau» saves itself — the renderer's
+        // autosave (D-854/D-1089) sends the head form in the background and the page stays; it goes elsewhere only when the step moved.
+        if (! empty($_POST['taxmod_quiet']) && ($_POST['do'] ?? '') === 'head') {
+            $failed = isset($back['err']);
+
+            wp_send_json([
+                'ok'      => ! $failed,
+                'message' => $failed ? rawurldecode((string) $back['err']) : __('Gespeichert.', 'taxmod-manufacturing'),
+                'goto'    => ! $failed && ($back['tab'] ?? '') === 'order_building' ? null : $this->page->url($back),
+            ]);
+        }
+
         wp_safe_redirect($this->page->url($back));
         exit;
     }
