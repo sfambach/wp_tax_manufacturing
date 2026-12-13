@@ -104,7 +104,10 @@ $back   = '← ' . OrdersPage::viewLabels()['order_planned'];
 $call   = static fn (string $method, array $args): string => (string) (new ReflectionMethod(OrdersPage::class, $method))->invokeArgs($page, $args);
 
 $_GET['auftrag'] = (string) $on;
-$detail = $call('detail', [[$order], $on]);
+$call('detail', [[$order], $on]);
+// D-1665/D-1675: the order page is the modeller's record page — detail() fills OrdersPage::$opened, its «bar» holds the step back.
+$opened = (array) (new ReflectionProperty(OrdersPage::class, 'opened'))->getValue($page);
+$detail = (string) ($opened['bar'] ?? '');
 unset($_GET['auftrag']);
 // The step's dialog carries its id «taxmod-mf-back-<order>» (OrdersPage::dialogForm), whatever the opener's markup.
 $onPage = str_contains($detail, 'taxmod-mf-back-' . $on);
