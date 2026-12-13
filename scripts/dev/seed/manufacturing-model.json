@@ -42,7 +42,7 @@
     "location_project":      {"from": "taxmod_stock_structure"},
     "lager_thing":           {"from": "taxmod_stock_structure"},
     "order_box":             {"optional": true, "node": "node:order", "name": "Gebinde", "target": "node:location", "kind": "aggregation", "multiplicity": "0..1"},
-    "fitting_boards":        {"node": "node:fitting", "name": "Platinen", "target": "type:IntType", "kind": "composition", "multiplicity": "1..1"}
+    "fitting_pieces":        {"node": "node:fitting", "name": "Menge", "target": "type:DecimalType", "kind": "composition", "multiplicity": "1..1"}
   },
   "values": {
     "order_planned":    {"name": "In Planung", "parent": "node:order_status_choice"},

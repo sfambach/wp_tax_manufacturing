@@ -26,7 +26,7 @@ final class DemandTest extends TestCase
      */
     public function testOnlyFinishedBoardsReduceWhatIsStillNeeded(): void
     {
-        $fitted = new Assembly(600, 305, [700 => ['part' => 1, 'boards' => 2]], [703], bareBoard: self::BOARD);
+        $fitted = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 6.0]], [703], bareBoard: self::BOARD);
         $rows   = Demand::of([$fitted], self::POSITIONS, 10, [self::BOARD => 8.0, 9001 => 20.0, 9002 => 3.0])[600];
 
         self::assertSame([0, 700, 701, 703], array_column($rows, 'position'));
@@ -37,7 +37,7 @@ final class DemandTest extends TestCase
         self::assertSame(0, Demand::boardsFitted($rows));
         self::assertSame(3, Demand::missingRows([600 => $rows]));
 
-        $done = new Assembly(600, 305, [700 => ['part' => 1, 'boards' => 2], 701 => ['part' => 2, 'boards' => 2]], [703], 2, 2, bareBoard: self::BOARD);
+        $done = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 6.0], 701 => ['part' => 2, 'pieces' => 2.0]], [703], 2, 2, bareBoard: self::BOARD);
         $rows = Demand::of([$done], self::POSITIONS, 10, [self::BOARD => 8.0, 9001 => 24.0, 9002 => 8.0])[600];
 
         self::assertSame([8.0, 24.0, 8.0, 0.0], array_column($rows, 'open'));
@@ -46,7 +46,7 @@ final class DemandTest extends TestCase
 
     public function testBoardsFittedIsTheSmallestCount(): void
     {
-        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'boards' => 3], 701 => ['part' => 2, 'boards' => 2]], [703], bareBoard: self::BOARD);
+        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 9.0], 701 => ['part' => 2, 'pieces' => 2.0]], [703], bareBoard: self::BOARD);
 
         self::assertSame(2, Demand::boardsFitted(Demand::of([$assembly], self::POSITIONS, 10, [])[600]));
     }
@@ -54,7 +54,7 @@ final class DemandTest extends TestCase
     /** D-1302 «erst bei fertig»: finishing boards uses up each used position × its count and the board; fewer gives back. */
     public function testFinishingUsesUpThePartsOfTheFinishedBoards(): void
     {
-        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'boards' => 2]], [], bareBoard: self::BOARD);
+        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 6.0]], [], bareBoard: self::BOARD);
 
         self::assertSame([9001 => 6.0, 9002 => 2.0, 9004 => 2.0, self::BOARD => 2.0], Demand::finished($assembly, 2, self::POSITIONS[305], []));
         self::assertSame([9001 => -3.0, 9002 => -1.0, self::BOARD => -1.0], Demand::finished($assembly, -1, self::POSITIONS[305], [703]));
@@ -110,6 +110,23 @@ final class DemandTest extends TestCase
         self::assertSame([1 => 3], Demand::boardsFromPieces([1 => 10.0], $positions));
     }
 
+    /** D-1763, Stefan 13.12. «Einzelschritt»: R6, R7, R8 on one position — 1 of 3 stays 1 part, no board complete yet. */
+    public function testOnePartOfThreeStaysOnePart(): void
+    {
+        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 1.0], 701 => ['part' => 2, 'pieces' => 1.0]], [703], bareBoard: self::BOARD);
+        $byId     = array_column(Demand::of([$assembly], self::POSITIONS, 2, [])[600], null, 'position');
+
+        self::assertSame(1.0, $byId[700]['fitted']);
+        self::assertSame(0, $byId[700]['boards']);
+        self::assertSame(0, Demand::boardsFitted(array_values($byId)));
+
+        $three = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 4.0], 701 => ['part' => 2, 'pieces' => 1.0]], [703], bareBoard: self::BOARD);
+        $rows  = Demand::of([$three], self::POSITIONS, 2, [])[600];
+
+        self::assertSame(1, Demand::boardsFitted($rows));
+        self::assertSame(4.0, array_column($rows, 'fitted', 'position')[700]);
+    }
+
     public function testCutLossAddsOnePerPiece(): void
     {
         $positions = [
@@ -136,7 +153,7 @@ final class DemandTest extends TestCase
      */
     public function testALeftOutMandatoryPositionIsNeitherNeededNorMissing(): void
     {
-        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'boards' => 2]], [701, 703], bareBoard: self::BOARD);
+        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 6.0]], [701, 703], bareBoard: self::BOARD);
         $rows     = Demand::of([$assembly], self::POSITIONS, 10, [self::BOARD => 10.0, 9001 => 30.0])[600];
         $socket   = $rows[2];
 
@@ -306,7 +323,7 @@ final class DemandTest extends TestCase
      */
     public function testAPositionFittedLaterBlocksNothingAndStaysOpen(): void
     {
-        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'boards' => 2]], [703], bareBoard: self::BOARD, later: [701]);
+        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 6.0]], [703], bareBoard: self::BOARD, later: [701]);
         $rows     = Demand::of([$assembly], self::POSITIONS, 2, [self::BOARD => 2.0, 9001 => 6.0])[600];
         $byId     = array_column($rows, null, 'position');
 

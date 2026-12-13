@@ -8,7 +8,7 @@ namespace TaxmodManufacturing\Core;
  * ```mermaid
  * flowchart LR
  *   O["orders"] -->|order_assemblies: part ids| A["assemblies"]
- *   A -->|assembly_fitted: part ids| F["fitted: position → boards"]
+ *   A -->|assembly_fitted: part ids| F["fitted: position → parts (D-1763)"]
  * ```
  *
  * @see https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/fertigung/konzept.md §2
@@ -68,7 +68,8 @@ final class BuildOrders
                 $position = (int) $fittings->first((int) $fitting, $s->field('fitting_position'));
 
                 if ($position > 0) {
-                    $fitted[$position] = ['part' => (int) $fitting, 'boards' => $count($fittings, (int) $fitting, 'fitting_boards')];
+                    // D-1763: the parts as entered, not boards.
+                    $fitted[$position] = ['part' => (int) $fitting, 'pieces' => max(0.0, (float) ($fittings->first((int) $fitting, $s->field('fitting_pieces')) ?? 0))];
                 }
             }
 

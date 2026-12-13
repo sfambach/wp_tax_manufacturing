@@ -2007,9 +2007,10 @@ final class ManufacturingService
         $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
         $list  = $this->assignedLists($built, $this->partsLists([$part->revision]))[$part->revision] ?? [];
         $all   = array_column($list, 'id');
+        // D-1763: the parts are stored as entered; whole boards only for the check «Fertig ≤ voll bestückt».
         $fitted = Demand::boardsFromPieces($pieces, $list);
         // His word 2026-11-15: any position of the list may be left out, not only an option.
-        $changes = (new OrderChanges($this->structure()))->updateAssembly($built, $assembly, $fitted, $unused, $all, $all, $tested, $done, $note, $today);
+        $changes = (new OrderChanges($this->structure()))->updateAssembly($built, $assembly, $pieces, $unused, $all, $all, $tested, $done, $note, $today, array_map('floatval', array_column($list, 'count', 'id')));
         $made    = $done === null ? 0 : $done - $part->done;
         // D-1598: positions of another variant drop out like a left-out one, but are never stored as «unused».
         // D-1652/D-1653: nor does one fitted later or delivered without.
@@ -3314,7 +3315,7 @@ final class ManufacturingService
      *
      * @param array<int, int> $fitted
      * @param list<int> $unused
-     * @param list<array{id: int, fitting: string}> $list
+     * @param list<array{id: int, count: float, fitting: string}> $list
      */
     private function boardsAfter(Assembly $part, array $fitted, array $unused, array $list): int
     {
@@ -3325,7 +3326,7 @@ final class ManufacturingService
                 continue;
             }
 
-            $counts[] = $fitted[$position['id']] ?? $part->fittedOn($position['id']);
+            $counts[] = $fitted[$position['id']] ?? $part->fittedOn($position['id'], (float) $position['count']);
         }
 
         // Live-Check 21.11. (88226): nothing to fit is fitted on every board (package assumption §4, 7); callers cap at the count.
