@@ -40,7 +40,7 @@ if (str_contains((string) file_get_contents(__DIR__ . '/../../src/Core/Staging.p
 
 // Stefan 13.12.: the reference designators (R1, R2 …) have their own column «Bestückung» right after the tick column, on the
 // material row; they no longer stand under the material's name.
-if (! preg_match("/\\[''\\],\\s*\\[__\\('Bestückung', 'taxmod-manufacturing'\\)\\],\\s*(?:\\/\\/[^\\n]*\\s*)*\\[__\\('Material'/u", $staging)
+if (! preg_match('/\[\'\'\],\s*\[\$syllables\(__\(\'Bestückung\', \'taxmod-manufacturing\'\)\)\],\s*(?:\/\/[^\n]*\s*)*\[\$syllables\(__\(\'Material\'/u', $staging)
     || ! str_contains($staging, "array_splice(\$rows[\$i], 1, 0, [\$i === \$from ? \$this->designators(") || str_contains($staging, "implode(', ', \$refs)) . '</span>')")) {
     $fail[] = 'Bestückungsbezeichnungen stehen nicht in eigener Spalte direkt nach dem Haken';
 }

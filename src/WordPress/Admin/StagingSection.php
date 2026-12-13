@@ -237,19 +237,26 @@ final class StagingSection
         }
 
         $num     = \Taxmod\WordPress\Draw\GridMarkup::NUMBER;
+        // e2e 13.12. (0.0.221, 1338 px: 672 px frame): the headers break at fixed syllables (soft hyphens) — the test browser has
+        // no hyphenation dictionary, so `hyphens: auto` left whole words and the table kept 874 px.
+        $syllables = static fn (string $label): string => str_replace(
+            ['Bestückung', 'Material', 'Lagerort', 'Gebinde', 'Reserviert', 'Bestand'],
+            ["Bestü\u{AD}ckung", "Mate\u{AD}rial", "Lager\u{AD}ort", "Ge\u{AD}binde", "Reser\u{AD}viert", "Be\u{AD}stand"],
+            $label
+        );
         $columns = [
             [''],
-            [__('Bestückung', 'taxmod-manufacturing')],
+            [$syllables(__('Bestückung', 'taxmod-manufacturing'))],
             // Stefan 20.11. 23:29 «eine eigene Spalte für Platz»: the material and where it lies, each in its own column.
-            [__('Material', 'taxmod-manufacturing')],
-            [__('Lagerort', 'taxmod-manufacturing')],
-            [__('Bedarf', 'taxmod-manufacturing'), $num],
-            [__('Im Gebinde', 'taxmod-manufacturing'), $num],
-            [__('Reserviert', 'taxmod-manufacturing'), $num],
-            [__('Fehlt', 'taxmod-manufacturing'), $num],
-            [__('Bestand am Ort', 'taxmod-manufacturing'), $num],
-            [__('Menge', 'taxmod-manufacturing')],
-            [__('Status', 'taxmod-manufacturing')],
+            [$syllables(__('Material', 'taxmod-manufacturing'))],
+            [$syllables(__('Lagerort', 'taxmod-manufacturing'))],
+            [$syllables(__('Bedarf', 'taxmod-manufacturing')), $num],
+            [$syllables(__('Im Gebinde', 'taxmod-manufacturing')), $num],
+            [$syllables(__('Reserviert', 'taxmod-manufacturing')), $num],
+            [$syllables(__('Fehlt', 'taxmod-manufacturing')), $num],
+            [$syllables(__('Bestand am Ort', 'taxmod-manufacturing')), $num],
+            [$syllables(__('Menge', 'taxmod-manufacturing'))],
+            [$syllables(__('Status', 'taxmod-manufacturing'))],
             [''],
         ];
 
