@@ -106,7 +106,13 @@ $call   = static fn (string $method, array $args): string => (string) (new Refle
 $_GET['auftrag'] = (string) $on;
 $detail = $call('detail', [[$order], $on]);
 unset($_GET['auftrag']);
-$pruefe(str_contains($detail, esc_html($back)) || str_contains($detail, $back), 'order page: «← In Planung» is there');
+// The step's dialog carries its id «taxmod-mf-back-<order>» (OrdersPage::dialogForm), whatever the opener's markup.
+$onPage = str_contains($detail, 'taxmod-mf-back-' . $on);
+$pruefe($onPage, 'order page: «← In Planung» is there');
+
+if (! $onPage) {
+    echo '       page: ' . strlen($detail) . ' bytes, «Planung» at: ' . substr(strip_tags((string) preg_replace('/\s+/', ' ', $detail)), 0, 400) . "\n";
+}
 
 $bulk = (array) (new ReflectionMethod(OrdersPage::class, 'bulkChoices'))->invoke($page, 'order_staging');
 $pruefe(isset($bulk[OrdersPage::BULK_BACK]) && str_contains((string) ((array) $bulk[OrdersPage::BULK_BACK])[0], OrdersPage::viewLabels()['order_planned']), 'bulk: «← In Planung» in the bar of «In Bereitstellung»');
