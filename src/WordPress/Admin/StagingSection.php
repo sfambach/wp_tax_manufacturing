@@ -237,17 +237,19 @@ final class StagingSection
         }
 
         $num     = \Taxmod\WordPress\Draw\GridMarkup::NUMBER;
+        // e2e 13.12. (0.0.221, 1338 px: 672 px frame): the headers break at fixed syllables (soft hyphens in the text) — the test
+        // browser has no hyphenation dictionary, so `hyphens: auto` left whole words and the table kept 874 px.
         $columns = [
             [''],
-            [__('Bestückung', 'taxmod-manufacturing')],
+            [__("Bestü\u{AD}ckung", 'taxmod-manufacturing')],
             // Stefan 20.11. 23:29 «eine eigene Spalte für Platz»: the material and where it lies, each in its own column.
-            [__('Material', 'taxmod-manufacturing')],
-            [__('Lagerort', 'taxmod-manufacturing')],
+            [__("Mate\u{AD}rial", 'taxmod-manufacturing')],
+            [__("Lager\u{AD}ort", 'taxmod-manufacturing')],
             [__('Bedarf', 'taxmod-manufacturing'), $num],
-            [__('Im Gebinde', 'taxmod-manufacturing'), $num],
-            [__('Reserviert', 'taxmod-manufacturing'), $num],
+            [__("Im Ge\u{AD}binde", 'taxmod-manufacturing'), $num],
+            [__("Reser\u{AD}viert", 'taxmod-manufacturing'), $num],
             [__('Fehlt', 'taxmod-manufacturing'), $num],
-            [__('Bestand am Ort', 'taxmod-manufacturing'), $num],
+            [__("Be\u{AD}stand am Ort", 'taxmod-manufacturing'), $num],
             [__('Menge', 'taxmod-manufacturing')],
             [__('Status', 'taxmod-manufacturing')],
             [''],
