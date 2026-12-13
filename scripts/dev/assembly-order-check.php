@@ -28,13 +28,13 @@ if ($body === '' || $loop === 0 || preg_match('/\$door->|ModelDoor::|->stock\(\)
     $fail[] = 'Bestück-Reihenfolge liest je Material aus dem Modell (CD-7)';
 }
 
-// Stefan 13.12. «nach Bauteilhöhe»: heights from the Feldkatalog element, fields per node, the amounts in one read for all materials.
+// Stefan 13.12. «nach Bauteilhöhe»: heights from the Feldkatalog element — its fields in one read, the amounts in one read; no model read in a loop, so the reads are the same for 1 and n nodes (CD-7).
 $start   = strpos($service, 'private function readHeights(');
 $heights = $start === false ? '' : substr($service, $start, (int) strpos($service, "\n    }\n", $start) - $start);
 
-if ($heights === '' || ! str_contains($heights, "find('nodes', 'height_element')") || ! str_contains($heights, 'foreach (array_unique($door->nodesOf($things)) as $node)')
+if ($heights === '' || ! str_contains($heights, "find('nodes', 'height_element')") || ! str_contains($heights, '$door->fieldsPointingAt($element)') || preg_match('/foreach[^\n]*\n[^}]*\$door->/', $heights) === 1
     || substr_count($heights, '$door->amountsOf(') !== 1 || ! str_contains($core, 'isset($heights[$thing]) ? 0 : 1, $heights[$thing] ?? 0.0')) {
-    $fail[] = 'innerhalb eines Rangs wird nicht nach Höhe sortiert (je Knoten Felder, eine Mengenabfrage)';
+    $fail[] = 'innerhalb eines Rangs wird nicht nach Höhe sortiert (Felder in einer Abfrage, eine Mengenabfrage)';
 }
 
 if (preg_match('/\b\d{5,}\b/', $core . $body) === 1 || preg_match("/'(SMD|THT|Bestückregeln)'/u", $core . $body) === 1) {

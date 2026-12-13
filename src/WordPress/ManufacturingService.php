@@ -4774,7 +4774,7 @@ final class ManufacturingService
      * of reads does not grow with the materials. Empty while the model has no such rules: the parts list's order stays.
      *
      * Stefan 13.12. «nach Bauteilhöhe»: with it, each material's height in the base unit where a field of the Feldkatalog element
-     * «Höhe» (role `height_element`) holds one — the fields of the materials' nodes read once per node, the amounts in one read.
+     * «Höhe» (role `height_element`) holds one — the fields pointing at it in one read, the amounts in one read.
      *
      * @param list<int> $things
      * @return array{0: array<int, int>, 1: array<int, float>} material → rank, material → height
@@ -4805,17 +4805,14 @@ final class ManufacturingService
             return [];
         }
 
-        $door   = ModelDoor::shared();
-        $fields = [];
+        $door = ModelDoor::shared();
 
-        // One read of fields per node the materials stand in (kept for the request), never per material.
-        foreach (array_unique($door->nodesOf($things)) as $node) {
-            foreach ($node > 0 ? $door->fields((int) $node) : [] as $relation => $field) {
-                if ($field['target'] === $element) {
-                    $fields[(int) $relation] = true;
-                }
-            }
+        // Every field pointing at the element, in one read (CD-7; Modeller #754) — never the fields node by node.
+        if (! method_exists($door, 'fieldsPointingAt')) {
+            return [];
         }
+
+        $fields = array_fill_keys($door->fieldsPointingAt($element), true);
 
         $out = [];
 
