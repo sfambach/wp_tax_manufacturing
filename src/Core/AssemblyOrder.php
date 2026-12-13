@@ -16,7 +16,7 @@ use Taxmod\Core\Rules\RuleBook;
  *   R["Bestückregeln + filters"] --> B["RuleBook::first per material"]
  *   P["material → nodes above it (read once)"] --> B
  *   B --> K["rank = position of the rule"]
- *   K --> S["stable sort: ranked first, by rank; the rest after, as before"]
+ *   K --> S["stable sort: ranked first, by rank; in a rank by height where filled; else as before"]
  * ```
  */
 final class AssemblyOrder
@@ -53,18 +53,19 @@ final class AssemblyOrder
     }
 
     /**
-     * Stable: ranked items first by rank, then the others; equal ranks keep their order. An item whose material is null (the
-     * board itself) stays in front.
+     * Stable: ranked items first by rank, then the others. Within one rank (and among the unranked) a material with a height comes
+     * first, lowest first (Stefan 13.12. «nach Bauteilhöhe»); without a height an item keeps its place in the parts list's order.
      *
      * @template T
-     * @param list<T>                $items
-     * @param \Closure(T): ?int      $thingOf
-     * @param array<int, int>        $ranks {@see self::ranks()}
+     * @param list<T>            $items
+     * @param \Closure(T): int   $thingOf
+     * @param array<int, int>    $ranks   {@see self::ranks()}
+     * @param array<int, float>  $heights material → height in the base unit, where filled
      * @return list<T>
      */
-    public static function sort(array $items, \Closure $thingOf, array $ranks): array
+    public static function sort(array $items, \Closure $thingOf, array $ranks, array $heights = []): array
     {
-        if ($ranks === []) {
+        if ($ranks === [] && $heights === []) {
             return array_values($items);
         }
 
@@ -72,11 +73,11 @@ final class AssemblyOrder
 
         foreach (array_values($items) as $i => $item) {
             $thing   = $thingOf($item);
-            $keyed[] = [$thing === null ? -1 : (isset($ranks[$thing]) ? 0 : 1), $thing === null ? 0 : ($ranks[$thing] ?? 0), $i, $item];
+            $keyed[] = [isset($ranks[$thing]) ? 0 : 1, $ranks[$thing] ?? 0, isset($heights[$thing]) ? 0 : 1, $heights[$thing] ?? 0.0, $i, $item];
         }
 
-        usort($keyed, static fn (array $a, array $b): int => [$a[0], $a[1], $a[2]] <=> [$b[0], $b[1], $b[2]]);
+        usort($keyed, static fn (array $a, array $b): int => array_slice($a, 0, 5) <=> array_slice($b, 0, 5));
 
-        return array_column($keyed, 3);
+        return array_column($keyed, 5);
     }
 }

@@ -1504,9 +1504,9 @@ final class OrdersPage
         $closed = $order->isClosed() || $order->step !== 'order_building';
         $a      = (string) $assembly->id;
         $grid   = [];
-        // D-1762: the same fitting order as staging and the pick list (Bestückregeln); the board itself stays first.
-        $rows   = AssemblyOrder::sort($rows, static fn (array $row): ?int => $row['position'] === 0 ? null : (int) $row['thing'],
-            $this->service->assemblyRanks(array_map(static fn (array $row): int => (int) $row['thing'], $rows)));
+        // D-1762: the same fitting order as staging and the pick list (Bestückregeln, then height).
+        $rows   = AssemblyOrder::sort($rows, static fn (array $row): int => (int) $row['thing'],
+            ...$this->service->assemblyOrder(array_map(static fn (array $row): int => (int) $row['thing'], $rows)));
 
         foreach ($rows as $row) {
             $position = (string) $row['position'];

@@ -52,7 +52,7 @@ final class ManufacturingService
     private static ?array $boxes = null;
 
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
-    /** @var array<string, array<int, int>> D-1762: the fitting ranks read in this request, by model state and materials */
+    /** @var array<string, array{0: array<int, int>, 1: array<int, float>}> D-1762: ranks and heights read in this request, by model state and materials */
     private static array $ranks = [];
     private static int $stockReadAt = -1;
 
@@ -4773,21 +4773,59 @@ final class ManufacturingService
      * the rules, their filters, the materials' nodes and values and the material tree once for all materials (CD-7) — the number
      * of reads does not grow with the materials. Empty while the model has no such rules: the parts list's order stays.
      *
+     * Stefan 13.12. «nach Bauteilhöhe»: with it, each material's height in the base unit where a field of the Feldkatalog element
+     * «Höhe» (role `height_element`) holds one — the fields of the materials' nodes read once per node, the amounts in one read.
+     *
      * @param list<int> $things
-     * @return array<int, int> material → rank
+     * @return array{0: array<int, int>, 1: array<int, float>} material → rank, material → height
      */
-    public function assemblyRanks(array $things): array
+    public function assemblyOrder(array $things): array
     {
         $things = array_values(array_unique(array_filter(array_map('intval', $things))));
 
         if ($things === [] || ! method_exists(ModelDoor::class, 'roles') || ! class_exists(\Taxmod\Core\Rules\RuleBook::class)) {
-            return [];
+            return [[], []];
         }
 
         // Staging and the fitting list of one page ask for the same materials: read once per request and model state.
         $key = ModelDoor::writes() . ':' . implode(',', $things);
 
-        return self::$ranks[$key] ??= $this->readAssemblyRanks($things);
+        return self::$ranks[$key] ??= [$this->readAssemblyRanks($things), $this->readHeights($things)];
+    }
+
+    /**
+     * @param list<int> $things
+     * @return array<int, float>
+     */
+    private function readHeights(array $things): array
+    {
+        $element = (int) (ModelDoor::roles()->find('nodes', 'height_element') ?? 0);
+
+        if ($element === 0) {
+            return [];
+        }
+
+        $door   = ModelDoor::shared();
+        $fields = [];
+
+        // One read of fields per node the materials stand in (kept for the request), never per material.
+        foreach (array_unique($door->nodesOf($things)) as $node) {
+            foreach ($node > 0 ? $door->fields((int) $node) : [] as $relation => $field) {
+                if ($field['target'] === $element) {
+                    $fields[(int) $relation] = true;
+                }
+            }
+        }
+
+        $out = [];
+
+        foreach ($fields === [] ? [] : $door->amountsOf($things, array_keys($fields)) as $thing => $amounts) {
+            if ($amounts !== []) {
+                $out[(int) $thing] = min($amounts);
+            }
+        }
+
+        return $out;
     }
 
     /**

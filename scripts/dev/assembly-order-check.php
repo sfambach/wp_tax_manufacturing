@@ -11,12 +11,12 @@ $core    = (string) file_get_contents($root . '/Core/AssemblyOrder.php');
 $fail    = [];
 
 foreach (['Bereitstellung/Druck' => $staging, 'Bestückungsliste' => $orders] as $where => $code) {
-    if (! preg_match('/AssemblyOrder::sort\(\$(lines|rows),[^;]*\$this->service->assemblyRanks\(/s', $code)) {
+    if (! preg_match('/AssemblyOrder::sort\(\$(lines|rows),[^;]*\.\.\.\$this->service->assemblyOrder\(/s', $code)) {
         $fail[] = $where . ' sortiert nicht mit der einen Bestück-Reihenfolge';
     }
 }
 
-if (! str_contains($core, 'if ($ranks === []) {' . "\n" . '            return array_values($items);')) {
+if (! str_contains($core, 'if ($ranks === [] && $heights === []) {' . "\n" . '            return array_values($items);')) {
     $fail[] = 'ohne Bestückregeln bleibt die Reihenfolge nicht wie sie war';
 }
 
@@ -28,8 +28,21 @@ if ($body === '' || $loop === 0 || preg_match('/\$door->|ModelDoor::|->stock\(\)
     $fail[] = 'Bestück-Reihenfolge liest je Material aus dem Modell (CD-7)';
 }
 
+// Stefan 13.12. «nach Bauteilhöhe»: heights from the Feldkatalog element, fields per node, the amounts in one read for all materials.
+$start   = strpos($service, 'private function readHeights(');
+$heights = $start === false ? '' : substr($service, $start, (int) strpos($service, "\n    }\n", $start) - $start);
+
+if ($heights === '' || ! str_contains($heights, "find('nodes', 'height_element')") || ! str_contains($heights, 'foreach (array_unique($door->nodesOf($things)) as $node)')
+    || substr_count($heights, '$door->amountsOf(') !== 1 || ! str_contains($core, 'isset($heights[$thing]) ? 0 : 1, $heights[$thing] ?? 0.0')) {
+    $fail[] = 'innerhalb eines Rangs wird nicht nach Höhe sortiert (je Knoten Felder, eine Mengenabfrage)';
+}
+
 if (preg_match('/\b\d{5,}\b/', $core . $body) === 1 || preg_match("/'(SMD|THT|Bestückregeln)'/u", $core . $body) === 1) {
     $fail[] = 'Bestück-Reihenfolge nennt Knoten-Ids oder Namen im Code';
+}
+
+if (preg_match('/\b\d{5,}\b/', $heights) === 1) {
+    $fail[] = 'Höhe nennt Ids im Code';
 }
 
 echo $fail === [] ? "ok\n" : implode("\n", $fail) . "\n";

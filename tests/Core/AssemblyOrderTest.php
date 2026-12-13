@@ -45,13 +45,21 @@ final class AssemblyOrderTest extends TestCase
         self::assertSame($items, AssemblyOrder::sort($items, static fn (array $i): int => $i['thing'], []));
     }
 
-    /** Ranked first by rank, the rest after in their order, equal ranks keep theirs; the board (null) stays in front. */
-    public function testSortIsStableAndKeepsTheBoardFirst(): void
+    /** Ranked first by rank, the rest after in their order, equal ranks keep theirs. */
+    public function testSortIsStable(): void
     {
-        $items = [['thing' => 7], ['thing' => null], ['thing' => 1], ['thing' => 8], ['thing' => 2], ['thing' => 3]];
-        $ranks = [1 => 50, 2 => 10, 3 => 50];
-        $out   = AssemblyOrder::sort($items, static fn (array $i): ?int => $i['thing'], $ranks);
+        $items = [['thing' => 7], ['thing' => 1], ['thing' => 8], ['thing' => 2], ['thing' => 3]];
+        $out   = AssemblyOrder::sort($items, static fn (array $i): int => $i['thing'], [1 => 50, 2 => 10, 3 => 50]);
 
-        self::assertSame([null, 2, 1, 3, 7, 8], array_column($out, 'thing'));
+        self::assertSame([2, 1, 3, 7, 8], array_column($out, 'thing'));
+    }
+
+    /** Stefan 13.12. «nach Bauteilhöhe»: within a rank the lowest first, those without a height after, as before. */
+    public function testWithinARankLowestFirst(): void
+    {
+        $items = [['thing' => 1], ['thing' => 2], ['thing' => 3], ['thing' => 4]];
+        $out   = AssemblyOrder::sort($items, static fn (array $i): int => $i['thing'], [1 => 10, 2 => 10, 3 => 10], [2 => 0.011, 3 => 0.004]);
+
+        self::assertSame([3, 2, 1, 4], array_column($out, 'thing'));
     }
 }
