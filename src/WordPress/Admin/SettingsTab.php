@@ -125,6 +125,10 @@ final class SettingsTab
             'control' => ListPage::field(InputKind::Line, 'taxmod_production_consumables', self::settings()->consumables, ['id' => 'taxmod-production-consumables', 'size' => 60]),
             'hint' => __('Erscheint im Angebotstext beim Verbrauchsmaterial (Platzhalter {verbrauch_inhalt}).', 'taxmod-manufacturing')];
 
+        $rows[] = ['label' => __('Planung überspringen', 'taxmod-manufacturing'), 'for' => '',
+            'control' => ListPage::field(InputKind::Switch, 'taxmod_production_skip_planning', self::settings()->skipPlanning ? '1' : '0'),
+            'hint' => __('Ein neuer Auftrag startet direkt in «In Bereitstellung»; Stück, Gebinde und Baupläne wählst du im Dialog «Neuer Auftrag». Zum Ändern geht «← In Planung» weiter.', 'taxmod-manufacturing')];
+
         $stock = class_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class) && method_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class, 'url')
             // Nacht-Review 12.12. (fertigung-a 12): through the renderer, which decides the tab (D-1680).
             ? ' ' . OrdersPage::linkTo(\TaxmodStock\WordPress\Admin\SettingsPage::url(), __('Zu den Grundeinstellungen des Lagers', 'taxmod-manufacturing'))
@@ -157,7 +161,8 @@ final class SettingsTab
             update_option(self::OPTION, ProductionSettings::fromRows(array_values($channels), array_values($days), absint($post['taxmod_production_label'] ?? 0),
                 $amount((string) ($post['taxmod_production_wage'] ?? '')), $amount((string) ($post['taxmod_production_setup'] ?? '')),
                 $amount((string) ($post['taxmod_production_joint_rate'] ?? '')), $amount((string) ($post['taxmod_production_joint_minimum'] ?? '')),
-                isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null)->toArray(), false);
+                isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null,
+                isset($post['taxmod_production_skip_planning']) ? (string) $post['taxmod_production_skip_planning'] === '1' : self::settings()->skipPlanning)->toArray(), false);
         } catch (ManufacturingError $e) {
             $message = $e->reason === 'not_an_amount'
                 /* translators: %s: the setting and the value given */

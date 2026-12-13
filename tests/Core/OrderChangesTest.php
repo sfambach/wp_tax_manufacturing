@@ -96,6 +96,17 @@ final class OrderChangesTest extends TestCase
         self::assertSame([[62, 310], [-1, 320]], array_map(static fn (Assembly $a): array => [$a->id, $a->revision], $preview->assemblies));
     }
 
+    /** Stefan 13.12.2026 «Planung überspringen»: the new order starts in «Bereitstellung»; a model without it keeps «Planung». */
+    public function testSkipPlanningStartsInStaging(): void
+    {
+        self::assertSame('44', (new OrderChanges($this->s()))->create(100, [305], '1', null, 'x', false, true)[1]['values']['22']);
+        self::assertSame('40', (new OrderChanges($this->s()))->create(100, [305], '1', null, 'x')[1]['values']['22']);
+
+        $raw = self::S;
+        unset($raw['values']['order_staging']);
+        self::assertSame('40', (new OrderChanges(Structure::fromArray($raw)))->create(100, [305], '1', null, 'x', false, true)[1]['values']['22']);
+    }
+
     public function testProjectWithoutBoardsIsRefused(): void
     {
         $this->expectException(ManufacturingError::class);
