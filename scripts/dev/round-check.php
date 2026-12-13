@@ -110,7 +110,7 @@ $stock->bookInventory([new InventoryRow($lang, null, '__E40 Leiste 2×20 rund', 
 $service = new ManufacturingService();
 $order   = $service->create($project, '1', $box, '__E40 Auftrag');
 
-if ($service->structure()->hasValue('order_staging')) {
+if ($service->structure()->hasValue('order_staging') && $service->order($order)->step === 'order_planned') {
     $service->setStep($order, 'order_staging', $today);
 }
 
