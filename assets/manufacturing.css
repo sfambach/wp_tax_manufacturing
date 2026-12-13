@@ -15,6 +15,8 @@
 .taxmod-mf-staging.striped > tbody > tr { background-color: transparent; }
 .taxmod-mf-staging.striped > tbody > tr:has(.taxmod-mf-band) { background-color: #f6f7f7; }
 .taxmod-mf-staging td:first-child { width: 2em; }
+.taxmod-mf-staging .taxmod-mf-refs { font-weight: 600; }
+.taxmod-mf-staging > tbody > tr > td:nth-child(2) { min-width: 4em; max-width: 12em; overflow-wrap: anywhere; }
 /* Live-Check 38: a wide pick list scrolls in its frame; the headers wrap, the row buttons stay at the right edge. */
 .taxmod-mf-staging-frame { max-width: 100%; overflow-x: auto; }
 .taxmod-mf-staging > thead th, .taxmod-mf-staging > thead th.is-number { white-space: normal; }

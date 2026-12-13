@@ -190,7 +190,7 @@ final class StagingSection
 
         foreach ($lines as $band => $line) {
             $from   = count($rows);
-            $rows[] = $this->materialRow($order, $line, $labels, $refs[$line['thing']] ?? [], $first[$line['thing']] ?? 0, $base);
+            $rows[] = $this->materialRow($order, $line, $labels, $first[$line['thing']] ?? 0, $base);
 
             foreach ([...$line['sources'], ...($taken[$line['thing']] ?? [])] as $source) {
                 $rows[] = $this->sourceRow($order, $source, $labels, $piece[$line['thing']] ?? 0, $line['thing'], $pieces[$line['thing']] ?? []);
@@ -223,6 +223,12 @@ final class StagingSection
                 }
             }
 
+            // Stefan 13.12. «Spalte für die Bezeichnungen auf der Platine … ganz vorne»: R1, R2 … in their own first column,
+            // on the material's row only; its places below leave it empty.
+            for ($i = $from; $i < count($rows); $i++) {
+                array_splice($rows[$i], 1, 0, [$i === $from ? $this->designators($refs[$line['thing']] ?? []) : '']);
+            }
+
             // Stefan 20.11. 20:57 «die Bestandszeilen immer in der gleichen Farbe wie die Position»: the stripes go per material
             // with its places, not per row; every other group carries the band mark the stylesheet colours.
             for ($i = $from; $band % 2 === 1 && $i < count($rows); $i++) {
@@ -233,6 +239,7 @@ final class StagingSection
         $num     = \Taxmod\WordPress\Draw\GridMarkup::NUMBER;
         $columns = [
             [''],
+            [__('Bestückung', 'taxmod-manufacturing')],
             // Stefan 20.11. 23:29 «eine eigene Spalte für Platz»: the material and where it lies, each in its own column.
             [__('Material', 'taxmod-manufacturing')],
             [__('Lagerort', 'taxmod-manufacturing')],
@@ -357,7 +364,13 @@ final class StagingSection
         return $parts === [] ? '' : '<br><span class="description">' . sprintf(esc_html__('im Gebinde, aber zugewiesen: %s', 'taxmod-manufacturing'), implode(', ', $parts)) . '</span>';
     }
 
-    private function materialRow(BuildOrder $order, array $line, array $labels, array $refs, int $position, array $base): array
+    /** @param list<string> $refs the material's reference designators (R1, R2 …) */
+    private function designators(array $refs): string
+    {
+        return $refs === [] ? '' : '<span class="taxmod-mf-refs">' . esc_html(implode(', ', $refs)) . '</span>';
+    }
+
+    private function materialRow(BuildOrder $order, array $line, array $labels, int $position, array $base): array
     {
         $covered = $line['missing'] <= 1e-9;
         $status  = $line['needed'] <= 0.0
@@ -368,7 +381,7 @@ final class StagingSection
             $this->deferTick($line['thing']),
             // Live-Check 37 (1137 px): the note why the box lacks it stands under the material, where text wraps; in the number
             // column it widened the table past the screen and pushed the row buttons out of sight.
-            '<strong>' . $this->part($this->bomPieces[$line['thing']] ?? $line['thing'], $labels, $order) . '</strong>' . ($refs === [] ? '' : ' <span class="description">' . esc_html(implode(', ', $refs)) . '</span>')
+            '<strong>' . $this->part($this->bomPieces[$line['thing']] ?? $line['thing'], $labels, $order) . '</strong>'
                 . $this->fromStrip($line['thing'], $labels, $order)
                 . (isset($this->alternativeOf[$line['thing']]) ? '<br><span class="description">' . sprintf(
                     /* translators: %s: the parts list's material */
