@@ -62,4 +62,14 @@ final class AssemblyOrderTest extends TestCase
 
         self::assertSame([3, 2, 1, 4], array_column($out, 'thing'));
     }
+
+    /** e2e 13.12.: the bare board stays the first line, whatever the rules say — with rules and without. */
+    public function testTheBoardStaysFirst(): void
+    {
+        $items = [['thing' => 1], ['thing' => 2], ['thing' => 9], ['thing' => 3]];
+        $thing = static fn (array $i): int => $i['thing'];
+
+        self::assertSame([9, 2, 1, 3], array_column(AssemblyOrder::sort($items, $thing, [1 => 20, 2 => 10], [], [9]), 'thing'));
+        self::assertSame([9, 1, 2, 3], array_column(AssemblyOrder::sort($items, $thing, [], [], [9]), 'thing'));
+    }
 }
