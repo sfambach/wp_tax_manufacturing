@@ -111,6 +111,13 @@ final class Plugin
             }
         });
 
+        // D-1763: the fitted counts stored as boards become parts once, on the first admin page of someone who may manufacture (CD-5).
+        add_action('admin_init', static function (): void {
+            if (current_user_can(ManufacturingRights::MANUFACTURE) && get_option(ManufacturingService::PIECES_OPTION, '') === '') {
+                (new ManufacturingService())->migrateFittedToPieces();
+            }
+        });
+
         // D-1629: the modeller's time entries ask the module which kind of time an order takes now, and which rows its block shows.
         add_filter('taxmod_record_status', static fn (mixed $given, mixed $record): mixed => (new ManufacturingService())->recordStatus($given, (int) $record), 10, 2);
         add_filter('taxmod_time_kinds', static fn (mixed $given, mixed $record): mixed => (new ManufacturingService())->timeKinds($given, (int) $record), 10, 2);
