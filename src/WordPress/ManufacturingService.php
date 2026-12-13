@@ -3733,7 +3733,12 @@ final class ManufacturingService
             throw ManufacturingError::testsOpen($order);
         }
 
-        $this->modelWrite((new OrderChanges($this->structure()))->setStep($built, $to, $today, $missing, $reason));
+        $changes = (new OrderChanges($this->structure()))->setStep($built, $to, $today, $missing, $reason);
+
+        // Stefan 13.12.2026: «→ Bereitstellung» of an order already there writes nothing.
+        if ($changes !== []) {
+            $this->modelWrite($changes);
+        }
     }
 
     /**
@@ -4315,7 +4320,7 @@ final class ManufacturingService
         $this->modelWrite((new OrderChanges($this->structure()))->setBoards($built, $revisions, $this->boardsOfRevisions(array_values(array_unique([...$have, ...$revisions])))));
     }
 
-    /** D-1300: count in any step before the order is closed, revision while it is «Angelegt» (D-1373). */
+    /** D-1300: count in any step before the order is closed, revision in the first step (D-1373; Bereitstellung, Stefan 13.12.2026). */
     public function setHead(int $order, string $count, ?int $revision, ?string $due = null): void
     {
         $this->modelWrite((new OrderChanges($this->structure()))->setHead($this->order($order), $count, $revision, $due));

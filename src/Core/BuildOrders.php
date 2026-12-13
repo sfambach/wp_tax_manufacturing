@@ -99,7 +99,8 @@ final class BuildOrders
             (string) ($orders->first($id, $s->field('label')) ?? '#' . $id),
             (int) $orders->first($id, $s->field('order_project')),
             max(1, (int) ($orders->first($id, $s->field('order_count')) ?? 1)),
-            $s->stepOf($orders->first($id, $s->field('order_status')), Structure::PROCESS) ?? 'order_planned',
+            // Stefan 13.12.2026: an old «In Planung» is read as the first step, «Bereitstellung» where the model has it.
+            ($step = $s->stepOf($orders->first($id, $s->field('order_status')), Structure::PROCESS) ?? 'order_planned') === 'order_planned' ? $s->firstStep() : $step,
             $box > 0 ? $box : null,
             $optional('order_started'),
             $optional('order_finished'),

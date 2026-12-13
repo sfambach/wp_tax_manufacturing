@@ -113,7 +113,7 @@ try {
     $pruefe($e->reason === 'stock_refused' && str_contains($e->detail, 'Gebinde'), 'the row refuses «In Bau» without a box: ' . $e->detail);
 }
 
-$back    = ['tab' => 'order_planned'];
+$back    = ['tab' => 'order_staging'];
 $message = (new ReflectionMethod(OrderActions::class, 'stepBulk'))->invokeArgs($actions, [OrdersPage::BULK_BUILDING, [$boxless], $today, &$back]);
 $back    = (array) $back;
 $pruefe($message === 'stepped_short', 'the bulk answer names a refusal: ' . $message);

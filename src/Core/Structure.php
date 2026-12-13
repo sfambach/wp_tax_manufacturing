@@ -185,6 +185,21 @@ final class Structure
     }
 
     /**
+     * Stefan 13.12.2026: «In Planung» falls away where the model has «Bereitstellung» — everything is set in the dialog that
+     * creates the order, so an order starts in «Bereitstellung»; an old «In Planung» reads as «Bereitstellung».
+     */
+    public function firstStep(): string
+    {
+        return $this->hasValue('order_staging') ? 'order_staging' : 'order_planned';
+    }
+
+    /** The steps in which count, box, plans and options are still changed: the first step, and an old «In Planung». */
+    public function isOpenStep(string $step): bool
+    {
+        return in_array($step, ['order_planned', $this->firstStep()], true);
+    }
+
+    /**
      * The step key a stored value id stands for, or null when it is none of these.
      *
      * @param list<string> $steps {@see ORDER_STEPS} or {@see ASSEMBLY_STEPS}

@@ -950,9 +950,15 @@ final class OrderActions
         $sameRevision = ($revision === 0 || count($built->assemblies) !== 1 || $built->assemblies[0]->revision === $revision)
             && ($plans === null || (array_diff($have, $plans) === [] && array_diff($plans, $have) === []));
 
+        // Stefan 13.12.2026: in «Bereitstellung» the box changes once its reservations are given free — never silently
+        // (Prüftor 21.11., as for the plans): «Reservierungen freigeben» first. Asked before anything is written.
+        if ($built->step === 'order_staging' && isset($_POST['box']) && absint($_POST['box']) !== (int) $built->box && $this->service->reservationRows($order) !== []) {
+            throw ManufacturingError::boxReserved($order);
+        }
+
         // Review F11, D-1410: one 💾 is one change, with one number to take it back.
         $answer = \Taxmod\WordPress\ModelDoor::inAct(function () use ($order, $built, $revision, $sameRevision, $today, $plans): void {
-            if ($plans !== null && $built->step === 'order_planned') {
+            if ($plans !== null && $this->service->structure()->isOpenStep($built->step)) {
                 $this->service->setBoards($order, $plans);
             }
 
@@ -988,8 +994,10 @@ final class OrderActions
 
     private function saveHead(int $order, BuildOrder $built, int $revision, bool $sameRevision, string $today): void
     {
-        // Stefan 30.11. 20:04: count and box are set while planning only; later the head sends the due date alone.
-        $planned = $built->step === 'order_planned';
+        // Stefan 30.11. 20:04: count and box are set in the first step only; later the head sends the due date alone.
+        // Stefan 13.12.2026: «In Planung» fell away, the first step is «Bereitstellung».
+        $planned = $this->service->structure()->isOpenStep($built->step);
+        $newBox  = $planned && isset($_POST['box']) && absint($_POST['box']) !== (int) $built->box;
 
         if (! $built->isClosed() && (isset($_POST['count']) || isset($_POST['due']))) {
             $due      = isset($_POST['due']) ? sanitize_text_field(wp_unslash((string) $_POST['due'])) : null;
@@ -1004,7 +1012,7 @@ final class OrderActions
             }
         }
 
-        if ($planned && isset($_POST['box']) && absint($_POST['box']) !== (int) $built->box) {
+        if ($newBox) {
             $this->service->setBox($order, absint($_POST['box']));
         }
 
@@ -1089,8 +1097,13 @@ final class OrderActions
     private function stepBack(int $order, array &$back): string
     {
         // His report 16.11.: back at «Angelegt» nothing stays reserved for the order; the box keeps what was moved (D-1384).
-        $this->backOne($this->service->order($order));
+        $built = $this->service->order($order);
+        $this->backOne($built);
         $this->backToPage($order, $back);
+
+        if ($built->step === 'order_staging') {
+            return 'released_all';
+        }
 
         return 'stepped_back';
     }
@@ -1283,14 +1296,21 @@ final class OrderActions
         return 'finished_all_bulk';
     }
 
-    /** Back to «Planung»: the order's reservations are given free; the box keeps what was moved (D-1384). */
+    /**
+     * One step back. Stefan 13.12.2026: «Bereitstellung» is the first step — its way back gives the order's reservations free
+     * («Reservierungen freigeben»), the box keeps what was moved (D-1384).
+     */
     private function backOne(BuildOrder $order): void
     {
-        $this->service->stepBack($order->id);
+        if ($order->step === 'order_staging') {
+            if ($this->service->canRelease()) {
+                $this->service->release($order->id, null);
+            }
 
-        if ($order->step === 'order_staging' && $this->service->canRelease()) {
-            $this->service->release($order->id, null);
+            return;
         }
+
+        $this->service->stepBack($order->id);
     }
 
     /** @param array<string, string|int> $back */

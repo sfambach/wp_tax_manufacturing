@@ -69,10 +69,13 @@ final class Plugin
             $pages  = is_array($pages) ? $pages : [];
             // His word 2026-11-14: one menu point per arrow of the process bar, in its order, named like the arrow.
             $labels = OrdersPage::viewLabels();
-            $fails  = (new ManufacturingService())->canFail();
+            $service = new ManufacturingService();
+            $fails   = $service->canFail();
+            // Stefan 13.12.2026: «In Planung» fell away where the model has «Bereitstellung».
+            $staging = $service->structure()->hasValue('order_staging');
 
             foreach (OrdersPage::VIEWS as $view => $slug) {
-                if ($view === 'order_failed' && ! $fails) {
+                if (($view === 'order_failed' && ! $fails) || ($view === 'order_planned' && $staging)) {
                     continue;
                 }
 

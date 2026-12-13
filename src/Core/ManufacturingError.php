@@ -76,6 +76,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('boards_reserved', (string) $order);
     }
 
+    /** Stefan 13.12.2026: in «Bereitstellung» the box changes only without reservations; they are given free first, never silently. */
+    public static function boxReserved(int $order): self
+    {
+        return new self('box_reserved', (string) $order);
+    }
+
     /** D-1373: a step back only until the first booking; after it, back is «Storno». */
     public static function noStepBack(int $order): self
     {

@@ -80,7 +80,7 @@ final class OrderChanges
             (string) $s->field('label')            => $title,
             (string) $s->field('order_project')    => (string) $project,
             (string) $s->field('order_count')      => (string) (int) $count,
-            (string) $s->field('order_status')     => (string) $s->value('order_planned'),
+            (string) $s->field('order_status')     => (string) $s->value($s->firstStep()),
             (string) $s->field('order_assemblies') => $parts,
         ];
 
@@ -291,8 +291,13 @@ final class OrderChanges
     public function setStep(BuildOrder $order, string $to, string $today, int $missing = 0, string $reason = ''): array
     {
         if ($to === 'order_staging') {
-            if ($order->step !== 'order_planned' || ! $this->s->hasValue('order_staging')) {
+            if (! $this->s->hasValue('order_staging') || ! in_array($order->step, ['order_planned', 'order_staging'], true)) {
                 throw ManufacturingError::unknownStatus($to);
+            }
+
+            // Stefan 13.12.2026: an order starts in «Bereitstellung»; the old step there is nothing to do.
+            if ($order->step === 'order_staging') {
+                return [];
             }
 
             return [['op' => 'set_values', 'record' => (string) $order->id, 'values' => $this->stepValues('order_staging', null, null)]];
@@ -354,7 +359,7 @@ final class OrderChanges
             }
 
             $started = array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'boards')) !== []) !== [];
-            return [['op' => 'set_values', 'record' => (string) $order->id, 'values' => $this->stepValues($started ? 'order_building' : 'order_planned', null, '')]];
+            return [['op' => 'set_values', 'record' => (string) $order->id, 'values' => $this->stepValues($started ? 'order_building' : $this->s->firstStep(), null, '')]];
         }
 
         throw ManufacturingError::unknownStatus($to);
@@ -362,7 +367,7 @@ final class OrderChanges
 
     /**
      * D-1300: the count may rise and fall in any step before the order is closed, never below the finished boards; the board's
-     * revision (D-1373) only while it is «Angelegt» — one revision per order for now, so a new one replaces that of an order
+     * revision (D-1373) only in the first step (Bereitstellung, Stefan 13.12.2026) — one revision per order for now, so a new one replaces that of an order
      * with a single assembly.
      *
      * @return list<array<string, mixed>>
@@ -396,7 +401,7 @@ final class OrderChanges
 
         $changes = [['op' => 'set_values', 'record' => (string) $order->id, 'values' => $values]];
 
-        if ($order->step === 'order_planned' && $revision !== null && count($order->assemblies) === 1 && $order->assemblies[0]->revision !== $revision) {
+        if ($this->s->isOpenStep($order->step) && $revision !== null && count($order->assemblies) === 1 && $order->assemblies[0]->revision !== $revision) {
             $changes[] = ['op' => 'set_values', 'record' => (string) $order->assemblies[0]->id, 'values' => [(string) $this->s->field('assembly_revision') => (string) $revision]];
         }
 
@@ -406,7 +411,7 @@ final class OrderChanges
     /**
      * Stefan 21.11. 10:34 «Baupläne hinzufügen, entfernen»: the order builds exactly these plans. A plan it gains is a new
      * assembly, one it drops is removed; another revision of a board it already builds keeps that assembly and changes its
-     * revision (D-1373). Only while planned, and never down to no plan.
+     * revision (D-1373). Only in the first step (Bereitstellung, Stefan 13.12.2026), and never down to no plan.
      *
      * @param list<int>       $revisions the plans chosen
      * @param array<int, int> $boardOf   revision → its board
@@ -414,7 +419,7 @@ final class OrderChanges
      */
     public function setBoards(BuildOrder $order, array $revisions, array $boardOf): array
     {
-        if ($order->step !== 'order_planned') {
+        if (! $this->s->isOpenStep($order->step)) {
             throw ManufacturingError::boardsFixed($order->id);
         }
 
@@ -461,7 +466,7 @@ final class OrderChanges
     }
 
     /**
-     * D-1373: one step back — «Bereitstellung» to «Angelegt», «In Fertigung» to the step before while nothing is fitted yet.
+     * D-1373: one step back — «In Fertigung» to the step before while nothing is fitted yet.
      *
      * @return list<array<string, mixed>>
      */
@@ -469,8 +474,8 @@ final class OrderChanges
     {
         $fitted = array_filter($order->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'boards')) !== []) !== [];
         $to     = match ($order->step) {
-            'order_staging'  => 'order_planned',
-            'order_building' => $fitted ? null : ($this->s->hasValue('order_staging') ? 'order_staging' : 'order_planned'),
+            // Stefan 13.12.2026: no «In Planung» before «Bereitstellung» any more; there the way back is «Reservierungen freigeben».
+            'order_building' => $fitted ? null : $this->s->firstStep(),
             default          => null,
         };
 

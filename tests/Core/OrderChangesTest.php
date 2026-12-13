@@ -53,7 +53,8 @@ final class OrderChangesTest extends TestCase
 
         self::assertSame(['op' => 'create_record', 'ref' => 'auftrag', 'node' => 5], $list[0]);
         self::assertSame('3', $values['21']);
-        self::assertSame('40', $values['22']);
+        // Stefan 13.12.2026: no «In Planung» — a new order starts in «Bereitstellung».
+        self::assertSame('44', $values['22']);
         self::assertSame([['30' => '305', '31' => '50'], ['30' => '310', '31' => '50']], array_values($values['23']));
     }
 
@@ -71,13 +72,16 @@ final class OrderChangesTest extends TestCase
         self::assertSame([], (new OrderChanges($this->s()))->setBoards($order, [305, 310], []));
     }
 
-    public function testThePlansStayOnceTheOrderLeftPlanningOrWhenNoneIsLeft(): void
+    public function testThePlansStayOnceTheOrderIsInBuildingOrWhenNoneIsLeft(): void
     {
-        $changes = new OrderChanges($this->s());
-        $staged  = new BuildOrder(9, 'A', 100, 1, 'order_staging', null, null, null, [new Assembly(61, 305, [], [])]);
-        $planned = new BuildOrder(9, 'A', 100, 1, 'order_planned', null, null, null, [new Assembly(61, 305, [], [])]);
+        $changes  = new OrderChanges($this->s());
+        $building = new BuildOrder(9, 'A', 100, 1, 'order_building', null, null, null, [new Assembly(61, 305, [], [])]);
+        $staged   = new BuildOrder(9, 'A', 100, 1, 'order_staging', null, null, null, [new Assembly(61, 305, [], [])]);
 
-        foreach ([[$staged, [306]], [$planned, []]] as [$order, $revisions]) {
+        // Stefan 13.12.2026: in «Bereitstellung» the plans are still changed.
+        self::assertSame([['op' => 'set_values', 'record' => '61', 'values' => ['30' => '306']]], $changes->setBoards($staged, [306], [305 => 200, 306 => 200]));
+
+        foreach ([[$building, [306]], [$staged, []]] as [$order, $revisions]) {
             try {
                 $changes->setBoards($order, $revisions, []);
                 self::fail('refused');
@@ -212,7 +216,7 @@ final class OrderChangesTest extends TestCase
         unset($raw['values']['order_test']);
         $plain = new OrderChanges(Structure::fromArray($raw));
         self::assertSame(['22' => '41', '25' => ''], $plain->setStep($this->order('42', [[[700 => 3], 3]]), 'reopen', '2026-11-04')[0]['values']);
-        self::assertSame(['22' => '40', '25' => ''], (new OrderChanges($this->s()))->setStep($this->order('43', [[[], 0]]), 'reopen', '2026-11-04')[0]['values']);
+        self::assertSame(['22' => '44', '25' => ''], (new OrderChanges($this->s()))->setStep($this->order('43', [[[], 0]]), 'reopen', '2026-11-04')[0]['values']);
     }
 
     /** Nacht-Review 12.12., A9: «Wieder aufnehmen» is refused for an order that has not ended — its step stays as it is. */
@@ -397,10 +401,33 @@ final class OrderChangesTest extends TestCase
     {
         $changes = new OrderChanges($this->s());
 
-        self::assertSame(['22' => '40'], $changes->stepBack($this->order('44', [[[], 0]]))[0]['values']);
         self::assertSame(['22' => '44'], $changes->stepBack($this->order('41', [[[], 0]]))[0]['values']);
 
-        $this->expectException(ManufacturingError::class);
-        $changes->stepBack($this->order('41', [[[700 => 1], 0]]));
+        // Stefan 13.12.2026: «Bereitstellung» is the first step; its way back is «Reservierungen freigeben», not a step.
+        foreach ([$this->order('44', [[[], 0]]), $this->order('41', [[[700 => 1], 0]])] as $order) {
+            try {
+                $changes->stepBack($order);
+                self::fail('no step back');
+            } catch (ManufacturingError $e) {
+                self::assertSame('no_step_back', $e->reason);
+            }
+        }
+    }
+
+    /** Stefan 13.12.2026: an old «In Planung» reads as «Bereitstellung»; «→ Bereitstellung» there changes nothing. */
+    public function testAnOldPlannedOrderReadsAsStaging(): void
+    {
+        $order = $this->order('40', [[[], 0]]);
+
+        self::assertSame('order_staging', $order->step);
+        self::assertSame([], (new OrderChanges($this->s()))->setStep($order, 'order_staging', '2026-12-13'));
+
+        $values = self::S['values'];
+        unset($values['order_staging']);
+        $withoutStaging = Structure::fromArray(['values' => $values] + self::S);
+
+        self::assertSame('order_planned', $withoutStaging->firstStep());
+        self::assertTrue($this->s()->isOpenStep('order_planned'));
+        self::assertFalse($this->s()->isOpenStep('order_building'));
     }
 }

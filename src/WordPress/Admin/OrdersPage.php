@@ -280,8 +280,8 @@ final class OrdersPage
         $name  = self::viewLabels();
         $steps = array_values(array_filter([
             ['boxes', $name['boxes'], count($this->projects)],
-            ['order_planned', $name['order_planned'], $in('order_planned')],
-            $this->service->structure()->hasValue('order_staging') ? ['order_staging', $name['order_staging'], $in('order_staging')] : null,
+            // Stefan 13.12.2026: «In Planung» fell away where the model has «Bereitstellung»; an order starts there.
+            $this->service->structure()->hasValue('order_staging') ? ['order_staging', $name['order_staging'], $in('order_staging')] : ['order_planned', $name['order_planned'], $in('order_planned')],
             ['order_building', $name['order_building'], $in('order_building')],
             $this->service->structure()->hasValue('order_test')
                 ? [['order_test', $name['order_test'], $in('order_test')], ['order_rework', $name['order_rework'], count(array_filter($orders, fn (BuildOrder $o): bool => $this->inTab($o, 'order_rework')))]]
@@ -393,7 +393,7 @@ final class OrdersPage
 
         $order     = Positions::derive($found[0], $lots);
         // D-1551: a plan chosen and not yet saved is shown — the positions below follow the choice (Stefan 21.11. 10:34).
-        $order     = $order->step === 'order_planned' && isset($_GET['taxmod_chosen']) ? $order->withRevisions($this->chosenPlans($order)) : $order;
+        $order     = $this->service->structure()->isOpenStep($order->step) && isset($_GET['taxmod_chosen']) ? $order->withRevisions($this->chosenPlans($order)) : $order;
         $counts    = Positions::counts($order, $lots);
         // Nacht-Review 12.12. (fertigung-a 6): opened from «Projekte» or by a bare link, «← Aufträge» leads to the list of the
         // order's step, not to the projects.
@@ -416,8 +416,7 @@ final class OrdersPage
         $started = in_array($order->step, ['order_building', 'order_test', 'order_done'], true) || ($order->step === 'order_cancelled' && $order->started !== null);
         $form    = 'taxmod-mf-step-' . $order->id;
         $steps   = array_values(array_filter([
-            ['order_planned', $name['order_planned']],
-            $staging ? ['order_staging', $name['order_staging']] : null,
+            $staging ? ['order_staging', $name['order_staging']] : ['order_planned', $name['order_planned']],
             ['order_building', $name['order_building']],
             $this->service->structure()->hasValue('order_test') ? [['order_test', $name['order_test']], ['order_rework', $name['order_rework']]] : null,
             array_values(array_filter([['order_done', $name['order_done']], $this->service->canFail() ? ['order_failed', $name['order_failed']] : null, $order->step === 'order_cancelled' ? ['order_cancelled', $name['cancelled']] : null])),
@@ -425,7 +424,6 @@ final class OrdersPage
 
         // D-1376: the step back while nothing is fitted; else the left place leads to the list.
         $previous = match (true) {
-            $order->step === 'order_staging'                => 'order_planned',
             $order->step === 'order_building' && ! $fitted => $staging ? 'order_staging' : 'order_planned',
             default                                         => '',
         };
@@ -449,13 +447,14 @@ final class OrdersPage
             $order->step === 'order_test'                          => $noBuild,
             // D-1611: a way back that cannot go now is refused with its reason, not hidden.
             $order->step === 'order_building' && $fitted          => self::refused('← ' . $name[$staging ? 'order_staging' : 'order_planned'], __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing')),
+            // Stefan 13.12.2026: «Bereitstellung» is the first step; its way back gives the reservations free (was «← In Planung»,
+            // Stefan 30.11. 20:04: a note that every reservation goes; what lies in the box is named, D-1384).
+            $order->step === 'order_staging' && $held === []       => self::refused(self::releaseWord(), __('Für diesen Auftrag ist nichts reserviert.', 'taxmod-manufacturing')),
+            $order->step === 'order_staging'                       => $this->dialogForm('back', $order, self::releaseWord(), self::releaseWord(),
+                esc_html(self::backNote(count($held), count(array_filter($share, static fn (float $q): bool => $q > 0.0)))),
+                tooltip: __('Alle Reservierungen des Auftrags freigeben (Storno im Lager); danach sind Gebinde und Baupläne wieder änderbar.', 'taxmod-manufacturing')),
             // Nacht-Review 12.12. (fertigung-a 21): without a step back the page's own «← Aufträge» is the one way to the list.
             $previous === ''                                       => '',
-            // Stefan 30.11. 20:04: «wenn der auf in Planung zurückklickt, dann soll irgendwie ein Hinweisdialog kommen, alle
-            // Reservierungen werden gelöscht und müssen später neu zugeordnet werden»; what lies in the box is named (D-1384).
-            $previous === 'order_planned' && $order->step === 'order_staging' => $this->dialogForm('back', $order, '← ' . $name[$previous], sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $name[$previous]),
-                esc_html(self::backNote(count($held), count(array_filter($share, static fn (float $q): bool => $q > 0.0)))),
-                tooltip: __('Zurück in die Planung; die Reservierungen werden freigegeben.', 'taxmod-manufacturing')),
             // Nacht-Review 12.12. (fertigung-b 23): out of «Bau» the page asks like the list's row does.
             default                                                => $this->dialogForm('back', $order, '← ' . $name[$previous], sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $name[$previous]),
                 esc_html__('Der Auftrag geht einen Schritt zurück; Reservierungen und Gebinde bleiben.', 'taxmod-manufacturing'), tooltip: sprintf(__('Zurück nach «%s».', 'taxmod-manufacturing'), $name[$previous])),
@@ -528,10 +527,12 @@ final class OrdersPage
         }
 
         // His word 2026-11-15: at «Angelegt» only the build options are chosen; everything else happens from «Bereitstellung» on.
-        [$options, $count] = $order->step === 'order_planned' ? $this->optionsForm($order, $labels, $demand, $plain) : ['', 0];
+        // Stefan 13.12.2026: the first step is «Bereitstellung» — the options are chosen there.
+        $open = $this->service->structure()->isOpenStep($order->step);
+        [$options, $count] = $open ? $this->optionsForm($order, $labels, $demand, $plain) : ['', 0];
 
         // Stefan 20.11. 19:51, Prüftor: «Positionen (n)» as the section's title, one bar under it; no heading per plan.
-        if ($order->step === 'order_planned') {
+        if ($open) {
             // D-1551: the positions follow the plans chosen in the head, fetched anew on `taxmod:chosen`, saved by its 💾.
             $sections[] = ['title' => sprintf(__('Positionen (%d)', 'taxmod-manufacturing'), $count), 'html' => '<div id="taxmod-mf-positions-' . esc_attr((string) $order->id)
                 . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
@@ -539,7 +540,7 @@ final class OrdersPage
             $sections[] = ['title' => sprintf(__('Positionen (%d)', 'taxmod-manufacturing'), $count), 'html' => $options];
         }
 
-        $leftOut = $order->isClosed() || $order->step === 'order_planned' ? '' : $this->leftOut($order, $labels, $demand);
+        $leftOut = $order->isClosed() || $open ? '' : $this->leftOut($order, $labels, $demand);
 
         if ($leftOut !== '') {
             $sections[] = ['title' => __('Nicht für den Aufbau ausgewählt', 'taxmod-manufacturing'), 'html' => $leftOut, 'open' => ! $started];
@@ -798,7 +799,8 @@ final class OrdersPage
      */
     private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = []): string
     {
-        $planned  = $order->step === 'order_planned';
+        // Stefan 13.12.2026: count, box and plans are set in the first step, «Bereitstellung» (no «In Planung» any more).
+        $planned  = $this->service->structure()->isOpenStep($order->step);
         $id       = 'taxmod-mf-head-' . $order->id;
         $named    = $this->service->labelsOf(array_column($order->assemblies, 'revision'));
         $boards   = $this->service->boardsOfRevisions(array_column($order->assemblies, 'revision'));
@@ -847,15 +849,15 @@ final class OrdersPage
             ['label' => __('Stück', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-count', 'control' => $fixed
                 ? $text((string) $order->count)
                 : ListPage::field(InputKind::Number, 'count', (string) $order->count, ['id' => $id . '-count', 'min' => max([1, ...array_map(static fn ($a): int => $a->done, $order->assemblies)]), 'step' => 1]),
-                'hint' => $planned || $locked ? '' : __('Ändern nur in Planung: «← In Planung» hebt alle Reservierungen auf.', 'taxmod-manufacturing')],
+                'hint' => $planned || $locked ? '' : __('Ändern nur in Bereitstellung.', 'taxmod-manufacturing')],
             ['label' => __('Gebinde', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-box', 'control' => $fixed
                 ? ($order->box === null ? $text('—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
                 : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']),
                 'hint' => $planned
-                    ? __('Was im Gebinde und darunter liegt, zählt als vorhanden. Projekt-Gebinde legst du im Lager an.', 'taxmod-manufacturing')
-                    : ($locked ? '' : __('Ändern nur in Planung: «← In Planung» hebt alle Reservierungen auf.', 'taxmod-manufacturing'))],
+                    ? __('Was im Gebinde und darunter liegt, zählt als vorhanden. Projekt-Gebinde legst du im Lager an. Mit Reservierungen erst «Reservierungen freigeben».', 'taxmod-manufacturing')
+                    : ($locked ? '' : __('Ändern nur in Bereitstellung.', 'taxmod-manufacturing'))],
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
-            ...($planned || $order->isClosed() ? [] : [['label' => __('Fehlende Pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
+            ...($order->step === 'order_planned' || $order->isClosed() ? [] : [['label' => __('Fehlende Pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
         ];
 
         // Stefan 30.11. 20:31 «ich sehe nirgendwo, dass der Bestand Verbrauch gebucht wurde … es sollte hier ersichtlich sein»,
@@ -1010,7 +1012,7 @@ final class OrdersPage
 
         $sent = is_array($sent) ? array_filter($sent, static fn (int|string $key): bool => preg_match('/^revisions\[\d+\]$/', (string) $key) === 1, ARRAY_FILTER_USE_KEY) : [];
 
-        if ($order->step !== 'order_planned' || $sent === []) {
+        if (! $this->service->structure()->isOpenStep($order->step) || $sent === []) {
             return array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies);
         }
 
@@ -1312,7 +1314,8 @@ final class OrdersPage
             __('Die Aufträge werden gelöscht, ihre Reservierungen storniert. Was schon im Gebinde liegt, bleibt dort. Aufträge ab «In Bau» bleiben stehen und werden genannt.', 'taxmod-manufacturing')]];
         $reopen = [self::BULK_REOPEN => [__('Wieder aufnehmen', 'taxmod-manufacturing'), $right,
             __('Abgebrochene und fehlgeschlagene Aufträge kommen zurück, mit dem Stand ihrer Stücke. Andere bleiben stehen und werden genannt.', 'taxmod-manufacturing')]];
-        $toPlan = [self::BULK_BACK => ['← ' . $name['order_planned'], $right, self::backNote(null, null)]];
+        // Stefan 13.12.2026: out of «Bereitstellung», the first step, the way back gives the reservations free.
+        $toPlan = [self::BULK_BACK => [self::releaseWord(), $right, self::backNote(null, null)]];
         // Nacht-Review 12.12. (fertigung-b 24): one word for the way back at the row, the bar and the page.
         $toBuild = [self::BULK_BACK_BUILD => ['← ' . __('Zurück in Bau', 'taxmod-manufacturing'), $right,
             __('Die Fertigmeldung wird zurückgenommen: die Stücke gehen aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Nur solange kein Stück getestet ist; die anderen Aufträge bleiben stehen und werden genannt.', 'taxmod-manufacturing')]];
@@ -1340,7 +1343,7 @@ final class OrdersPage
      */
     private static function backNote(?int $reservations, ?int $inBox): string
     {
-        $note = __('Alle Reservierungen werden gelöscht und müssen später neu zugeordnet werden.', 'taxmod-manufacturing');
+        $note = __('Alle Reservierungen des Auftrags werden freigegeben (Storno im Lager) und müssen danach neu zugeordnet werden. Der Auftrag bleibt in Bereitstellung.', 'taxmod-manufacturing');
 
         if ($reservations !== null) {
             $note .= ' ' . sprintf(_n('Betrifft %d Reservierung.', 'Betrifft %d Reservierungen.', $reservations, 'taxmod-manufacturing'), $reservations);
@@ -1352,7 +1355,13 @@ final class OrdersPage
                 ? sprintf(_n('Im Gebinde liegt schon %d Material für diesen Auftrag; es bleibt dort und zählt bei der nächsten Bereitstellung wieder.', 'Im Gebinde liegen schon %d Materialien für diesen Auftrag; sie bleiben dort und zählen bei der nächsten Bereitstellung wieder.', $inBox, 'taxmod-manufacturing'), $inBox)
                 : __('Im Gebinde liegt noch nichts für diesen Auftrag.', 'taxmod-manufacturing')));
 
-        return $note . ' ' . __('Stück und Gebinde sind danach in Planung änderbar.', 'taxmod-manufacturing');
+        return $note . ' ' . __('Gebinde und Baupläne sind danach änderbar.', 'taxmod-manufacturing');
+    }
+
+    /** Stefan 13.12.2026: the way back out of «Bereitstellung», which replaced «← In Planung». */
+    private static function releaseWord(): string
+    {
+        return '← ' . __('Reservierungen freigeben', 'taxmod-manufacturing');
     }
 
     /**
@@ -1370,9 +1379,10 @@ final class OrdersPage
 
         // Stefan 21.11. 10:28: the step back first, «In Bau geben» before «Abbrechen», as arrows; from «Planung» there is no
         // way back (10:31: «man kann nicht zurück ins Projektgebinde»).
+        // Stefan 13.12.2026: «Bereitstellung» is the first step; its way back gives the reservations free.
         if ($order->step === 'order_staging') {
-            $buttons .= $this->dialogForm('back', $order, '← ' . $name['order_planned'], sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $name['order_planned']),
-                esc_html(self::backNote(null, null)), self::ICON_BACK, tooltip: sprintf(__('Zurück nach «%s»; die Reservierungen werden freigegeben.', 'taxmod-manufacturing'), $name['order_planned']));
+            $buttons .= $this->dialogForm('back', $order, self::releaseWord(), self::releaseWord(),
+                esc_html(self::backNote(null, null)), self::ICON_BACK, tooltip: __('Alle Reservierungen des Auftrags freigeben (Storno im Lager); danach sind Gebinde und Baupläne wieder änderbar.', 'taxmod-manufacturing'));
         }
 
         // D-1611: back out of «Bau» while nothing is fitted; once fitted, refused with its reason.
@@ -2147,7 +2157,8 @@ final class OrdersPage
     {
         $name = self::viewLabels();
 
-        return sprintf(__('Löschen geht nur in «%1$s» oder «%2$s»: erst zurück nach «%2$s».', 'taxmod-manufacturing'), $name['order_planned'], $name['order_staging']);
+        // Stefan 13.12.2026: no «In Planung» any more.
+        return sprintf(__('Löschen geht nur in «%1$s»: erst zurück nach «%1$s».', 'taxmod-manufacturing'), $name['order_staging']);
     }
 
     /**
@@ -2245,6 +2256,7 @@ final class OrdersPage
             'options'   => __('Aufbau-Optionen gespeichert.', 'taxmod-manufacturing'),
             'readded'   => __('Position wieder hinzugefügt.', 'taxmod-manufacturing'),
             'stepped_back' => __('Einen Schritt zurück.', 'taxmod-manufacturing'),
+            'released_all' => __('Reservierungen freigegeben (Storno im Lager). Gebinde und Baupläne sind jetzt änderbar.', 'taxmod-manufacturing'),
             'stepped'      => __('Die gewählten Aufträge sind weitergestellt.', 'taxmod-manufacturing'),
             'stepped_back_fitted' => __('Schon bestückt, nicht zurückgestellt; erst die Bestückung auf 0 setzen:', 'taxmod-manufacturing'),
             'back_refused'  => __('Nicht zurückgestellt, bitte einzeln öffnen, der Grund steht am Knopf:', 'taxmod-manufacturing'),
@@ -2372,15 +2384,16 @@ final class OrdersPage
             'boards_tested'            => __('Zurück in Bau geht nur, solange kein Stück getestet ist und alle auf «Test» liegen. Erst «← Zurück in Test».', 'taxmod-manufacturing'),
             'tests_open'               => __('Erst wenn jedes Stück den Test bestanden hat oder verschrottet ist.', 'taxmod-manufacturing'),
             'nothing_selected'         => __('Kein Stück dieses Auftrags angehakt.', 'taxmod-manufacturing'),
-            'not_deletable'            => __('Löschen geht nur in Planung oder Bereitstellung: erst zurück nach Bereitstellung.', 'taxmod-manufacturing'),
+            'not_deletable'            => __('Löschen geht nur in Bereitstellung: erst zurück nach Bereitstellung.', 'taxmod-manufacturing'),
             'bookings_left'            => __('Der Auftrag hat noch eigene Buchungen (Verbrauch, Zugang oder Ausschuss): erst stornieren, dann löschen.', 'taxmod-manufacturing'),
             'stock_refused'            => sprintf(__('Das Lager hat die Buchung abgelehnt, nichts gespeichert: %s', 'taxmod-manufacturing'), $error->detail),
             'cut_not_reserved'         => sprintf(/* translators: %s: why the stock refused */ __('Abgelängt; die Stücke liegen im Gebinde, die Reservierung für die Position hat das Lager abgelehnt: %s', 'taxmod-manufacturing'), $error->detail),
             'assemblies_not_done'      => __('Erst wenn alle Stücke fertig sind, lässt sich der Auftrag abschließen.', 'taxmod-manufacturing'),
             'position_not_on_revision' => __('Nur optionale Positionen der Stückliste lassen sich weglassen.', 'taxmod-manufacturing'),
             'no_production_inbound'    => __('Im Lager ist kein Platz für «Wareneingang Produktion» eingestellt. Bitte unter Lager › Grundeinstellungen wählen; danach geht «Bestanden».', 'taxmod-manufacturing'),
-            'boards_fixed'             => __('Baupläne ändern geht nur, solange der Auftrag in Planung ist.', 'taxmod-manufacturing'),
-            'boards_reserved'          => __('Der Auftrag hat Reservierungen. Erst freigeben, dann einen Bauplan entfernen.', 'taxmod-manufacturing'),
+            'boards_fixed'             => __('Baupläne ändern geht nur, solange der Auftrag in Bereitstellung ist.', 'taxmod-manufacturing'),
+            'boards_reserved'          => __('Der Auftrag hat Reservierungen. Erst «Reservierungen freigeben», dann einen Bauplan entfernen.', 'taxmod-manufacturing'),
+            'box_reserved'             => __('Der Auftrag hat Reservierungen. Erst «Reservierungen freigeben», dann das Gebinde wechseln.', 'taxmod-manufacturing'),
             'head_fixed'               => __('Ein abgeschlossener Auftrag behält seine Stückzahl.', 'taxmod-manufacturing'),
             'foreign_variant'          => __('Diese Variante gehört nicht zum Bauplan der Platine.', 'taxmod-manufacturing'),
             'readd_after_use'          => __('Von dieser Baugruppe ist schon etwas verbraucht; die Position kommt nur noch über eine Nachbuchung dazu.', 'taxmod-manufacturing'),
@@ -2417,6 +2430,11 @@ final class OrdersPage
         $slug = sanitize_key((string) ($_GET['module'] ?? ''));
         // The navigation may send an empty «tab»; then the menu point's slug names the view.
         $tab  = sanitize_key((string) ($_REQUEST['tab'] ?? '')) ?: (array_search($slug, self::VIEWS, true) ?: 'boxes');
+
+        // Stefan 13.12.2026: an old link to «In Planung» opens «Bereitstellung», where those orders are now.
+        if ($tab === 'order_planned' && isset($this->service) && $this->service->structure()->hasValue('order_staging')) {
+            return 'order_staging';
+        }
 
         return in_array($tab, self::TABS, true) ? $tab : 'boxes';
     }

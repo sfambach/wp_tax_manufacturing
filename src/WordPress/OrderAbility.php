@@ -31,7 +31,7 @@ final class OrderAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Build order (Fertigung)', 'taxmod-manufacturing'),
-            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box, title, optional revisions, kit), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
+            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box, title, optional revisions, kit; the order starts in Bereitstellung), set_box (order, box), staging (order: an old Planung → Bereitstellung; nothing to do once there), building (order, reason when parts are missing), back (order: out of Bereitstellung every reservation freed, the order stays there; out of Bau one step back), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'       => 'object',
@@ -146,11 +146,13 @@ final class OrderAbility
                 $service->setStep($order, 'order_building', $today, $this->missing($service, $order), trim((string) ($input['reason'] ?? '')));
                 break;
             case 'back':
-                $built = $service->order($order);
-                $service->stepBack($order);
-
-                if ($built->step === 'order_staging' && $service->canRelease()) {
-                    $service->release($order, null);
+                // Stefan 13.12.2026: «Bereitstellung» is the first step; its way back gives the reservations free.
+                if ($service->order($order)->step === 'order_staging') {
+                    if ($service->canRelease()) {
+                        $service->release($order, null);
+                    }
+                } else {
+                    $service->stepBack($order);
                 }
                 break;
             case 'fit_finish':
