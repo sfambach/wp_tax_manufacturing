@@ -24,7 +24,7 @@ final class Structure
         'order_project', 'order_count', 'order_status', 'order_assemblies',
         'assembly_revision', 'assembly_unused',
         // D-1146: on how many boards a position is fitted, as parts of the assembly.
-        'assembly_fitted', 'fitting_position', 'fitting_boards',
+        'assembly_fitted', 'fitting_position', 'fitting_pieces',
     ];
 
     /** The steps of an order and of an assembly, in their order of the process. */

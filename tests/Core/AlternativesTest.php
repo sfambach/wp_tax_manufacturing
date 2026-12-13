@@ -96,7 +96,7 @@ final class AlternativesTest extends TestCase
     {
         $box      = [self::GUIDE => 1.0, self::OTHER => 5.0];
         $position = self::fitted($box)[305];
-        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'boards' => 2]], []);
+        $assembly = new Assembly(600, 305, [700 => ['part' => 1, 'pieces' => 2.0]], []);
 
         self::assertSame([self::GUIDE => 1.0], Demand::finished($assembly, 1, $position, [], $box));
         self::assertSame([self::GUIDE => 1.0, self::OTHER => 1.0], Demand::finished($assembly, 2, $position, [], $box));
