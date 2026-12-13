@@ -16,14 +16,16 @@
 .taxmod-mf-staging.striped > tbody > tr:has(.taxmod-mf-band) { background-color: #f6f7f7; }
 .taxmod-mf-staging td:first-child { width: 2em; }
 .taxmod-mf-staging .taxmod-mf-refs { font-weight: 600; }
-.taxmod-mf-staging > tbody > tr > td:nth-child(2) { min-width: 4em; max-width: 12em; overflow-wrap: anywhere; }
+.taxmod-mf-staging > tbody > tr > td:nth-child(2) { min-width: 3em; max-width: 5em; overflow-wrap: anywhere; }
 /* e2e 13.12. (1500 px, frame 834 px): the table was 1177 px and Fehlt … Status lay under the pinned action column. Cells pad less,
  * the material keeps room to read, quantity and status wrap, and «Bestand hinzufügen» is an icon square with its tooltip. */
-.taxmod-mf-staging > thead > tr > th, .taxmod-mf-staging > tbody > tr > td { padding: 6px 4px; }
+.taxmod-mf-staging > thead > tr > th, .taxmod-mf-staging > tbody > tr > td { padding: 6px 3px; }
+/* e2e 13.12. 0.0.219: still 896 px in 834 px; long headers («Reserviert», «Bestückung») break by syllable. */
+.taxmod-mf-staging > thead th { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
 .taxmod-mf-staging > tbody > tr > td:nth-child(3) { min-width: 10em; }
 .taxmod-mf-staging > tbody > tr > td:nth-child(4) { max-width: 8em; overflow-wrap: anywhere; }
 .taxmod-mf-staging .taxmod-quantity { flex-wrap: wrap; white-space: normal; }
-.taxmod-mf-staging .taxmod-quantity-value { width: 3.5em; }
+.taxmod-mf-staging .taxmod-quantity-value { width: 3em; }
 .taxmod-mf-staging .taxmod-mf-status { display: inline-block; max-width: 7em; white-space: normal; }
 .taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse { font-size: 0; padding: 0 4px; min-width: 30px; }
 .taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse .dashicons { font-size: 20px; width: 20px; height: 20px; vertical-align: middle; }
