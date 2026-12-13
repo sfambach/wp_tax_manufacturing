@@ -27,10 +27,13 @@
 /* e2e 13.12. 0.0.221: a fixed minimum of 874 px (material 10em, number heads 3.5em). No minimums now: material and place wrap,
  * a long word of theirs breaks only when the frame is narrower than it; the material still takes the room it gets. */
 .taxmod-mf-staging > tbody > tr > td:nth-child(3) { max-width: 14em; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+/* e2e 13.12. 0.0.222 (1338 px): WordPress sets `.widefat * { word-wrap: break-word }` on every child, so the link inside kept the
+ * whole word as minimum; the children wrap anywhere too. */
+.taxmod-mf-staging > tbody > tr > td:nth-child(3) *, .taxmod-mf-staging > tbody > tr > td:nth-child(4) * { overflow-wrap: anywhere; }
 .taxmod-mf-staging > tbody > tr > td:nth-child(4) { max-width: 8em; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
 .taxmod-mf-staging { font-size: 12px; }
 .taxmod-mf-staging .taxmod-quantity { flex-wrap: wrap; white-space: normal; }
-.taxmod-mf-staging .taxmod-quantity-value { width: 3em; }
+.taxmod-mf-staging .taxmod-quantity > input.taxmod-quantity-value:not([type="hidden"]) { width: 3em; }
 .taxmod-mf-staging .taxmod-mf-status { display: inline-block; max-width: 7em; white-space: normal; hyphens: auto; -webkit-hyphens: auto; }
 .taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse { font-size: 0; padding: 0 4px; min-width: 30px; }
 .taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse .dashicons { font-size: 20px; width: 20px; height: 20px; vertical-align: middle; }
