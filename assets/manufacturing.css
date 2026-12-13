@@ -21,7 +21,11 @@
  * the material keeps room to read, quantity and status wrap, and «Bestand hinzufügen» is an icon square with its tooltip. */
 .taxmod-mf-staging > thead > tr > th, .taxmod-mf-staging > tbody > tr > td { padding: 6px 3px; }
 /* e2e 13.12. 0.0.219: still 896 px in 834 px; long headers («Reserviert», «Bestückung») break by syllable. */
-.taxmod-mf-staging > thead th { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+.taxmod-mf-staging > thead th { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: normal; }
+/* e2e 13.12. 0.0.220: «anywhere» split headers mid-word (F/E/H/LT) while the material took 252 px. Headers break only by syllable,
+ * number columns keep room for a syllable, the material gives up the rest. */
+.taxmod-mf-staging > thead th.is-number { min-width: 3.5em; }
+.taxmod-mf-staging > tbody > tr > td:nth-child(3) { max-width: 14em; }
 .taxmod-mf-staging > tbody > tr > td:nth-child(3) { min-width: 10em; }
 .taxmod-mf-staging > tbody > tr > td:nth-child(4) { max-width: 8em; overflow-wrap: anywhere; }
 .taxmod-mf-staging .taxmod-quantity { flex-wrap: wrap; white-space: normal; }
