@@ -34,7 +34,14 @@ $pruefe = static function (bool $ok, string $what) use (&$bad): void {
 
 // Its own data (Prüftor 13.12.: a check that only skips is no guard): the model and a fresh check project, in the bracket.
 taxmod_seed_guard();
-taxmod_mf_seed_model();
+
+// A site with the model already (the Grenzlauf DB) keeps it: the seed refuses to offer other roles, the model stays as it is.
+try {
+    taxmod_mf_seed_model();
+} catch (SeedRefused $e) {
+    echo '  ..   model kept: ' . strtok($e->getMessage(), ';') . "\n";
+}
+
 $kept = [];
 taxmod_mf_seed_project($kept);
 
