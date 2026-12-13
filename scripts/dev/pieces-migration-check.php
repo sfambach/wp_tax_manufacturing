@@ -6,9 +6,9 @@
  *
  *     php scripts/dev/pieces-migration-check.php [path/to/wordpress]
  *
- * Needs the Taxonomy Modeller and this module active and a project whose board revision has a position with more than one
- * part per board, and a box — on a test WordPress run scripts/dev/seed-manufacturing.php once first. Uses the modeller's
- * no-write bracket: nothing survives the run.
+ * Needs the Taxonomy Modeller and this module active on a local test WordPress, an empty one too: inside the modeller's
+ * no-write bracket it seeds the model and its own check project (lib/seed.php — R2 with 2 parts per board) and writes an
+ * order with the old value straight through the model. Nothing survives the run.
  */
 
 $wordpress = $argv[1] ?? (getenv('WP_ROOT') ?: '/home/user/wordpress');
@@ -19,6 +19,7 @@ define('WP_USE_THEMES', false);
 require rtrim($wordpress, '/') . '/wp-load.php';
 require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
 require __DIR__ . '/../../vendor/autoload.php';
+require __DIR__ . '/lib/seed.php';
 
 use Taxmod\WordPress\ModelDoor;
 use TaxmodManufacturing\WordPress\ManufacturingService;
@@ -31,61 +32,38 @@ $pruefe = static function (bool $ok, string $what) use (&$bad): void {
     $bad += $ok ? 0 : 1;
 };
 
+// Its own data (Prüftor 13.12.: a check that only skips is no guard): the model and a fresh check project, in the bracket.
+taxmod_seed_guard();
+taxmod_mf_seed_model();
+$kept = [];
+taxmod_mf_seed_project($kept);
+
 $service = new ManufacturingService();
 $today   = current_time('Y-m-d');
-$order   = 0;
+$order   = $service->create((int) $kept['project'], '1', null, '__pieces-migration');
+$built   = $service->order($order);
+$part    = $built->assemblies[0];
+$list    = $service->assignedLists($built, $service->partsLists([$part->revision]))[$part->revision] ?? [];
 $found   = null;
 
-try {
-    $projects = array_keys($service->projects());
-    $fixture  = (int) (((array) get_option('taxmod_mf_check_fixture', []))['project'] ?? 0);
-    $projects = array_values(array_unique(in_array($fixture, $projects, true) ? [$fixture, ...$projects] : $projects));
-} catch (\Throwable $e) {
-    echo 'pieces-migration-check: übersprungen, kein Fertigungsmodell (' . $e->getMessage() . ")\n";
-    exit(0);
-}
-
-// An order of a project with a box whose list has a position of more than one part per board, as the page takes it.
-foreach ($projects as $project) {
-    $box = array_key_first($service->boxesOf($project));
-
-    if ($box === null) {
-        continue;
-    }
-
-    try {
-        $order = $service->create($project, '1', (int) $box, '__pieces-migration');
-    } catch (\Throwable) {
-        continue;
-    }
-
-    $built = $service->order($order);
-    $part  = $built->assemblies[0] ?? null;
-    $list  = $part === null ? [] : ($service->assignedLists($built, $service->partsLists([$part->revision]))[$part->revision] ?? []);
-
-    foreach ($list as $position) {
-        if ((float) $position['count'] >= 2.0 && $position['fitting'] === '') {
-            $found = ['part' => $part->id, 'position' => (int) $position['id'], 'count' => (float) $position['count']];
-            break 2;
-        }
+foreach ($list as $position) {
+    if ((float) $position['count'] >= 2.0) {
+        $found = ['part' => $part->id, 'position' => (int) $position['id'], 'count' => (float) $position['count']];
+        break;
     }
 }
+
+$pruefe($found !== null, 'the check project has a position with more than one part per board');
 
 if ($found === null) {
-    echo "pieces-migration-check: übersprungen, kein Projekt mit Gebinde und einer Position mit mehr als einem Teil je Platine\n";
-    exit(0);
+    echo "pieces-migration-check: 1 failed\n";
+    exit(1);
 }
 
 $fitted = static fn (): float => (new ManufacturingService())->order($order)->assembly($found['part'])->fittedPieces($found['position']);
 
-foreach (['order_staging', 'order_building'] as $step) {
-    if ($step === 'order_building' || $service->structure()->hasValue($step)) {
-        $service->setStep($order, $step, $today);
-    }
-}
-
-// The old value as 0.0.225 stored it: 2 boards.
-$service->updateAssembly($order, $found['part'], [$found['position'] => 2.0], $service->order($order)->assembly($found['part'])->unused, null, null, null, $today);
+// The old value as 0.0.225 stored it: 2 boards — written straight through the model, as the old code did.
+(new ModelDoor())->write((new \TaxmodManufacturing\Core\OrderChanges($service->structure()))->updateAssembly($built, $part->id, [$found['position'] => 2.0], [], array_column($list, 'id'), [], null, null, null, $today, [$found['position'] => $found['count']]));
 $pruefe(abs($fitted() - 2.0) < 1e-9, 'the old value stands: 2');
 
 $before = get_option(ManufacturingService::PIECES_OPTION, '');
