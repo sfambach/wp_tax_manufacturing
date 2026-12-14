@@ -242,7 +242,8 @@ final class OrderActions
 
         $chosen = array_values(array_filter(array_map('absint', (array) wp_unslash($_POST['boards'] ?? []))));
         $label  = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
-        $box    = absint($_POST['box'] ?? 0);
+        // e2e 14.12. (D-1766): the dialog names the box per project; «box» stays for older forms.
+        $box    = absint($_POST[OrdersPage::boxField($project)] ?? $_POST['box'] ?? 0);
         $kit    = sanitize_key(wp_unslash((string) ($_POST['art'] ?? ''))) === 'kit';
         $title  = $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d')) : sprintf(__('Fertigung %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d'));
         $id     = $this->service->create($project, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, $title, $chosen, $kit);
