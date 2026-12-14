@@ -69,7 +69,7 @@ if ($order === 0) {
     exit(0);
 }
 
-if ($service->structure()->hasValue('order_staging')) {
+if ($service->structure()->hasValue('order_staging') && $service->order($order)->step === 'order_planned') {
     $service->setStep($order, 'order_staging', $today);
 }
 

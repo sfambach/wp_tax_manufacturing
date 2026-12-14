@@ -74,7 +74,7 @@ if (count(array_filter($orders)) !== 2) {
 [$fitted, $free] = $orders;
 
 foreach ($orders as $order) {
-    if ($service->structure()->hasValue('order_staging')) {
+    if ($service->structure()->hasValue('order_staging') && $service->order($order)->step === 'order_planned') {
         $service->setStep($order, 'order_staging', $today);
     }
 
