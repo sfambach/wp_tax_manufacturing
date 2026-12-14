@@ -2103,17 +2103,41 @@ final class OrdersPage
         // dialog for one project ticks its single board.
         $shown = array_intersect_key($this->boards, $projects);
 
+        // e2e 14.12. (D-1766): with «Planung überspringen» the order starts in «Bereitstellung», where the head is fixed — so the
+        // box is chosen here, its project's only box filled in. Hidden parts post too, so each project names its own field.
+        $boxesOf = $this->service->boxesOfProjects(array_keys($shown));
+
         foreach ($shown as $project => $boards) {
-            $body .= ListPage::shownBy('project', (string) $project, '<fieldset><legend>' . esc_html__('Baupläne', 'taxmod-manufacturing') . '</legend>' . $this->boardBoxes($boards, count($shown) === 1) . '</fieldset>');
+            $body .= ListPage::shownBy('project', (string) $project, '<fieldset><legend>' . esc_html__('Baupläne', 'taxmod-manufacturing') . '</legend>' . $this->boardBoxes($boards, count($shown) === 1) . '</fieldset>'
+                . $this->boxChoice($project, $boxesOf[$project] ?? [], $box));
         }
 
         $body .= $this->hidden(['choosing' => '1']);
 
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
-            . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()] + ($box > 0 ? ['box' => (string) $box] : []))
+            . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()])
             . ListPage::dialogAction('taxmod-mf-new' . $suffix, self::createWord(), __('Anlegen: Fertigungsauftrag', 'taxmod-manufacturing'), $body, 'do', 'create', __('Anlegen', 'taxmod-manufacturing'),
                 icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('Neuer Fertigungsauftrag für dieses Projekt', 'taxmod-manufacturing') : '', primary: $row)
             . '</form>';
+    }
+
+    /**
+     * The box of a new order, per project: the given one, else the project's only box; «— kein Gebinde —» stays choosable.
+     *
+     * @param array<int, string> $boxes box id → name
+     */
+    private function boxChoice(int $project, array $boxes, int $given = 0): string
+    {
+        $chosen = isset($boxes[$given]) ? $given : (count($boxes) === 1 ? (int) array_key_first($boxes) : 0);
+
+        return '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Gebinde', 'taxmod-manufacturing') . '<br>'
+            . SelectMarkup::of(self::boxField($project), [0 => __('— kein Gebinde —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false) . '</label>';
+    }
+
+    /** The name of a new order's box field for one project ({@see boxChoice()}). */
+    public static function boxField(int $project): string
+    {
+        return 'box_' . $project;
     }
 
     /** Second step of «Neuer Auftrag»: which boards of the chosen project are built, each in its newest revision (D-1300). */
@@ -2143,6 +2167,7 @@ final class OrdersPage
                 ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), $this->url(['tab' => $this->tab()])),
             ])
             . $boxes
+            . $this->boxChoice($project, $this->service->boxesOf($project))
             . '</form></div>';
     }
 

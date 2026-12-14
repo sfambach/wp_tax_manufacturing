@@ -3761,6 +3761,35 @@ final class ManufacturingService
         return $out;
     }
 
+    /**
+     * The boxes of several projects in one read of the places (e2e 14.12., D-1766: «Neuer Auftrag» chooses the box).
+     *
+     * @param list<int> $projects
+     * @return array<int, array<int, string>> project → box id → name
+     */
+    public function boxesOfProjects(array $projects): array
+    {
+        $s = $this->structure();
+
+        if ($projects === [] || ! $s->hasNode('location') || ! $s->hasField('location_project')) {
+            return [];
+        }
+
+        $wanted = array_flip($projects);
+        $places = $this->table('location');
+        $out    = [];
+
+        foreach ($places->ids() as $id) {
+            $project = (int) $places->first($id, $s->field('location_project'));
+
+            if (isset($wanted[$project])) {
+                $out[$project][$id] = (string) ($places->first($id, $s->field('label')) ?? '#' . $id);
+            }
+        }
+
+        return $out;
+    }
+
     /** @param 'order_staging'|'order_building'|'order_done'|'order_cancelled'|'reopen' $to */
     public function setStep(int $order, string $to, string $today, int $missing = 0, string $reason = ''): void
     {
