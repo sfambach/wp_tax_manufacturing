@@ -61,7 +61,7 @@ final class TestSection
     public function render(BuildOrder $order, array $labels, array $lots, array $counts): string
     {
         if (! $this->service->canTest()) {
-            return '<div class="notice notice-warning inline"><p>' . esc_html__('Das Lager bietet die Test-Schnittstelle noch nicht an (Lager ab 0.64.110 mit «taxmod_stock_test_lots»). Die abgeschlossenen Stücke liegen ungeprüft auf «Test»; das Ergebnis lässt sich hier eintragen, sobald das Lager aktualisiert ist.', 'taxmod-manufacturing') . '</p></div>';
+            return '<div class="notice notice-warning inline"><p>' . esc_html__('The stock does not offer the test interface yet (stock from 0.64.110 with «taxmod_stock_test_lots»). The completed pieces lie untested on «Test»; the result can be entered here once the stock is updated.', 'taxmod-manufacturing') . '</p></div>';
         }
 
         // Stefan 20.11. 19:36: the bar filters the rows — the server shows only the status chosen, «Alle» by default.
@@ -70,7 +70,7 @@ final class TestSection
         $bar   = $this->statusBar($order, $counts, $shown);
 
         if ($lots === []) {
-            return $bar . '<p class="description">' . esc_html__('Das Lager kennt noch kein Stück dieses Auftrags.', 'taxmod-manufacturing') . '</p>';
+            return $bar . '<p class="description">' . esc_html__('The stock knows no piece of this order yet.', 'taxmod-manufacturing') . '</p>';
         }
 
         $costs  = $this->service->costOf(array_keys($lots));
@@ -101,7 +101,7 @@ final class TestSection
                 continue;
             }
 
-            $tick   = in_array($status, Positions::OPEN, true) || $back($lot, $row) ? ListPage::field(InputKind::Tick, 'selected[]', (string) $lot, ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) : '';
+            $tick   = in_array($status, Positions::OPEN, true) || $back($lot, $row) ? ListPage::field(InputKind::Tick, 'selected[]', (string) $lot, ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) : '';
             $grid[] = [
                 $tick,
                 $this->lot($lot, $row['thing']),
@@ -122,33 +122,33 @@ final class TestSection
         $findings = 'taxmod-mf-findings-' . $order->id;
         $note    = static fn (string $name, string $label, string $list = ''): string => '<p><label>' . esc_html($label) . '<br>' . ListPage::field(InputKind::Line, $name, '', ['form' => $form, 'size' => 40, 'list' => $list]) . '</label></p>';
         $dialogs = [
-            $form . '-failed' => [__('Nacharbeit …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-failed', __('Nacharbeit …', 'taxmod-manufacturing'), __('Nacharbeit: ausgewählte Stücke', 'taxmod-manufacturing'),
-                $note('note', __('Was ist aufgefallen?', 'taxmod-manufacturing'), $findings) . '<p class="description">' . esc_html__('Die Stücke warten auf Nacharbeit; danach zurück in den Test.', 'taxmod-manufacturing') . '</p>', 'action', self::FAILED, __('Eintragen', 'taxmod-manufacturing'), $form)],
+            $form . '-failed' => [__('Rework …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-failed', __('Rework …', 'taxmod-manufacturing'), __('Rework: selected pieces', 'taxmod-manufacturing'),
+                $note('note', __('What was noticed?', 'taxmod-manufacturing'), $findings) . '<p class="description">' . esc_html__('The pieces wait for rework; then back into the test.', 'taxmod-manufacturing') . '</p>', 'action', self::FAILED, __('Enter', 'taxmod-manufacturing'), $form)],
         ];
 
         // E13 (e2e 11.12.): «Nacharbeit fertig» is the step of boards in «Nacharbeit» only — named apart from the way back of «Fertig»
         // («← Zurück in Test …»), which it shared its name with, and offered only while such a board is there.
         if (array_filter($lots, static fn (array $row): bool => Positions::ofLot($row['state']) === Positions::REWORK) !== []) {
-            $dialogs[$form . '-retest'] = [__('Nacharbeit fertig …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-retest', __('Nacharbeit fertig …', 'taxmod-manufacturing'), __('Nacharbeit fertig: ausgewählte Stücke zurück in den Test', 'taxmod-manufacturing'),
-                $note('retest_note', __('Was wurde nachgearbeitet? (optional)', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('Die Stücke kommen ungetestet zurück in den Test.', 'taxmod-manufacturing') . '</p>', 'action', self::RETEST, __('Zurück in Test', 'taxmod-manufacturing'), $form)];
+            $dialogs[$form . '-retest'] = [__('Rework done …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-retest', __('Rework done …', 'taxmod-manufacturing'), __('Rework done: selected pieces back into the test', 'taxmod-manufacturing'),
+                $note('retest_note', __('What was reworked? (optional)', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('The pieces come back into the test untested.', 'taxmod-manufacturing') . '</p>', 'action', self::RETEST, __('Back to test', 'taxmod-manufacturing'), $form)];
         }
-        $dialogs[$form . '-scrap'] = [__('Verschrotten …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-scrap', __('Verschrotten …', 'taxmod-manufacturing'), __('Verschrotten: ausgewählte Stücke', 'taxmod-manufacturing'),
-            $note('reason', __('Grund', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('Die Stücke gehen ganz als «Defekt/Ausschuss» aus dem Lager, mit diesem Auftrag als Bezug. Zurück per «Stornieren» am Stück.', 'taxmod-manufacturing') . '</p>', 'action', self::SCRAP, __('Verschrotten', 'taxmod-manufacturing'), $form)];
+        $dialogs[$form . '-scrap'] = [__('Scrap pieces …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-scrap', __('Scrap pieces …', 'taxmod-manufacturing'), __('Scrap: selected pieces', 'taxmod-manufacturing'),
+            $note('reason', __('Reason', 'taxmod-manufacturing')) . '<p class="description">' . esc_html__('The pieces leave stock entirely as «Defect/scrap», with this order as reference. Back via «Cancel» at the piece.', 'taxmod-manufacturing') . '</p>', 'action', self::SCRAP, __('Scrap pieces', 'taxmod-manufacturing'), $form)];
 
         // D-1624: «Bestanden» asks the test time of all ticked boards; the price becomes final with it.
         $open    = array_keys(array_filter($lots, static fn (array $row): bool => in_array(Positions::ofLot($row['state']), Positions::OPEN, true)));
-        $dialogs = [$form . '-passed' => [__('Bestanden …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-passed', __('Bestanden …', 'taxmod-manufacturing'), __('Bestanden: ausgewählte Stücke', 'taxmod-manufacturing'),
-            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form, false) . '<p class="description">' . esc_html__('Die Stücke sind fertig und gehen auf «Wareneingang Produktion». Zurück per «← Zurück in Test» am Stück.', 'taxmod-manufacturing') . '</p>',
-            'action', self::PASSED, __('Bestanden', 'taxmod-manufacturing'), $form)]] + $dialogs;
+        $dialogs = [$form . '-passed' => [__('Passed …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-passed', __('Passed …', 'taxmod-manufacturing'), __('Passed: selected pieces', 'taxmod-manufacturing'),
+            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form, false) . '<p class="description">' . esc_html__('The pieces are done and go to «Production goods in». Back via «← Back to test» at the piece.', 'taxmod-manufacturing') . '</p>',
+            'action', self::PASSED, __('Passed', 'taxmod-manufacturing'), $form)]] + $dialogs;
         // D-1611: the ways back in the bar too.
         if (array_filter($lots, static fn (array $row): bool => Positions::ofLot($row['state']) === Positions::DONE && $row['quantity'] > 0.0) !== []) {
-            $dialogs[$form . '-back'] = ['← ' . __('Zurück in Test …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-back', '← ' . __('Zurück in Test …', 'taxmod-manufacturing'), __('Zurück in Test: ausgewählte fertige Stücke', 'taxmod-manufacturing'),
-                '<p class="description">' . esc_html__('Die fertigen Stücke gehen ungetestet zurück auf «Test»; die Testzeit fällt aus dem Preis. Reservierte oder verkaufte Stücke lehnt das Lager ab.', 'taxmod-manufacturing') . '</p>', 'action', self::BACK_TEST, __('Zurück in Test', 'taxmod-manufacturing'), $form)];
+            $dialogs[$form . '-back'] = ['← ' . __('Back to test …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-back', '← ' . __('Back to test …', 'taxmod-manufacturing'), __('Back to test: selected finished pieces', 'taxmod-manufacturing'),
+                '<p class="description">' . esc_html__('The finished pieces go back to «Test» untested; the test time drops out of the price. The stock refuses reserved or sold pieces.', 'taxmod-manufacturing') . '</p>', 'action', self::BACK_TEST, __('Back to test', 'taxmod-manufacturing'), $form)];
         }
 
         if ($scraps !== [] && \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany()) {
-            $dialogs[$form . '-unscrap'] = [__('Verschrotten stornieren …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-unscrap', __('Verschrotten stornieren …', 'taxmod-manufacturing'), __('Verschrotten stornieren: ausgewählte Stücke', 'taxmod-manufacturing'),
-                '<p class="description">' . esc_html__('Storno der Ausschuss-Buchung: die Stücke liegen wieder da, wo sie lagen, und stehen in «Nacharbeit». Wurden mehrere Stücke in einem Vorgang verschrottet, geht der ganze Vorgang zurück.', 'taxmod-manufacturing') . '</p>', 'action', self::UNSCRAP, __('Stornieren', 'taxmod-manufacturing'), $form)];
+            $dialogs[$form . '-unscrap'] = [__('Cancel scrapping …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-unscrap', __('Cancel scrapping …', 'taxmod-manufacturing'), __('Cancel scrapping: selected pieces', 'taxmod-manufacturing'),
+                '<p class="description">' . esc_html__('Cancellation of the scrap booking: the pieces lie where they lay again and stand in «Rework». If several pieces were scrapped in one transaction, the whole transaction goes back.', 'taxmod-manufacturing') . '</p>', 'action', self::UNSCRAP, __('Cancel booking', 'taxmod-manufacturing'), $form)];
         }
 
         $actions = Bar::bulk($form, $this->nonce, [], '', '', false, $dialogs)
@@ -162,12 +162,12 @@ final class TestSection
         }
 
         return $bar . $actions . '<datalist id="' . esc_attr($findings) . '">' . $offered . '</datalist>' . Table::plain([
-            [__('Alle wählen', 'taxmod-manufacturing')], [__('Posten', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Lagerort', 'taxmod-manufacturing')],
-            [__('Status', 'taxmod-manufacturing')], [__('Getestet am', 'taxmod-manufacturing')], ...($noted ? [[__('Befund', 'taxmod-manufacturing')]] : []),
-            ...($priced ? [[__('Preis je Stück', 'taxmod-manufacturing')]] : []),
+            [__('Select all', 'taxmod-manufacturing')], [__('Lot', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Storage place', 'taxmod-manufacturing')],
+            [__('Status', 'taxmod-manufacturing')], [__('Tested on', 'taxmod-manufacturing')], ...($noted ? [[__('Finding', 'taxmod-manufacturing')]] : []),
+            ...($priced ? [[__('Price per piece', 'taxmod-manufacturing')]] : []),
             // Nacht-Review 12.12. (fertigung-a 15): the column of the row's buttons has its name, as in the fitting.
-            [__('Funktionen', 'taxmod-manufacturing')],
-        ], $grid, __('Kein Stück in diesem Status.', 'taxmod-manufacturing'), 'taxmod-mf-ticks');
+            [__('Functions', 'taxmod-manufacturing')],
+        ], $grid, __('No piece in this status.', 'taxmod-manufacturing'), 'taxmod-mf-ticks');
     }
 
     /**
@@ -179,12 +179,12 @@ final class TestSection
     private function statusBar(BuildOrder $order, array $counts, string $shown = 'all'): string
     {
         $step = static fn (string $status, string $label): array => [$status, $label, $counts[$status] ?? 0];
-        $ends = [$step(Positions::DONE, __('Fertig', 'taxmod-manufacturing')), $step(Positions::SCRAPPED, __('Verschrottet', 'taxmod-manufacturing'))];
-        $bar  = [$step(Positions::BUILDING, __('In Bau', 'taxmod-manufacturing')), [$step(Positions::TEST, __('In Test', 'taxmod-manufacturing')), $step(Positions::REWORK, __('Nacharbeit', 'taxmod-manufacturing'))], $ends];
+        $ends = [$step(Positions::DONE, __('Done', 'taxmod-manufacturing')), $step(Positions::SCRAPPED, __('Scrapped', 'taxmod-manufacturing'))];
+        $bar  = [$step(Positions::BUILDING, __('In build', 'taxmod-manufacturing')), [$step(Positions::TEST, __('In test', 'taxmod-manufacturing')), $step(Positions::REWORK, __('Rework', 'taxmod-manufacturing'))], $ends];
 
         // Prüftor 20.11.: «Alle» first, with the sum, as a step of its own; each step links `pos`, the chosen one is active.
         // D-1530 (modeller 0.2.183): StatusBar::process puts «Alle» first itself; an older modeller gets it as the first step.
-        $all   = ['all', __('Alle', 'taxmod-manufacturing'), array_sum(array_intersect_key($counts, array_flip(Positions::ALL)))];
+        $all   = ['all', __('All', 'taxmod-manufacturing'), array_sum(array_intersect_key($counts, array_flip(Positions::ALL)))];
         $front = version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.183', '>=');
 
         if (! $front) {
@@ -214,21 +214,21 @@ final class TestSection
         $act    = static fn (string $id, string $opener, string $title, string $body, string $value, string $submit): string => ListPage::dialogAction($id . '-dialog', $opener, $title, $body, 'action', $value, $submit, $id);
         $inner  = match ($status) {
             // Nacht-Review 12.12. (fertigung-b 12): the opener asks in a dialog, so it reads «Bestanden …» like the bar's choice.
-            Positions::TEST => $form($base, $act($base, __('Bestanden …', 'taxmod-manufacturing'), sprintf(__('Bestanden: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $this->testTime($base, [$lot], $thing, false, $order->id) . $this->later()->choices($order, $base), self::PASSED, __('Bestanden', 'taxmod-manufacturing')))
-                . $form($base . '-failed', $act($base . '-failed', __('Nacharbeit …', 'taxmod-manufacturing'), sprintf(__('Nacharbeit: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $text($base . '-failed', 'note', __('Befund', 'taxmod-manufacturing'), $note, __('Das Stück wartet auf Nacharbeit; danach zurück in den Test.', 'taxmod-manufacturing'), true, $findings), self::FAILED, __('Eintragen', 'taxmod-manufacturing'))),
+            Positions::TEST => $form($base, $act($base, __('Passed …', 'taxmod-manufacturing'), sprintf(__('Passed: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+                    $this->testTime($base, [$lot], $thing, false, $order->id) . $this->later()->choices($order, $base), self::PASSED, __('Passed', 'taxmod-manufacturing')))
+                . $form($base . '-failed', $act($base . '-failed', __('Rework …', 'taxmod-manufacturing'), sprintf(__('Rework: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+                    $text($base . '-failed', 'note', __('Finding', 'taxmod-manufacturing'), $note, __('The piece waits for rework; then back into the test.', 'taxmod-manufacturing'), true, $findings), self::FAILED, __('Enter', 'taxmod-manufacturing'))),
             // Nacht-Review 12.12. (fertigung-b 11, E13): the row says «Nacharbeit fertig …» like the bar — «Zurück in Test» is the way back of «Fertig».
-            Positions::REWORK => $form($base . '-retest', $act($base . '-retest', __('Nacharbeit fertig …', 'taxmod-manufacturing'), sprintf(__('Nacharbeit fertig: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $text($base . '-retest', 'retest_note', __('Was wurde nachgearbeitet? (optional)', 'taxmod-manufacturing'), '', __('Das Stück kommt ungetestet zurück in den Test.', 'taxmod-manufacturing'), false), self::RETEST, __('Zurück in Test', 'taxmod-manufacturing')))
-                . $form($base . '-scrap', $act($base . '-scrap', __('Verschrotten …', 'taxmod-manufacturing'), sprintf(__('Verschrotten: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $text($base . '-scrap', 'reason', __('Grund', 'taxmod-manufacturing'), '', __('Das Stück geht ganz als «Defekt/Ausschuss» aus dem Lager. Zurück per «Stornieren» am Stück.', 'taxmod-manufacturing'), true), self::SCRAP, __('Verschrotten', 'taxmod-manufacturing'))),
+            Positions::REWORK => $form($base . '-retest', $act($base . '-retest', __('Rework done …', 'taxmod-manufacturing'), sprintf(__('Rework done: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+                    $text($base . '-retest', 'retest_note', __('What was reworked? (optional)', 'taxmod-manufacturing'), '', __('The piece comes back into the test untested.', 'taxmod-manufacturing'), false), self::RETEST, __('Back to test', 'taxmod-manufacturing')))
+                . $form($base . '-scrap', $act($base . '-scrap', __('Scrap pieces …', 'taxmod-manufacturing'), sprintf(__('Scrap: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+                    $text($base . '-scrap', 'reason', __('Reason', 'taxmod-manufacturing'), '', __('The piece leaves stock entirely as «Defect/scrap». Back via «Cancel» at the piece.', 'taxmod-manufacturing'), true), self::SCRAP, __('Scrap pieces', 'taxmod-manufacturing'))),
             // D-1611: the way back of «Bestanden», while the board is still in stock.
-            Positions::DONE => $back ? $form($base . '-back', $act($base . '-back', '← ' . __('Zurück in Test', 'taxmod-manufacturing'), sprintf(__('Zurück in Test: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    '<p class="description">' . esc_html__('Das Stück geht ungetestet zurück auf «Test»; die Testzeit fällt aus dem Preis.', 'taxmod-manufacturing') . '</p>', self::BACK_TEST, __('Zurück in Test', 'taxmod-manufacturing'))) : '',
+            Positions::DONE => $back ? $form($base . '-back', $act($base . '-back', '← ' . __('Back to test', 'taxmod-manufacturing'), sprintf(__('Back to test: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+                    '<p class="description">' . esc_html__('The piece goes back to «Test» untested; the test time drops out of the price.', 'taxmod-manufacturing') . '</p>', self::BACK_TEST, __('Back to test', 'taxmod-manufacturing'))) : '',
             // D-1611, D-1701: the way back of «Verschrotten» — a Storno, never an undo.
-            Positions::SCRAPPED => $back ? $form($base . '-unscrap', $act($base . '-unscrap', __('Stornieren', 'taxmod-manufacturing'), sprintf(__('Verschrotten stornieren: Posten #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    '<p class="description">' . esc_html__('Storno der Ausschuss-Buchung: das Stück liegt wieder da, wo es lag, und steht in «Nacharbeit». Wurden mehrere Stücke in einem Vorgang verschrottet, geht der ganze Vorgang zurück.', 'taxmod-manufacturing') . '</p>', self::UNSCRAP, __('Stornieren', 'taxmod-manufacturing'))) : '',
+            Positions::SCRAPPED => $back ? $form($base . '-unscrap', $act($base . '-unscrap', __('Cancel booking', 'taxmod-manufacturing'), sprintf(__('Cancel scrapping: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
+                    '<p class="description">' . esc_html__('Cancellation of the scrap booking: the piece lies where it lay again and stands in «Rework». If several pieces were scrapped in one transaction, the whole transaction goes back.', 'taxmod-manufacturing') . '</p>', self::UNSCRAP, __('Cancel booking', 'taxmod-manufacturing'))) : '',
             default => '',
         };
         $label = $status === Positions::SCRAPPED ? '' : $this->service->lotLabelButton($lot);
@@ -258,14 +258,14 @@ final class TestSection
         $recorded = $order > 0 ? $this->service->recordedTestMinutes($order) : null;
         $last     = $recorded ?? $this->service->lastTestMinutes($material);
         $scope    = SelectMarkup::of('time_for', [
-            'all' => $several ? __('alle ausgewählten Stücke (wird geteilt)', 'taxmod-manufacturing') : __('dieses Stück', 'taxmod-manufacturing'),
-            'one' => __('je Stück', 'taxmod-manufacturing'),
+            'all' => $several ? __('all selected pieces (is split)', 'taxmod-manufacturing') : __('this piece', 'taxmod-manufacturing'),
+            'one' => __('per piece', 'taxmod-manufacturing'),
         ], 'all', false, $form);
-        $html  = '<p><label>' . esc_html__('Testzeit', 'taxmod-manufacturing') . ' '
+        $html  = '<p><label>' . esc_html__('Test time', 'taxmod-manufacturing') . ' '
             . ListPage::field(InputKind::Line, 'test_minutes', $last === null ? '' : TimeText::clock($last), ['form' => $form, 'size' => 8, 'placeholder' => '0:30:00']) . '</label></p>'
-            . ($recorded === null ? '' : '<p class="description">' . esc_html(sprintf(__('Aus den Zeiteinträgen des Auftrags: %s. Wird abgerechnet, wenn das letzte offene Stück bestanden hat.', 'taxmod-manufacturing'), TimeText::clock($recorded))) . '</p>')
-            . '<p><label>' . esc_html__('Zeit gilt für', 'taxmod-manufacturing') . ' ' . $scope . '</label></p>'
-            . '<p class="description">' . esc_html__('Der Stückpreis wird endgültig: Teile zu heutigen Werten + Bereitstellung + Produktion + Test. Leer: ohne Testzeit.', 'taxmod-manufacturing') . '</p>';
+            . ($recorded === null ? '' : '<p class="description">' . esc_html(sprintf(__('From the order\'s time entries: %s. Charged when the last open piece has passed.', 'taxmod-manufacturing'), TimeText::clock($recorded))) . '</p>')
+            . '<p><label>' . esc_html__('Time applies to', 'taxmod-manufacturing') . ' ' . $scope . '</label></p>'
+            . '<p class="description">' . esc_html__('The piece price becomes final: parts at today\'s values + staging + production + test. Empty: without test time.', 'taxmod-manufacturing') . '</p>';
         $missing = $this->service->missingPrices($lots);
 
         if ($missing === []) {
@@ -280,7 +280,7 @@ final class TestSection
             $items .= '<li>' . ($url === null ? esc_html($label) : OrdersPage::linkTo($url, $label)) . '</li>';
         }
 
-        return $html . '<div class="notice notice-warning inline"><p>' . esc_html__('Ohne Preis — erst den Wert je Stück im Lager eintragen, sonst bleibt der Preis «unvollständig» (später «Preis neu berechnen»):', 'taxmod-manufacturing') . '</p><ul>' . $items . '</ul></div>';
+        return $html . '<div class="notice notice-warning inline"><p>' . esc_html__('Without price — first enter the value per piece in the stock, otherwise the price stays «incomplete» (later «Recalculate price»):', 'taxmod-manufacturing') . '</p><ul>' . $items . '</ul></div>';
     }
 
     /**
@@ -319,7 +319,7 @@ final class TestSection
 
         $id = 'taxmod-mf-recalculate-' . $lot;
 
-        return $this->rowForm($order, $lot, $id, ListPage::button(__('Preis neu berechnen', 'taxmod-manufacturing'), '', false, 'action', self::RECALCULATE, $id));
+        return $this->rowForm($order, $lot, $id, ListPage::button(__('Recalculate price', 'taxmod-manufacturing'), '', false, 'action', self::RECALCULATE, $id));
     }
 
     /**
@@ -367,39 +367,39 @@ final class TestSection
 
         foreach ((array) ($cost['parts'] ?? []) as $part) {
             $name   = $names[(int) ($part['thing'] ?? 0)] ?? '#' . (int) ($part['thing'] ?? 0);
-            $price  = $part['unit_price'] === null ? __('ohne Preis', 'taxmod-manufacturing') : $money($part['unit_price']) . ' = ' . $money((float) $part['quantity'] * (float) $part['unit_price']);
-            $marker = ($part['source'] ?? '') === 'last_purchase' ? ' ' . __('(Preis der letzten Bestellposition)', 'taxmod-manufacturing') : '';
+            $price  = $part['unit_price'] === null ? __('without price', 'taxmod-manufacturing') : $money($part['unit_price']) . ' = ' . $money((float) $part['quantity'] * (float) $part['unit_price']);
+            $marker = ($part['source'] ?? '') === 'last_purchase' ? ' ' . __('(price of the last order item)', 'taxmod-manufacturing') : '';
             $lines .= '<li>' . esc_html($number($part['quantity']) . ' × ' . $name . ': ' . $price . $marker) . '</li>';
         }
 
         $setup = (array) ($cost['setup'] ?? []);
         $work  = (array) ($cost['work'] ?? []);
         /* translators: 1: hours, 2: wage, 3: boards, 4: amount */
-        $lines .= '<li>' . esc_html(sprintf(__('Bereitstellung: %1$s h × %2$s ÷ %3$d Stück = %4$s', 'taxmod-manufacturing'), $number($setup['hours'] ?? 0), $money($setup['wage'] ?? 0), (int) ($setup['divisor'] ?? 1), $money($setup['amount'] ?? 0))) . '</li>';
+        $lines .= '<li>' . esc_html(sprintf(__('Staging: %1$s h × %2$s ÷ %3$d pieces = %4$s', 'taxmod-manufacturing'), $number($setup['hours'] ?? 0), $money($setup['wage'] ?? 0), (int) ($setup['divisor'] ?? 1), $money($setup['amount'] ?? 0))) . '</li>';
         /* translators: 1: minutes, 2: wage, 3: amount */
-        $lines .= '<li>' . esc_html(sprintf(__('Arbeit: %1$s min × %2$s je Stunde = %3$s', 'taxmod-manufacturing'), $number($work['minutes'] ?? 0), $money($work['wage'] ?? 0), $money($work['amount'] ?? 0))) . '</li>';
+        $lines .= '<li>' . esc_html(sprintf(__('Labour: %1$s min × %2$s per hour = %3$s', 'taxmod-manufacturing'), $number($work['minutes'] ?? 0), $money($work['wage'] ?? 0), $money($work['amount'] ?? 0))) . '</li>';
 
         // Stefan 06.12.2026: the flat consumables per solder joint.
         if (is_array($cost['consumables'] ?? null) && (float) ($cost['consumables']['amount'] ?? 0) > 0) {
             $use = $cost['consumables'];
             /* translators: 1: joints, 2: amount */
-            $lines .= '<li>' . esc_html(sprintf(__('Verbrauch: %1$d Lötstellen, pauschal = %2$s', 'taxmod-manufacturing'), (int) ($use['joints'] ?? 0), $money($use['amount']))) . '</li>';
+            $lines .= '<li>' . esc_html(sprintf(__('Consumables: %1$d solder joints, flat rate = %2$s', 'taxmod-manufacturing'), (int) ($use['joints'] ?? 0), $money($use['amount']))) . '</li>';
         }
 
         // D-1624: the test time, once the board passed.
         if (is_numeric($cost['test']['minutes'] ?? null)) {
             /* translators: 1: minutes, 2: wage, 3: amount */
-            $lines .= '<li>' . esc_html(sprintf(__('Test: %1$s min × %2$s je Stunde = %3$s', 'taxmod-manufacturing'), $number($cost['test']['minutes']), $money($cost['test']['wage'] ?? 0), $money($cost['test']['amount'] ?? 0))) . '</li>';
+            $lines .= '<li>' . esc_html(sprintf(__('Test: %1$s min × %2$s per hour = %3$s', 'taxmod-manufacturing'), $number($cost['test']['minutes']), $money($cost['test']['wage'] ?? 0), $money($cost['test']['amount'] ?? 0))) . '</li>';
         }
 
         foreach ((array) ($cost['scrap'] ?? []) as $scrap) {
-            $lines .= '<li>' . esc_html(sprintf(__('Ausschuss (nicht eingerechnet): %1$s × %2$s', 'taxmod-manufacturing'), $number($scrap['quantity'] ?? 0), $names[(int) ($scrap['thing'] ?? 0)] ?? '#' . (int) ($scrap['thing'] ?? 0))) . '</li>';
+            $lines .= '<li>' . esc_html(sprintf(__('Scrap (not included): %1$s × %2$s', 'taxmod-manufacturing'), $number($scrap['quantity'] ?? 0), $names[(int) ($scrap['thing'] ?? 0)] ?? '#' . (int) ($scrap['thing'] ?? 0))) . '</li>';
         }
 
         $total = $money($cost['total'] ?? 0) . match (true) {
-            ! ($cost['complete'] ?? true) => ' ' . __('(unvollständig)', 'taxmod-manufacturing'),
+            ! ($cost['complete'] ?? true) => ' ' . __('(incomplete)', 'taxmod-manufacturing'),
             // D-1645, D-1627: frozen, but a lot the build took is worth otherwise today.
-            (bool) ($cost['outdated'] ?? false) => ' ' . __('(veraltet)', 'taxmod-manufacturing'),
+            (bool) ($cost['outdated'] ?? false) => ' ' . __('(outdated)', 'taxmod-manufacturing'),
             default => '',
         };
 
@@ -409,10 +409,10 @@ final class TestSection
     private function state(string $status): string
     {
         [$word, $class] = match ($status) {
-            Positions::DONE     => [__('Fertig', 'taxmod-manufacturing'), 'ok'],
-            Positions::REWORK   => [__('Nacharbeit', 'taxmod-manufacturing'), 'warn'],
-            Positions::SCRAPPED => [__('Verschrottet', 'taxmod-manufacturing'), 'info'],
-            default             => [__('In Test', 'taxmod-manufacturing'), 'info'],
+            Positions::DONE     => [__('Done', 'taxmod-manufacturing'), 'ok'],
+            Positions::REWORK   => [__('Rework', 'taxmod-manufacturing'), 'warn'],
+            Positions::SCRAPPED => [__('Scrapped', 'taxmod-manufacturing'), 'info'],
+            default             => [__('In test', 'taxmod-manufacturing'), 'info'],
         };
 
         return '<span class="taxmod-mf-status taxmod-mf-status-' . esc_attr($class) . '">' . esc_html($word) . '</span>';

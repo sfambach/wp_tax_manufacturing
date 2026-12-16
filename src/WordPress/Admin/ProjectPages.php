@@ -54,7 +54,7 @@ final class ProjectPages
         $material = [];
 
         if ($open !== null) {
-            $material[] = ListPage::button(__('Platinenmaterial öffnen', 'taxmod-manufacturing'), $open);
+            $material[] = ListPage::button(__('Open board material', 'taxmod-manufacturing'), $open);
         } elseif ($made === 0 && $this->service->canMakeBareBoard()) {
             $material[] = self::button(BareBoardPage::action($revision));
         }
@@ -71,7 +71,7 @@ final class ProjectPages
             'kind'      => __('Revision', 'taxmod-manufacturing'),
             'name'      => $name,
             'back'      => $back,
-            'backLabel' => $project > 0 ? __('Zum Projekt', 'taxmod-manufacturing') : __('Zu den Revisionen', 'taxmod-manufacturing'),
+            'backLabel' => $project > 0 ? __('To the project', 'taxmod-manufacturing') : __('To the revisions', 'taxmod-manufacturing'),
             'bar'       => $form === '' ? Bar::buttons($groups) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
         ];
@@ -83,20 +83,20 @@ final class ProjectPages
     {
         $name  = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
         // Stefan 06.12.: the project's post and links (GitHub …) as buttons beside «Neuer Auftrag», each in a new tab (D-1682).
-        $jumps = array_map(static fn (array $l): string => self::button(['label' => $l['kind'] === ProjectLinks::POST ? __('Beitrag', 'taxmod-manufacturing') . ': ' . $l['label'] : $l['label'],
+        $jumps = array_map(static fn (array $l): string => self::button(['label' => $l['kind'] === ProjectLinks::POST ? __('Post', 'taxmod-manufacturing') . ': ' . $l['label'] : $l['label'],
             'url' => $l['url'], 'title' => $l['url'], 'new_tab' => true]), $this->service->projectLinks([$project])[$project] ?? []);
         $form  = (string) apply_filters('taxmod_record_editor', '', $project, self::projectUrl($project), array_values(array_filter([[$createAction], $jumps])));
 
         return [
-            'kind'      => __('Projekt', 'taxmod-manufacturing'),
+            'kind'      => __('Project', 'taxmod-manufacturing'),
             'name'      => $name,
             'back'      => $this->orders->url(['tab' => 'boxes']),
-            'backLabel' => __('Zu den Projekten', 'taxmod-manufacturing'),
+            'backLabel' => __('To the projects', 'taxmod-manufacturing'),
             'bar'       => $form === '' ? Bar::buttons(array_values(array_filter([[$createAction], $jumps]))) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
             'sections'  => [
-                ['title' => __('Revisionen', 'taxmod-manufacturing'), 'html' => $revisions],
-                ['title' => __('Offene Aufträge', 'taxmod-manufacturing'), 'html' => $orders],
+                ['title' => __('Revisions', 'taxmod-manufacturing'), 'html' => $revisions],
+                ['title' => __('Open orders', 'taxmod-manufacturing'), 'html' => $orders],
             ],
         ];
     }
@@ -121,6 +121,6 @@ final class ProjectPages
 
     private static function editorMissing(): string
     {
-        return '<div class="notice notice-warning inline"><p>' . esc_html__('Bearbeiten braucht das Recht, Daten zu schreiben, und den Satz-Editor des Taxonomy Modellers.', 'taxmod-manufacturing') . '</p></div>';
+        return '<div class="notice notice-warning inline"><p>' . esc_html__('Editing needs the right to write data and the record editor of the Taxonomy Modeller.', 'taxmod-manufacturing') . '</p></div>';
     }
 }

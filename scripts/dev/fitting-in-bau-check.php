@@ -18,8 +18,8 @@ $check   = static function (bool $ok, string $what) use (&$fails): void {
 $check(substr_count($page, 'data-taxmod-autosave') === 1, 'exactly one autosave mark on the page');
 $check((bool) preg_match('/taxmod-mf-nowrap"\' \. \(\$closed \? \'\' : \' data-taxmod-autosave="on"\'\) \. \'>\' \. \$fit/', $page), 'the mark sits on the count alone');
 $check(str_contains($actions, "! empty(\$_POST['taxmod_quiet']) && (\$_POST['do'] ?? '') === 'head'") && str_contains($actions, 'wp_send_json('), 'the head act answers a quiet save with JSON');
-$check((bool) preg_match("/\[__\('Material', 'taxmod-manufacturing'\)\], \[__\('Lagerort', 'taxmod-manufacturing'\)\], \[__\('Bedarf \(Teile\)'/", $page), '«Lagerort» between «Material» and «Bedarf»');
-$check(str_contains($page, "'Ausschuss buchen', 'taxmod-manufacturing'), \$id, self::ICON_SCRAP"), 'scrap has its own sign');
+$check((bool) preg_match("/\[__\('Material', 'taxmod-manufacturing'\)\], \[__\('Storage place', 'taxmod-manufacturing'\)\], \[__\('Demand \(parts\)'/", $page), '«Lagerort» between «Material» and «Bedarf»');
+$check(str_contains($page, "'Book scrap', 'taxmod-manufacturing'), \$id, self::ICON_SCRAP"), 'scrap has its own sign');
 $check(str_contains($page, "'step' => fmod(\$row['count'], 1.0) === 0.0 ? '1' : 'any'"), 'the count steps by one part (D-1763)');
 
 if ($fails !== []) {

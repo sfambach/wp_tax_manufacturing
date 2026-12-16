@@ -71,7 +71,7 @@ final class OrderActions
     private function act(string $action): void
     {
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE)) {
-            $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+            $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
         }
 
         ListPage::nonce(OrdersPage::NONCE);
@@ -83,7 +83,7 @@ final class OrderActions
         try {
             if ($action === OrdersPage::BULK_DELETE) {
                 if (! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany()) {
-                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                    $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
                 }
 
                 $back['msg'] = $this->deleteBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $back);
@@ -121,14 +121,14 @@ final class OrderActions
             } elseif ($action === OrdersPage::CANCEL_SCRAP) {
                 // D-1693: the row's own Storno asks the right to cancel; the ticked ones at once the right to change many too.
                 if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (absint($_GET['row'] ?? 0) === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
-                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                    $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
                 }
 
                 $back['msg'] = $this->cancelScrap(absint($_POST['order'] ?? 0), $back);
             } elseif ($action === StagingSection::CANCEL_PICK) {
                 // D-1611, D-1693: a pick's Storno asks the right to cancel; the ticked ones at once the right to change many too.
                 if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (absint($_GET['row'] ?? 0) === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
-                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                    $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
                 }
 
                 $back['msg'] = $this->cancelPicks(absint($_POST['order'] ?? 0), $back);
@@ -213,7 +213,7 @@ final class OrderActions
 
             wp_send_json([
                 'ok'      => ! $failed,
-                'message' => $failed ? rawurldecode((string) $back['err']) : __('Gespeichert.', 'taxmod-manufacturing'),
+                'message' => $failed ? rawurldecode((string) $back['err']) : __('Saved.', 'taxmod-manufacturing'),
                 'goto'    => ! $failed && ($back['tab'] ?? '') === 'order_building' ? null : $this->page->url($back),
             ]);
         }
@@ -245,7 +245,7 @@ final class OrderActions
         // e2e 14.12. (D-1766): the dialog names the box per project; «box» stays for older forms.
         $box    = absint($_POST[OrdersPage::boxField($project)] ?? $_POST['box'] ?? 0);
         $kit    = sanitize_key(wp_unslash((string) ($_POST['art'] ?? ''))) === 'kit';
-        $title  = $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d')) : sprintf(__('Fertigung %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d'));
+        $title  = $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d')) : sprintf(__('Manufacturing %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d'));
         $id     = $this->service->create($project, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, $title, $chosen, $kit);
 
         $back['auftrag'] = $id;
@@ -378,7 +378,7 @@ final class OrderActions
         $row = absint($_GET['row'] ?? 0);
 
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || ($row === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
-            $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+            $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
         }
 
         $deals = $row > 0 ? [$row] : array_values(array_filter(array_map('absint', (array) ($_POST['refill_deal'] ?? []))));
@@ -497,7 +497,7 @@ final class OrderActions
         // D-1611, D-1701, D-1693: «Verschrotten» taken back by its Storno; the right to cancel, for several boards also the bulk right.
         if ($action === TestSection::UNSCRAP) {
             if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (count($lots) > 1 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
-                $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
             }
 
             $back['act'] = $this->service->unscrapBoards($order, $lots);
@@ -1346,7 +1346,7 @@ final class OrderActions
     private function delete(int $order, array &$back): string
     {
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL)) {
-            $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+            $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
         }
 
         $act = $this->service->delete($order);

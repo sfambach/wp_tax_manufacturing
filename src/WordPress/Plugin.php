@@ -49,7 +49,7 @@ final class Plugin
         // Asked by version, not by loading the classes (D-1422).
         if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
             add_action('admin_notices', static function (): void {
-                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(/* translators: %s: oldest supported Taxonomy Modeller version */ __('Taxmod Fertigung braucht den aktiven Taxonomy Modeller ab %s.', 'taxmod-manufacturing'), self::MIN_MODELLER)) . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(/* translators: %s: oldest supported Taxonomy Modeller version */ __('Taxmod Manufacturing needs the active Taxonomy Modeller %s or newer.', 'taxmod-manufacturing'), self::MIN_MODELLER)) . '</p></div>';
             });
 
             return;
@@ -93,10 +93,10 @@ final class Plugin
         add_filter('taxmod_stock_reference_box', static fn (mixed $box, mixed $reference): int => (int) $box > 0 ? (int) $box : (new ManufacturingService())->boxOf((int) $reference), 10, 2);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
         // D-1705: the list «Nummernkreise» names the module of this letter.
-        add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::ORDER_KIND => ['module' => __('Fertigung', 'taxmod-manufacturing'), 'printed' => false]]);
-        add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::ORDER_KIND => __('Fertigungsauftrag', 'taxmod-manufacturing')]);
+        add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::ORDER_KIND => ['module' => __('Manufacturing', 'taxmod-manufacturing'), 'printed' => false]]);
+        add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::ORDER_KIND => __('Manufacturing order', 'taxmod-manufacturing')]);
         add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
-            + ($kind === self::ORDER_KIND && (int) $record > 0 ? [__('Auftrag öffnen', 'taxmod-manufacturing') => (new OrdersPage())->url(['auftrag' => (int) $record])] : []), 10, 3);
+            + ($kind === self::ORDER_KIND && (int) $record > 0 ? [__('Open order', 'taxmod-manufacturing') => (new OrdersPage())->url(['auftrag' => (int) $record])] : []), 10, 3);
 
         // D-1572, D-1600: the pages behind «Platinenmaterial / Fertigmaterial / Kit-Material erzeugen» on a revision's page.
         Admin\BareBoardPage::boot();
@@ -146,7 +146,7 @@ final class Plugin
         if (! defined('TAXMOD_STOCK_VERSION') || version_compare((string) TAXMOD_STOCK_VERSION, self::STOCK_VERSION, '<')) {
             add_action('admin_notices', static function (): void {
                 /* translators: %s: the stock module's least version */
-                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Fertigung braucht das aktive Taxmod Lager ab %s.', 'taxmod-manufacturing'), self::STOCK_VERSION)) . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Manufacturing needs the active Taxmod Stock %s or newer.', 'taxmod-manufacturing'), self::STOCK_VERSION)) . '</p></div>';
             });
         }
     }
