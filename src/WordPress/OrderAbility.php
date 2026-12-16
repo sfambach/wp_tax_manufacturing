@@ -121,7 +121,7 @@ final class OrderAbility
         }
 
         if ($action !== 'create' && $order <= 0) {
-            throw new \InvalidArgumentException(__('order fehlt.', 'taxmod-manufacturing'));
+            throw new \InvalidArgumentException(__('order missing.', 'taxmod-manufacturing'));
         }
 
         switch ($action) {
@@ -192,7 +192,7 @@ final class OrderAbility
                 $service->reserve($order, self::reserveLines((array) ($input['lines'] ?? [])), $today);
                 break;
             default:
-                throw new \InvalidArgumentException(sprintf(/* translators: %s: action */ __('Unbekannte Aktion %s.', 'taxmod-manufacturing'), $action));
+                throw new \InvalidArgumentException(sprintf(/* translators: %s: action */ __('Unknown action %s.', 'taxmod-manufacturing'), $action));
         }
 
         return ['action' => $action, 'act' => $act ?: null] + $this->read($order);
@@ -205,7 +205,7 @@ final class OrderAbility
     private static function reserveLines(array $lines): array
     {
         return \TaxmodManufacturing\Core\ReserveLines::of($lines)
-            ?? throw new \InvalidArgumentException(__('lines: jede Zeile braucht thing, place und quantity > 0.', 'taxmod-manufacturing'));
+            ?? throw new \InvalidArgumentException(__('lines: each line needs thing, place and quantity > 0.', 'taxmod-manufacturing'));
     }
 
     /** D-1301: the parts still missing, counted as the page counts them before «In Fertigung». */

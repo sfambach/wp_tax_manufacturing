@@ -58,17 +58,17 @@ final class OrdersPage
     {
         return [
             // Stefan 26.11. «A»: «Projekte» replaces «Projektgebinde» — orders grow out of the project, not out of its box.
-            'boxes'          => __('Projekte', 'taxmod-manufacturing'),
-            'revisions'      => __('Revisionen', 'taxmod-manufacturing'),
-            'order_planned'  => __('In Planung', 'taxmod-manufacturing'),
-            'order_staging'  => __('In Bereitstellung', 'taxmod-manufacturing'),
-            'order_building' => __('In Bau', 'taxmod-manufacturing'),
-            'order_test'     => __('In Test', 'taxmod-manufacturing'),
+            'boxes'          => __('Projects', 'taxmod-manufacturing'),
+            'revisions'      => __('Revisions', 'taxmod-manufacturing'),
+            'order_planned'  => __('In planning', 'taxmod-manufacturing'),
+            'order_staging'  => __('In staging', 'taxmod-manufacturing'),
+            'order_building' => __('In build', 'taxmod-manufacturing'),
+            'order_test'     => __('In test', 'taxmod-manufacturing'),
             // Prüftor 20.11. (3b): the orders with a board in «Nacharbeit» — a view stacked under «In Test», no status, no menu point.
-            'order_rework'   => __('Nacharbeit', 'taxmod-manufacturing'),
-            'order_done'     => __('Fertig', 'taxmod-manufacturing'),
-            'order_failed'   => __('Fehlgeschlagen', 'taxmod-manufacturing'),
-            'cancelled'      => __('Abgebrochen', 'taxmod-manufacturing'),
+            'order_rework'   => __('Rework', 'taxmod-manufacturing'),
+            'order_done'     => __('Done', 'taxmod-manufacturing'),
+            'order_failed'   => __('Failed', 'taxmod-manufacturing'),
+            'cancelled'      => __('Cancelled', 'taxmod-manufacturing'),
         ];
     }
 
@@ -172,7 +172,7 @@ final class OrdersPage
     public function render(): string
     {
         if (! class_exists(ListPage::class)) {
-            return '<div class="notice notice-error"><p>' . esc_html__('Der Taxonomy Modeller ist zu alt: die gemeinsame Listenansicht fehlt.', 'taxmod-manufacturing') . '</p></div>';
+            return '<div class="notice notice-error"><p>' . esc_html__('The Taxonomy Modeller is too old: the shared list view is missing.', 'taxmod-manufacturing') . '</p></div>';
         }
 
         $base    = dirname(__DIR__, 3) . '/wp_tax_manufacturing.php';
@@ -185,7 +185,7 @@ final class OrdersPage
         // D-1373, D-1186: the page stands in the modeller's template, not in a frame of its own.
         // Live-Check 38: «Projekte» and «Revisionen» are no list of orders and carry their own name; an order's page stays «Aufträge».
         $view  = absint($_GET['auftrag'] ?? 0) === 0 ? $this->tab() : '';
-        $title = in_array($view, ['boxes', 'revisions'], true) ? self::viewLabels()[$view] : __('Aufträge', 'taxmod-manufacturing');
+        $title = in_array($view, ['boxes', 'revisions'], true) ? self::viewLabels()[$view] : __('Orders', 'taxmod-manufacturing');
 
         $content = $this->content();
 
@@ -193,12 +193,12 @@ final class OrdersPage
             $record            = $this->opened;
             $record['summary'] = $content . $record['summary'];
 
-            return Screen::record(__('Fertigung', 'taxmod-manufacturing'), $record, (string) TAXMOD_MANUFACTURING_VERSION, __('Logistik', 'taxmod-manufacturing'));
+            return Screen::record(__('Manufacturing', 'taxmod-manufacturing'), $record, (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'));
         }
 
         // D-1675: the process bar stands in the first card, under the head with the log line.
         // D-1675 (1), final drawing: «Logistik › Fertigung – …» — the module is the logistics menu, Fertigung its area.
-        return ListPage::page(__('Fertigung', 'taxmod-manufacturing') . ' – ' . $title, [], [['html' => $content]], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistik', 'taxmod-manufacturing'), '', $this->processBar);
+        return ListPage::page(__('Manufacturing', 'taxmod-manufacturing') . ' – ' . $title, [], [['html' => $content]], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'), '', $this->processBar);
     }
 
     private function content(): string
@@ -208,14 +208,14 @@ final class OrdersPage
         $missing = $this->service->structure()->missing();
 
         if ($missing !== []) {
-            return $html . '<div class="notice notice-warning"><p>' . esc_html__('Das Modell der Fertigung ist noch nicht eingespielt. Es fehlen:', 'taxmod-manufacturing') . ' <code>' . esc_html(implode(', ', $missing)) . '</code></p></div>';
+            return $html . '<div class="notice notice-warning"><p>' . esc_html__('The manufacturing model is not installed yet. Missing:', 'taxmod-manufacturing') . ' <code>' . esc_html(implode(', ', $missing)) . '</code></p></div>';
         }
 
         $asked = sanitize_key((string) ($_GET['tab'] ?? ''));
 
         if ($asked !== '' && ! in_array($asked, self::TABS, true)) {
-            return $html . '<div class="notice notice-error"><p>' . esc_html__('Diese Ansicht gibt es nicht.', 'taxmod-manufacturing')
-                . ' ' . self::linkTo($this->url(['tab' => 'boxes']), __('Zu den Projekten', 'taxmod-manufacturing')) . '</p></div>';
+            return $html . '<div class="notice notice-error"><p>' . esc_html__('This view does not exist.', 'taxmod-manufacturing')
+                . ' ' . self::linkTo($this->url(['tab' => 'boxes']), __('To the projects', 'taxmod-manufacturing')) . '</p></div>';
         }
 
         // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: a project and a revision open on the module's own page.
@@ -231,7 +231,7 @@ final class OrdersPage
                 return $html;
             }
 
-            return $html . '<div class="notice notice-error"><p>' . esc_html(sprintf(__('#%s ist keine Revision eines Bauplans.', 'taxmod-manufacturing'), $revision)) . '</p></div>' . $this->revisionList();
+            return $html . '<div class="notice notice-error"><p>' . esc_html(sprintf(__('#%s is not a revision of a build plan.', 'taxmod-manufacturing'), $revision)) . '</p></div>' . $this->revisionList();
         }
 
         if ($this->tab() === 'revisions') {
@@ -242,7 +242,7 @@ final class OrdersPage
             $this->projects ??= $this->service->projects();
 
             if (! isset($this->projects[$project])) {
-                return $html . '<div class="notice notice-error"><p>' . esc_html(sprintf(__('#%s ist kein Projekt.', 'taxmod-manufacturing'), $project)) . '</p></div>';
+                return $html . '<div class="notice notice-error"><p>' . esc_html(sprintf(__('#%s is not a project.', 'taxmod-manufacturing'), $project)) . '</p></div>';
             }
 
             try {
@@ -300,18 +300,18 @@ final class OrdersPage
         $shown = array_values(array_filter($orders, fn (BuildOrder $o): bool => $this->inTab($o, $tab)));
 
         // D-1526 (his word 20.11. 18:21 «eine Toolbar»): the bar, then the one row — bulk actions, «Neuer Auftrag», the count.
-        $this->processBar = StatusBar::process($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('Alle', 'taxmod-manufacturing'), count($orders)]);
+        $this->processBar = StatusBar::process($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('All', 'taxmod-manufacturing'), count($orders)]);
         $html .= $this->chooseBoards();
 
         // Nacht-Review 12.12., A15: «Projekte» lists projects — the bar counts them («113 Projekte», not «4 Aufträge») and offers
         // no bulk action of the orders, which could reach none of its rows.
         if ($tab === 'boxes') {
-            return $html . Bar::list(sprintf(_n('%d Projekt', '%d Projekte', count($this->projects), 'taxmod-manufacturing'), count($this->projects)), '', '', false, $this->createAction())
+            return $html . Bar::list(sprintf(_n('%d project', '%d projects', count($this->projects), 'taxmod-manufacturing'), count($this->projects)), '', '', false, $this->createAction())
                 . $this->projectList($orders, $boxes);
         }
 
         $html .= Bar::bulk(self::FORM, self::NONCE, $this->bulkChoices($tab),
-            sprintf(_n('%d Auftrag', '%d Aufträge', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
+            sprintf(_n('%d order', '%d orders', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
             // Live check 21.11. C3: the rows no longer open (Stefan 21.11. 10:32 «aufklappen weg»), so «Expand all» went with them (D-1183).
             false, match ($tab) { 'order_building' => $this->fitFinishBulk(), 'order_test', 'order_rework' => $this->finishAllBulk(), default => [] })
             // Nacht-Review 12.12. (fertigung-a 4): the bulk form names its list, so the act comes back to it, not to «Projekte».
@@ -349,21 +349,21 @@ final class OrdersPage
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="10">' . esc_html__('Keine Aufträge.', 'taxmod-manufacturing') . '</td></tr>';
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="10">' . esc_html__('No orders.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
         // Stefan 30.11.: short values get narrow columns with a breaking head, the text columns the room (ListPage::FIT, Modeller ≥ the release that has it).
         $fit = defined(ListPage::class . '::FIT') ? ListPage::FIT : '';
 
         return $html . Table::list([
-            [__('Auftrag', 'taxmod-manufacturing')],
-            [__('Projekt', 'taxmod-manufacturing')],
-            [__('Stück', 'taxmod-manufacturing'), $fit ?: '5em'],
+            [__('Order', 'taxmod-manufacturing')],
+            [__('Project', 'taxmod-manufacturing')],
+            [__('Pieces', 'taxmod-manufacturing'), $fit ?: '5em'],
             [__('Status', 'taxmod-manufacturing'), $fit ?: '8em'],
-            [__('Bestückt/Fertig', 'taxmod-manufacturing'), $fit ?: '9em'],
-            [__('Gebinde', 'taxmod-manufacturing')],
-            ...($this->endTab() ? [] : [[__('Fehlende Pos.', 'taxmod-manufacturing'), $fit ?: '8em']]),
-            [__('Begonnen', 'taxmod-manufacturing'), $fit ?: '8em'],
+            [__('Fitted/Done', 'taxmod-manufacturing'), $fit ?: '9em'],
+            [__('Container', 'taxmod-manufacturing')],
+            ...($this->endTab() ? [] : [[__('Missing pos.', 'taxmod-manufacturing'), $fit ?: '8em']]),
+            [__('Started', 'taxmod-manufacturing'), $fit ?: '8em'],
         ], $rows);
     }
 
@@ -379,8 +379,8 @@ final class OrdersPage
         $list  = $this->url(['tab' => $this->tab()]);
 
         if ($found === []) {
-            return '<div class="notice notice-error"><p>' . esc_html__('Diesen Auftrag gibt es nicht.', 'taxmod-manufacturing')
-                . ' ' . self::linkTo($list, __('Zur Liste', 'taxmod-manufacturing')) . '</p></div>';
+            return '<div class="notice notice-error"><p>' . esc_html__('This order does not exist.', 'taxmod-manufacturing')
+                . ' ' . self::linkTo($list, __('To the list', 'taxmod-manufacturing')) . '</p></div>';
         }
 
         // D-1433: the boards of the order, read once — their statuses, the order's step derived from them, the positions' list.
@@ -440,49 +440,49 @@ final class OrdersPage
         // back to «Angelegt» gives the order's reservations free (D-1384: picking belongs to «Bereitstellung»); the box keeps its parts.
         // Nacht-Review 12.12. (Rückwege, D-1611): in «Test» with a piece tested (passed, in rework or scrapped) the way back to
         // «Bau» stays visible, greyed out with its reason — it was hidden or replaced by «← Übersicht», while the list's row offered it.
-        $noBuild = self::refused('← ' . __('Zurück in Bau', 'taxmod-manufacturing'), __('Zurück in Bau geht nur, solange alle Stücke ungetestet auf «Test» liegen: fertige Stücke erst «← Zurück in Test», Stücke in Nacharbeit erst «Nacharbeit fertig …», verschrottete erst stornieren.', 'taxmod-manufacturing'));
+        $noBuild = self::refused('← ' . __('Back to build', 'taxmod-manufacturing'), __('Back to build only works while all pieces lie untested on «Test»: finished pieces first «← Back to test», pieces in rework first «Rework done …», scrapped ones first cancel.', 'taxmod-manufacturing'));
         $back = match (true) {
             // D-1433 D, architecture 18.11.: the finished boards go back onto «Test», untested; before the completion only the undo.
-            $counts[Positions::DONE] > 0 && in_array($order->step, ['order_test', 'order_done'], true) => $this->dialogForm('back_test', $order, '← ' . __('Zurück in Test', 'taxmod-manufacturing'), __('Zurück in Test', 'taxmod-manufacturing'),
+            $counts[Positions::DONE] > 0 && in_array($order->step, ['order_test', 'order_done'], true) => $this->dialogForm('back_test', $order, '← ' . __('Back to test', 'taxmod-manufacturing'), __('Back to test', 'taxmod-manufacturing'),
                 // Nacht-Review 12.12., A7 (D-1701): a booking goes back by its own step or Storno, never by the change number.
-                esc_html(sprintf(_n('%d fertiges Stück geht zurück auf «Test», ungetestet. Wieder vor geht es mit «Bestanden» oder «Fertigstellen →».', '%d fertige Stück gehen zurück auf «Test», ungetestet. Wieder vor geht es mit «Bestanden» oder «Fertigstellen →».', $counts[Positions::DONE], 'taxmod-manufacturing'), $counts[Positions::DONE])),
-                tooltip: __('Fertige Stücke zurück auf «Test», ungetestet.', 'taxmod-manufacturing')) . ($order->step === 'order_test' ? ' ' . $noBuild : ''),
+                esc_html(sprintf(_n('%d finished piece goes back to «Test», untested. Forward again with «Passed» or «Finish →».', '%d finished pieces go back to «Test», untested. Forward again with «Passed» or «Finish →».', $counts[Positions::DONE], 'taxmod-manufacturing'), $counts[Positions::DONE])),
+                tooltip: __('Finished pieces back to «Test», untested.', 'taxmod-manufacturing')) . ($order->step === 'order_test' ? ' ' . $noBuild : ''),
             // Stefan 30.11. 20:35 «von fertig nach Test, von Test nach Bau kann man zurückstellen … dann müssen die Bestände wieder da
             // sein»: while no board is tested, the completion is taken back — the parts into the box, the boards out of the stock.
             $order->step === 'order_test' && $counts[Positions::DONE] === 0 && $counts[Positions::REWORK] === 0 && $counts[Positions::TEST] > 0
-                => $this->dialogForm('back_build', $order, '← ' . __('Zurück in Bau', 'taxmod-manufacturing'), __('Zurück in Bau', 'taxmod-manufacturing'),
-                    esc_html(sprintf(_n('Die Fertigmeldung wird zurückgenommen: %d Stück geht aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Danach neu abschließen, mit Zeit und Preis.', 'Die Fertigmeldung wird zurückgenommen: %d Stück gehen aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Danach neu abschließen, mit Zeit und Preis.', $counts[Positions::TEST], 'taxmod-manufacturing'), $counts[Positions::TEST])),
-                    tooltip: __('Fertigmeldung zurücknehmen: Stücke aus dem Bestand, Teile zurück ins Gebinde.', 'taxmod-manufacturing')),
+                => $this->dialogForm('back_build', $order, '← ' . __('Back to build', 'taxmod-manufacturing'), __('Back to build', 'taxmod-manufacturing'),
+                    esc_html(sprintf(_n('The completion is undone: %d piece leaves stock, the consumed parts come back into the container. Then complete again, with time and price.', 'The completion is undone: %d pieces leave stock, the consumed parts come back into the container. Then complete again, with time and price.', $counts[Positions::TEST], 'taxmod-manufacturing'), $counts[Positions::TEST])),
+                    tooltip: __('Undo completion: pieces out of stock, parts back into the container.', 'taxmod-manufacturing')),
             $order->step === 'order_test'                          => $noBuild,
             // D-1611: a way back that cannot go now is refused with its reason, not hidden.
-            $order->step === 'order_building' && $fitted          => self::refused('← ' . $name[$staging ? 'order_staging' : 'order_planned'], __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing')),
+            $order->step === 'order_building' && $fitted          => self::refused('← ' . $name[$staging ? 'order_staging' : 'order_planned'], __('Back only works while nothing is fitted: first undo the fitting per position (mark positions → «Fitted to 0»).', 'taxmod-manufacturing')),
             // Nacht-Review 12.12. (fertigung-a 21): without a step back the page's own «← Aufträge» is the one way to the list.
             $previous === ''                                       => '',
             // Stefan 30.11. 20:04: «wenn der auf in Planung zurückklickt, dann soll irgendwie ein Hinweisdialog kommen, alle
             // Reservierungen werden gelöscht und müssen später neu zugeordnet werden»; what lies in the box is named (D-1384).
-            $previous === 'order_planned' && $order->step === 'order_staging' => $this->dialogForm('back', $order, '← ' . $name[$previous], sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $name[$previous]),
+            $previous === 'order_planned' && $order->step === 'order_staging' => $this->dialogForm('back', $order, '← ' . $name[$previous], sprintf(__('Back to «%s»', 'taxmod-manufacturing'), $name[$previous]),
                 esc_html(self::backNote(count($held), count(array_filter($share, static fn (float $q): bool => $q > 0.0)))),
-                tooltip: __('Zurück in die Planung; die Reservierungen werden freigegeben.', 'taxmod-manufacturing')),
+                tooltip: __('Back to planning; the reservations are released.', 'taxmod-manufacturing')),
             // Nacht-Review 12.12. (fertigung-b 23): out of «Bau» the page asks like the list's row does.
-            default                                                => $this->dialogForm('back', $order, '← ' . $name[$previous], sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $name[$previous]),
-                esc_html__('Der Auftrag geht einen Schritt zurück; Reservierungen und Gebinde bleiben.', 'taxmod-manufacturing'), tooltip: sprintf(__('Zurück nach «%s».', 'taxmod-manufacturing'), $name[$previous])),
+            default                                                => $this->dialogForm('back', $order, '← ' . $name[$previous], sprintf(__('Back to «%s»', 'taxmod-manufacturing'), $name[$previous]),
+                esc_html__('The order goes one step back; reservations and container stay.', 'taxmod-manufacturing'), tooltip: sprintf(__('Back to «%s».', 'taxmod-manufacturing'), $name[$previous])),
         };
 
         $forward = match (true) {
             // Nacht-Review 12.12. (D-1683): the step forward stands in the page's bar, so it is no filled blue button.
             $order->step === 'order_planned' && $staging => ListPage::button($name['order_staging'] . ' →', '', false, 'do', 'staging', $form),
             in_array($order->step, ['order_planned', 'order_staging'], true) => $missing > 0 && $order->box !== null
-                ? $this->dialogForm('building', $order, $name['order_building'] . ' →', __('Trotz Fehlteilen in Bau geben', 'taxmod-manufacturing'),
-                    esc_html(sprintf(_n('Es fehlt noch %d Position. Der Auftrag bleibt mit «Fehlteile» markiert, bis alles da ist.', 'Es fehlen noch %d Positionen. Der Auftrag bleibt mit «Fehlteile» markiert, bis alles da ist.', $missing, 'taxmod-manufacturing'), $missing))
-                    . '</p><p><label>' . esc_html__('Grund', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'reason', '', ['required' => true, 'size' => 40]) . '</label>', tooltip: __('In Bau geben, obwohl noch Teile fehlen; mit Grund.', 'taxmod-manufacturing'))
+                ? $this->dialogForm('building', $order, $name['order_building'] . ' →', __('Release to build despite missing parts', 'taxmod-manufacturing'),
+                    esc_html(sprintf(_n('%d position is still missing. The order stays marked «Missing parts» until everything is there.', '%d positions are still missing. The order stays marked «Missing parts» until everything is there.', $missing, 'taxmod-manufacturing'), $missing))
+                    . '</p><p><label>' . esc_html__('Reason', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'reason', '', ['required' => true, 'size' => 40]) . '</label>', tooltip: __('Release to build although parts are still missing; with a reason.', 'taxmod-manufacturing'))
                 : ListPage::button($name['order_building'] . ' →', '', false, 'do', 'building', $form),
             // D-1419: «Fertigung abschließen» for the fully fitted boards; once all are completed the order is in «Test».
             $order->step === 'order_building' && ! $order->isFinished() && $this->service->structure()->hasField('assembly_done') => $this->finishDialog($order, $labels),
             $order->step === 'order_building' && $order->isFinished() && ! $this->service->structure()->hasValue('order_test') => ListPage::button($name['order_done'] . ' →', '', false, 'do', 'done', $form),
             // D-1433 D: «Fertigstellen» passes every open board and moves it to «Wareneingang Produktion».
-            $order->step === 'order_test' => $this->dialogForm('finish_all', $order, __('Fertigstellen', 'taxmod-manufacturing') . ' →', __('Alle offenen Stücke fertigstellen', 'taxmod-manufacturing'),
-                esc_html(sprintf(_n('%d offenes Stück gilt als bestanden und geht auf «Wareneingang Produktion». Zurück über «← Zurück in Test».', '%d offene Stück gelten als bestanden und gehen auf «Wareneingang Produktion». Zurück über «← Zurück in Test».', $counts[Positions::TEST] + $counts[Positions::REWORK], 'taxmod-manufacturing'), $counts[Positions::TEST] + $counts[Positions::REWORK])),
-                tooltip: __('Alle offenen Stücke gelten als bestanden und gehen in den Wareneingang Produktion.', 'taxmod-manufacturing'),
+            $order->step === 'order_test' => $this->dialogForm('finish_all', $order, __('Finish', 'taxmod-manufacturing') . ' →', __('Finish all open pieces', 'taxmod-manufacturing'),
+                esc_html(sprintf(_n('%d open piece counts as passed and goes to «Production goods in». Back via «← Back to test».', '%d open pieces count as passed and go to «Production goods in». Back via «← Back to test».', $counts[Positions::TEST] + $counts[Positions::REWORK], 'taxmod-manufacturing'), $counts[Positions::TEST] + $counts[Positions::REWORK])),
+                tooltip: __('All open pieces count as passed and go into production goods in.', 'taxmod-manufacturing'),
                 fields: $this->testSection()->testTime('', $unfinished, (int) ($lots[$unfinished[0] ?? 0]['thing'] ?? 0), true, $order->id)
                     // D-1653: each position still «später» is answered here — refilled or not supplied.
                     . (new LaterSection($this->service, self::NONCE, $this->tab()))->choices($order, '')),
@@ -496,7 +496,7 @@ final class OrdersPage
         // His word 17.11. 22:04 «warum ist der button gebinde leer räumen überall in fertigung zu sehen»: what is left goes back
         // once the order has ended, and only when something is left.
         if ($order->box !== null && $order->isClosed() && has_filter(ManufacturingService::RETURN_FILTER) && $this->service->presentIn($order->box) !== []) {
-            $actions[] = $this->clearLink($order->box, __('Gebinde leer räumen', 'taxmod-manufacturing'));
+            $actions[] = $this->clearLink($order->box, __('Empty the container', 'taxmod-manufacturing'));
         }
 
         // D-1475: the stopwatch while the parts are staged and the boards built, one icon square in the toolbar.
@@ -513,8 +513,8 @@ final class OrdersPage
         // Stefan 30.11. 20:29 «wieder aufnehmen, der Text ist perfekt für abgebrochen»: a finished order goes back step by step
         // («← Zurück in Test», then «← Zurück in Bau»), not by «Wieder aufnehmen», which its boards would undo at once.
         if ($order->step !== 'order_done' && $order->isClosed()) {
-            $actions[] = $this->dialogForm('reopen', $order, __('Wieder aufnehmen', 'taxmod-manufacturing'), __('Wieder aufnehmen', 'taxmod-manufacturing'),
-                esc_html__('Der Auftrag kommt zurück, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'), tooltip: __('Abgebrochenen oder fehlgeschlagenen Auftrag zurückholen, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'));
+            $actions[] = $this->dialogForm('reopen', $order, __('Resume', 'taxmod-manufacturing'), __('Resume', 'taxmod-manufacturing'),
+                esc_html__('The order comes back, with the state of its pieces.', 'taxmod-manufacturing'), tooltip: __('Bring back a cancelled or failed order, with the state of its pieces.', 'taxmod-manufacturing'));
         }
 
         // Stefan 05.12.2026: «Löschen» instead of «Abbrechen» — only out of «Planung» or «Bereitstellung» (or an old «Abgebrochen»);
@@ -522,7 +522,7 @@ final class OrdersPage
         if (in_array($order->step, ManufacturingService::DELETABLE, true)) {
             $actions[] = $this->deleteDialog($order, '');
         } elseif (! $order->isClosed()) {
-            $actions[] = self::refused(__('Löschen', 'taxmod-manufacturing'), $this->deleteRefusal());
+            $actions[] = self::refused(__('Delete', 'taxmod-manufacturing'), $this->deleteRefusal());
         }
 
         $sections = [];
@@ -533,7 +533,7 @@ final class OrdersPage
         $picks    = $picking ? (new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()))->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order), self::take()) : '';
 
         if ($picks !== '') {
-            $sections[] = ['title' => __('Material bereitstellen', 'taxmod-manufacturing'), 'html' => $picks, 'open' => ! $started];
+            $sections[] = ['title' => __('Stage material', 'taxmod-manufacturing'), 'html' => $picks, 'open' => ! $started];
         }
 
         // His word 2026-11-15: at «Angelegt» only the build options are chosen; everything else happens from «Bereitstellung» on.
@@ -542,16 +542,16 @@ final class OrdersPage
         // Stefan 20.11. 19:51, Prüftor: «Positionen (n)» as the section's title, one bar under it; no heading per plan.
         if ($order->step === 'order_planned') {
             // D-1551: the positions follow the plans chosen in the head, fetched anew on `taxmod:chosen`, saved by its 💾.
-            $sections[] = ['title' => sprintf(__('Positionen (%d)', 'taxmod-manufacturing'), $count), 'html' => '<div id="taxmod-mf-positions-' . esc_attr((string) $order->id)
+            $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => '<div id="taxmod-mf-positions-' . esc_attr((string) $order->id)
                 . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
         } elseif ($options !== '') {
-            $sections[] = ['title' => sprintf(__('Positionen (%d)', 'taxmod-manufacturing'), $count), 'html' => $options];
+            $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => $options];
         }
 
         $leftOut = $order->isClosed() || $order->step === 'order_planned' ? '' : $this->leftOut($order, $labels, $demand);
 
         if ($leftOut !== '') {
-            $sections[] = ['title' => __('Nicht für den Aufbau ausgewählt', 'taxmod-manufacturing'), 'html' => $leftOut, 'open' => ! $started];
+            $sections[] = ['title' => __('Not selected for the build', 'taxmod-manufacturing'), 'html' => $leftOut, 'open' => ! $started];
         }
 
         // D-1428: a kit is packed, not fitted; Stefan 08.12.: its completeness check is the test.
@@ -562,21 +562,21 @@ final class OrdersPage
                 $fitting .= $this->assemblyForm($order, $assembly, $labels, $lists[$assembly->revision] ?? [], $demand[$assembly->id] ?? [], $where);
             }
 
-            $sections[] = ['title' => __('Bestückung', 'taxmod-manufacturing'), 'html' => $fitting, 'open' => $order->step === 'order_building'];
+            $sections[] = ['title' => __('Fitting', 'taxmod-manufacturing'), 'html' => $fitting, 'open' => $order->step === 'order_building'];
         }
 
         // D-1419, D-1433: the boards with their statuses from the first completion on; a kit's too, for its labels.
         if (in_array($order->step, ['order_building', 'order_test', 'order_done', 'order_failed'], true) && $order->doneBoards() > 0) {
-            $sections[] = ['title' => __('Positionen', 'taxmod-manufacturing'), 'html' => $this->testSection()->render($order, $labels, $lots, $counts), 'open' => $order->step !== 'order_building'];
+            $sections[] = ['title' => __('Positions', 'taxmod-manufacturing'), 'html' => $this->testSection()->render($order, $labels, $lots, $counts), 'open' => $order->step !== 'order_building'];
         }
 
         // Stefan 20.11. 20:39 «oben wieder Fertigung, Aufträge und da kommt dann der Name hin»: D-1665/D-1675 the modeller's
         // record page — head «Auftrag – Name», «← Aufträge» first in the bar, then the step back, the actions and the step forward.
         $this->opened = [
-            'kind'      => __('Auftrag', 'taxmod-manufacturing'),
+            'kind'      => __('Order', 'taxmod-manufacturing'),
             'name'      => $order->label,
             'back'      => $list,
-            'backLabel' => __('Aufträge', 'taxmod-manufacturing'),
+            'backLabel' => __('Orders', 'taxmod-manufacturing'),
             'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail']) . '</form>',
             // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
@@ -618,7 +618,7 @@ final class OrdersPage
                     $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
                 }
 
-                $list .= '<tr><th scope="row" class="check-column"></th><td>' . esc_html__('Variante', 'taxmod-manufacturing') . ' '
+                $list .= '<tr><th scope="row" class="check-column"></th><td>' . esc_html__('Variant', 'taxmod-manufacturing') . ' '
                     . ListPage::field(InputKind::Choice, 'variant[' . $assembly->id . ']', (string) $assembly->variant, ['choices' => $choices, 'form' => $formId])
                     . '</td><td></td><td></td></tr>';
             }
@@ -628,13 +628,13 @@ final class OrdersPage
             // D-1178/D-1398, Stefan 20.11. 19:44 («80 Stück»): a piece cut from a strip says its poles and its designator, and
             // what is missing says «Pins» — the strip's own name alone read as whole strips.
             $miss  = static fn (array $row, int $piece): string => $row['missing'] <= 0.0 ? '' : ($piece > 0
-                ? sprintf(__('fehlt %s Pins', 'taxmod-manufacturing'), ListPage::number($row['missing'], 2))
-                : sprintf(__('fehlt %s', 'taxmod-manufacturing'), ListPage::number($row['missing'], 2)));
+                ? sprintf(__('missing %s pins', 'taxmod-manufacturing'), ListPage::number($row['missing'], 2))
+                : sprintf(__('missing %s', 'taxmod-manufacturing'), ListPage::number($row['missing'], 2)));
             $a     = (string) $assembly->id;
 
             // His word 2026-11-15 «die platine wird auch nicht aufgelistet»: the bare board heads the list; it is always built.
             if (isset($all[0]) && $all[0]['position'] === 0) {
-                $list .= '<tr><th scope="row" class="check-column"><span class="dashicons dashicons-yes" role="img" aria-label="' . esc_attr__('wird immer gebaut', 'taxmod-manufacturing') . '"></span></th><td>' . esc_html(sprintf(__('Bauplan: %s', 'taxmod-manufacturing'), $boards[$assembly->revision] ?? '#' . $assembly->revision))
+                $list .= '<tr><th scope="row" class="check-column"><span class="dashicons dashicons-yes" role="img" aria-label="' . esc_attr__('is always built', 'taxmod-manufacturing') . '"></span></th><td>' . esc_html(sprintf(__('Build plan: %s', 'taxmod-manufacturing'), $boards[$assembly->revision] ?? '#' . $assembly->revision))
                     . '</td><td>' . esc_html($miss($all[0], 0)) . '</td><td></td></tr>';
                 $count++;
             }
@@ -644,7 +644,7 @@ final class OrdersPage
                 $piece = (int) ($line['piece'] ?? 0);
                 $ref   = trim((string) ($line['ref'] ?? ''));
                 $name  = ($labels[$row['thing']] ?? '#' . $row['thing'])
-                    . (max($piece, (int) ($line['cut'] ?? 0)) > 0 ? ' · ' . sprintf(__('%d-polig', 'taxmod-manufacturing'), max($piece, (int) ($line['cut'] ?? 0))) : '')
+                    . (max($piece, (int) ($line['cut'] ?? 0)) > 0 ? ' · ' . sprintf(__('%d-pin', 'taxmod-manufacturing'), max($piece, (int) ($line['cut'] ?? 0))) : '')
                     . ($ref !== '' ? ' (' . $ref . ')' : '');
                 $list .= '<tr><th scope="row" class="check-column">' . ListPage::field(InputKind::Tick, 'build[' . $a . '][]', (string) $row['position'], ['checked' => (string) (! $row['unused']) === '1', 'form' => $formId])
                     . '<input type="hidden" name="optional[' . esc_attr($a) . '][]" form="' . esc_attr($formId) . '" value="' . esc_attr((string) $row['position']) . '"></th>'
@@ -655,7 +655,7 @@ final class OrdersPage
 
         // Architecture 16.11.: «Alle auswählen / abwählen» is the tick in the table head, not two buttons. One bar above the
         // table (D-1500), into which the list head puts grouping, filter and search.
-        return [Bar::list(sprintf(_n('%d Position', '%d Positionen', $count, 'taxmod-manufacturing'), $count)) . Table::list([[__('Position', 'taxmod-manufacturing')], [__('Fehlt', 'taxmod-manufacturing')]], $list), $count];
+        return [Bar::list(sprintf(_n('%d position', '%d positions', $count, 'taxmod-manufacturing'), $count)) . Table::list([[__('Position', 'taxmod-manufacturing')], [__('Missing', 'taxmod-manufacturing')]], $list), $count];
     }
 
     /**
@@ -678,8 +678,8 @@ final class OrdersPage
 
                 // Nacht-Review 12.12. (fertigung-a 11, D-1611): once the board is used the button stays, greyed out with its reason.
                 $items .= '<li>' . esc_html($labels[$row['thing']] ?? '#' . $row['thing']) . ' ' . ($used
-                    ? ListPage::iconButton('undo', __('wieder hinzufügen', 'taxmod-manufacturing'), disabled: $this->message(ManufacturingError::readdAfterUse($assembly->id)))
-                    : ListPage::iconButton('undo', __('wieder hinzufügen', 'taxmod-manufacturing'), '', 'readd', $assembly->id . ':' . $row['position'], 'taxmod-mf-step-' . $order->id)) . '</li>';
+                    ? ListPage::iconButton('undo', __('add again', 'taxmod-manufacturing'), disabled: $this->message(ManufacturingError::readdAfterUse($assembly->id)))
+                    : ListPage::iconButton('undo', __('add again', 'taxmod-manufacturing'), '', 'readd', $assembly->id . ':' . $row['position'], 'taxmod-mf-step-' . $order->id)) . '</li>';
             }
         }
 
@@ -710,17 +710,17 @@ final class OrdersPage
             $live     = $can && ! $scrap['cancelled'];
             $open    += $live ? 1 : 0;
             $items   .= '<li>'
-                . ($live && $many ? ListPage::field(InputKind::Tick, 'scrap_deal[]', (string) $scrap['deal'], ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) . ' ' : '')
+                . ($live && $many ? ListPage::field(InputKind::Tick, 'scrap_deal[]', (string) $scrap['deal'], ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) . ' ' : '')
                 . '<strong>' . esc_html(ListPage::dateCell($scrap['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($scrap['date'])) : $scrap['date']) . ':</strong> '
                 . $parts($scrap['lines']) . esc_html($scrap['reason'] === '' ? '' : ' · ' . $scrap['reason'])
-                . ($replaced > 0.0 ? ' · ' . esc_html(sprintf(__('Ersatz %s umgebucht', 'taxmod-manufacturing'), ListPage::number($replaced))) : '')
-                . ($scrap['cancelled'] ? ' <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('storniert', 'taxmod-manufacturing') . '</span>' : '')
-                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Stornieren: Ausschuss zurück ins Gebinde, Ersatz zurück an seinen Platz', 'taxmod-manufacturing'), '', 'action', self::CANCEL_SCRAP, $form, '', add_query_arg('row', (string) $scrap['deal'], admin_url('admin-post.php')),
-                    attributes: self::asks(__('Ausschuss stornieren? Der Ausschuss kommt zurück ins Gebinde, der Ersatz zurück an seinen Platz.', 'taxmod-manufacturing'))) : '')
+                . ($replaced > 0.0 ? ' · ' . esc_html(sprintf(__('Replacement %s transferred', 'taxmod-manufacturing'), ListPage::number($replaced))) : '')
+                . ($scrap['cancelled'] ? ' <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('cancelled', 'taxmod-manufacturing') . '</span>' : '')
+                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: scrap back into the container, replacement back to its place', 'taxmod-manufacturing'), '', 'action', self::CANCEL_SCRAP, $form, '', add_query_arg('row', (string) $scrap['deal'], admin_url('admin-post.php')),
+                    attributes: self::asks(__('Cancel the scrap? The scrap comes back into the container, the replacement back to its place.', 'taxmod-manufacturing'))) : '')
                 . '</li>';
         }
 
-        $bulk = $open > 1 && $many ? '<p>' . ListPage::button(__('Ausgewählte stornieren', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Die angehakten Ausschüsse samt Ersatz in einem Schritt stornieren.', 'taxmod-manufacturing')]) . '</p>' : '';
+        $bulk = $open > 1 && $many ? '<p>' . ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Cancel the ticked scrap entries with their replacements in one step.', 'taxmod-manufacturing')]) . '</p>' : '';
 
         return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
             $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
@@ -750,16 +750,16 @@ final class OrdersPage
             $live   = $can && ! $pick['cancelled'];
             $open  += $live ? 1 : 0;
             $items .= '<li>'
-                . ($live && $many ? ListPage::field(InputKind::Tick, 'pick_deal[]', (string) $pick['deal'], ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) . ' ' : '')
+                . ($live && $many ? ListPage::field(InputKind::Tick, 'pick_deal[]', (string) $pick['deal'], ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) . ' ' : '')
                 . '<strong>' . esc_html(ListPage::dateCell($pick['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($pick['date'])) : $pick['date']) . ':</strong> '
                 . $parts($pick['lines'])
-                . ($pick['cancelled'] ? ' <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('storniert', 'taxmod-manufacturing') . '</span>' : '')
-                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Stornieren: Teile zurück an ihren Platz', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $pick['deal'], admin_url('admin-post.php')),
-                    attributes: self::asks(__('Umbuchung stornieren? Die Teile gehen zurück an ihren Platz.', 'taxmod-manufacturing'))) : '')
+                . ($pick['cancelled'] ? ' <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('cancelled', 'taxmod-manufacturing') . '</span>' : '')
+                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: parts back to their place', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $pick['deal'], admin_url('admin-post.php')),
+                    attributes: self::asks(__('Cancel the transfer? The parts go back to their place.', 'taxmod-manufacturing'))) : '')
                 . '</li>';
         }
 
-        $bulk = $open > 1 && $many ? '<p>' . ListPage::button(__('Ausgewählte stornieren', 'taxmod-manufacturing'), '', false, 'action', StagingSection::CANCEL_PICK, $form, ['title' => __('Die angehakten Umbuchungen in einem Schritt stornieren.', 'taxmod-manufacturing')]) . '</p>' : '';
+        $bulk = $open > 1 && $many ? '<p>' . ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', StagingSection::CANCEL_PICK, $form, ['title' => __('Cancel the ticked transfers in one step.', 'taxmod-manufacturing')]) . '</p>' : '';
 
         return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
             $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
@@ -836,7 +836,7 @@ final class OrdersPage
             $boardControl = '<strong>' . implode(', ', array_map(static fn (Assembly $a): string => self::linkTo(ProjectPages::revisionUrl($a->revision), $board($a->revision)), $order->assemblies)) . '</strong>';
         }
 
-        $boxes = [0 => __('— kein Gebinde —', 'taxmod-manufacturing')];
+        $boxes = [0 => __('— no container —', 'taxmod-manufacturing')];
 
         foreach ($this->service->boxesOf($order->project) as $box => $label) {
             $boxes[$box] = $label;
@@ -846,25 +846,25 @@ final class OrdersPage
         $rows     = [
             // Stefan 06.12. «mir fehlt der Absprungpunkt zum Beitrag … und auch zu GitHub»: the project opens its page (same area,
             // same tab), its posts and links follow (another site or area: a new tab, D-1682).
-            ['label' => __('Projekt', 'taxmod-manufacturing'), 'control' => '<strong>' . self::linkTo(ProjectPages::projectUrl($order->project), $labels[$order->project] ?? '#' . $order->project) . '</strong>'],
+            ['label' => __('Project', 'taxmod-manufacturing'), 'control' => '<strong>' . self::linkTo(ProjectPages::projectUrl($order->project), $labels[$order->project] ?? '#' . $order->project) . '</strong>'],
             ...self::jumpRows($this->service->projectLinks([$order->project])[$order->project] ?? []),
-            ...($this->service->canKit() ? [['label' => __('Art', 'taxmod-manufacturing'), 'control' => $text($order->kit ? __('Kit', 'taxmod-manufacturing') : __('Bestücken', 'taxmod-manufacturing'))]] : []),
-            ['label' => _n('Bauplan', 'Baupläne', count($order->assemblies), 'taxmod-manufacturing'), 'control' => $boardControl,
+            ...($this->service->canKit() ? [['label' => __('Kind', 'taxmod-manufacturing'), 'control' => $text($order->kit ? __('Kit', 'taxmod-manufacturing') : __('Fit', 'taxmod-manufacturing'))]] : []),
+            ['label' => _n('Build plan', 'Build plans', count($order->assemblies), 'taxmod-manufacturing'), 'control' => $boardControl,
                 // D-1463: the revision's status as its first order says it, read here, kept nowhere.
-                'hint' => implode(' · ', array_map(static fn (int $rev, array $status): string => sprintf(__('Status der Revision %1$s: %2$s', 'taxmod-manufacturing'), $named[$rev] ?? '#' . $rev, $status['label']),
+                'hint' => implode(' · ', array_map(static fn (int $rev, array $status): string => sprintf(__('Status of revision %1$s: %2$s', 'taxmod-manufacturing'), $named[$rev] ?? '#' . $rev, $status['label']),
                     array_keys($statuses), $statuses))],
-            ['label' => __('Stück', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-count', 'control' => $fixed
+            ['label' => __('Pieces', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-count', 'control' => $fixed
                 ? $text((string) $order->count)
                 : ListPage::field(InputKind::Number, 'count', (string) $order->count, ['id' => $id . '-count', 'min' => max([1, ...array_map(static fn ($a): int => $a->done, $order->assemblies)]), 'step' => 1]),
-                'hint' => $planned || $locked ? '' : __('Ändern nur in Planung: «← In Planung» hebt alle Reservierungen auf.', 'taxmod-manufacturing')],
-            ['label' => __('Gebinde', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-box', 'control' => $fixed
+                'hint' => $planned || $locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing')],
+            ['label' => __('Container', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-box', 'control' => $fixed
                 ? ($order->box === null ? $text('—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
                 : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']),
                 'hint' => $planned
-                    ? __('Was im Gebinde und darunter liegt, zählt als vorhanden. Projekt-Gebinde legst du im Lager an.', 'taxmod-manufacturing')
-                    : ($locked ? '' : __('Ändern nur in Planung: «← In Planung» hebt alle Reservierungen auf.', 'taxmod-manufacturing'))],
+                    ? __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing')
+                    : ($locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing'))],
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
-            ...($planned || $order->isClosed() ? [] : [['label' => __('Fehlende Pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
+            ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
         ];
 
         // Stefan 30.11. 20:31 «ich sehe nirgendwo, dass der Bestand Verbrauch gebucht wurde … es sollte hier ersichtlich sein»,
@@ -876,23 +876,23 @@ final class OrdersPage
             $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $booked)))));
             // Live-Check 72: per day netted (Core\Booked) — a consumption given back is «zurück ins Gebinde», not a second consumption.
             $words  = [
-                \TaxmodManufacturing\Core\Booked::CONSUMED => __('Verbrauch', 'taxmod-manufacturing'),
-                \TaxmodManufacturing\Core\Booked::RETURNED => __('Zurück ins Gebinde', 'taxmod-manufacturing'),
-                \TaxmodManufacturing\Core\Booked::RECEIVED => __('Wareneingang', 'taxmod-manufacturing'),
-                \TaxmodManufacturing\Core\Booked::REMOVED  => __('Stücke zurückgenommen', 'taxmod-manufacturing'),
-                \TaxmodManufacturing\Core\Booked::CUT      => __('Abgelängt', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::CONSUMED => __('Consumption', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::RETURNED => __('Back into the container', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::RECEIVED => __('Goods in', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::REMOVED  => __('Pieces taken back', 'taxmod-manufacturing'),
+                \TaxmodManufacturing\Core\Booked::CUT      => __('Cut to length', 'taxmod-manufacturing'),
             ];
             // e2e 08.12. (D-1701): a Vorgang a Storno took back stays listed, struck through and named «storniert».
-            $rows[] = ['label' => __('Gebucht', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . implode('', array_map(fn (array $b): string => '<li' . ($b['cancelled'] ? ' class="taxmod-mf-cancelled"' : '') . '>'
+            $rows[] = ['label' => __('Booked', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . implode('', array_map(fn (array $b): string => '<li' . ($b['cancelled'] ? ' class="taxmod-mf-cancelled"' : '') . '>'
                 . ($b['cancelled'] ? '<del>' : '') . '<strong>' . esc_html(sprintf(
                     /* translators: 1: what was booked («Verbrauch», «Wareneingang» …), 2: date */
-                    __('%1$s vom %2$s', 'taxmod-manufacturing'),
+                    __('%1$s of %2$s', 'taxmod-manufacturing'),
                     $words[$b['kind']],
                     ListPage::dateCell($b['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($b['date'])) : $b['date']
                 )) . ':</strong> '
                 // Nacht-Review 12.12. (fertigung-b 14): each booked material opens its stock; E47: a cut shows what left (−) and came in (+).
                 . implode(', ', array_map(fn (int $thing, float $qty): string => $this->part($thing, $things, $order) . ' ' . esc_html(($b['kind'] === \TaxmodManufacturing\Core\Booked::CUT ? ($qty < 0 ? '−' : '+') : '') . ListPage::number(abs($qty))), array_keys($b['lines']), $b['lines']))
-                . ($b['cancelled'] ? '</del> <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('storniert', 'taxmod-manufacturing') . '</span>' : '')
+                . ($b['cancelled'] ? '</del> <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('cancelled', 'taxmod-manufacturing') . '</span>' : '')
                 . '</li>', $booked)) . '</ul>'];
         }
 
@@ -901,8 +901,8 @@ final class OrdersPage
 
         if ($scraps !== []) {
             [$control, $scrapForm] = $this->scrapLines($order, $scraps);
-            $rows[] = ['label' => __('Ausschuss', 'taxmod-manufacturing'), 'control' => $control,
-                'hint' => __('«Stornieren» bucht den Ausschuss zurück ins Gebinde und den Ersatz zurück an seinen Platz, in einem Schritt.', 'taxmod-manufacturing')];
+            $rows[] = ['label' => __('Scrap', 'taxmod-manufacturing'), 'control' => $control,
+                'hint' => __('«Cancel» books the scrap back into the container and the replacement back to its place, in one step.', 'taxmod-manufacturing')];
         }
 
         // D-1611: what «Ins Gebinde umbuchen» brought into the box, each with its Storno.
@@ -912,8 +912,8 @@ final class OrdersPage
 
         if ($picks !== []) {
             [$control, $pickForm] = $this->pickLines($order, $picks);
-            $rows[] = ['label' => __('Umgebucht', 'taxmod-manufacturing'), 'control' => $control,
-                'hint' => __('«Stornieren» bucht die Teile zurück an ihren Platz. Schon verbaute Teile lehnt das Lager ab.', 'taxmod-manufacturing')];
+            $rows[] = ['label' => __('Transferred', 'taxmod-manufacturing'), 'control' => $control,
+                'hint' => __('«Cancel» books the parts back to their place. The stock refuses parts already built in.', 'taxmod-manufacturing')];
         }
 
         // D-1652, D-1653: the positions fitted later or delivered without, with «Nachbestücken» and its Storno.
@@ -924,23 +924,23 @@ final class OrdersPage
         }
 
         if ($this->service->structure()->hasField('order_due')) {
-            $rows[] = ['label' => __('Wunschtermin', 'taxmod-manufacturing'), 'for' => $locked ? '' : $id . '-due', 'control' => $locked
+            $rows[] = ['label' => __('Desired date', 'taxmod-manufacturing'), 'for' => $locked ? '' : $id . '-due', 'control' => $locked
                 ? $text($day($order->due))
                 : ListPage::field(InputKind::Moment, 'due', (string) $order->due, ['id' => $id . '-due', 'note' => 'date']),
-                'hint' => __('Optional. Plant nichts, steht nur am Auftrag.', 'taxmod-manufacturing')];
+                'hint' => __('Optional. Plans nothing, only stands on the order.', 'taxmod-manufacturing')];
         }
 
         $rows = [...$rows,
-            ['label' => __('Begonnen', 'taxmod-manufacturing'), 'control' => $text($day($order->started))],
-            ['label' => __('Fertig am', 'taxmod-manufacturing'), 'control' => $text($day($order->finished))],
+            ['label' => __('Started', 'taxmod-manufacturing'), 'control' => $text($day($order->started))],
+            ['label' => __('Done on', 'taxmod-manufacturing'), 'control' => $text($day($order->finished))],
         ];
 
         // D-1629 (Stefan 01.12. 14:57 «Bauzeit, Testzeit … Gesamtzeit»): the block «Zeiten» of the modeller, one row per kind.
         $entries = $this->service->timeEntries() !== null && ManufacturingService::timeKindOf($order->step) !== '';
 
         if ($entries) {
-            $rows[] = ['label' => __('Zeiten', 'taxmod-manufacturing'), 'control' => \Taxmod\WordPress\TimeLogRest::block($order->id),
-                'hint' => __('▶ startet und ⏸ hält die Zeit des aktuellen Schritts an; eine Zeit lässt sich auch von Hand hinzufügen (1:30:00, 90 min). Abschließen bzw. «Bestanden» übernimmt sie auf die Stücke.', 'taxmod-manufacturing')];
+            $rows[] = ['label' => __('Times', 'taxmod-manufacturing'), 'control' => \Taxmod\WordPress\TimeLogRest::block($order->id),
+                'hint' => __('▶ starts and ⏸ stops the time of the current step; a time can also be added by hand (1:30:00, 90 min). Completing or «Passed» carries it over to the pieces.', 'taxmod-manufacturing')];
         }
 
         // D-1612 (Stefan 01.12. «als Feld des Kopfes»): the recorded time, typed or counted by its stopwatch, while it may run.
@@ -948,10 +948,10 @@ final class OrdersPage
 
         if ($watch !== null) {
             $state  = $this->service->stopwatchOf($order->id);
-            $rows[] = ['label' => __('Erfasste Zeit', 'taxmod-manufacturing'), 'for' => $id . '-worked', 'control' => ListPage::duration('worked', $state['seconds'], $watch['units'], [
+            $rows[] = ['label' => __('Recorded time', 'taxmod-manufacturing'), 'for' => $id . '-worked', 'control' => ListPage::duration('worked', $state['seconds'], $watch['units'], [
                 'since' => $state['since'], 'name' => OrderActions::STOPWATCH, 'start' => 'start', 'stop' => 'stop', 'now' => ManufacturingService::now(), 'record' => $order->id, 'field' => $watch['field'],
             ], ['id' => $id . '-worked']),
-                'hint' => __('Von Hand eintragen (1:30:00, 90 min, 1,5 h) oder mit ▶ starten und ⏸ anhalten; ▶ und ⏸ speichern den Kopf mit. Wird beim Abschließen auf die Stücke verteilt.', 'taxmod-manufacturing')];
+                'hint' => __('Enter by hand (1:30:00, 90 min, 1,5 h) or start with ▶ and stop with ⏸; ▶ and ⏸ also save the header. Spread over the pieces on completion.', 'taxmod-manufacturing')];
         }
 
         // D-1625, Stefan 01.12. 12:47 «ein weiteres Feld und das ist dann offen bei Test»: the test time with its stopwatch.
@@ -959,14 +959,14 @@ final class OrdersPage
 
         if ($testWatch !== null) {
             $state  = $this->service->testStopwatchOf($order->id);
-            $rows[] = ['label' => __('Testzeit', 'taxmod-manufacturing'), 'for' => $id . '-test-worked', 'control' => ListPage::duration('test_worked', $state['seconds'], $testWatch['units'], [
+            $rows[] = ['label' => __('Test time', 'taxmod-manufacturing'), 'for' => $id . '-test-worked', 'control' => ListPage::duration('test_worked', $state['seconds'], $testWatch['units'], [
                 'since' => $state['since'], 'name' => OrderActions::STOPWATCH, 'start' => 'test_start', 'stop' => 'test_stop', 'now' => ManufacturingService::now(), 'record' => $order->id, 'field' => $testWatch['field'],
             ], ['id' => $id . '-test-worked']),
-                'hint' => __('Zeit für Test und Nacharbeit: von Hand eintragen (1:30:00) oder mit ▶ starten und ⏸ anhalten; ▶ und ⏸ speichern den Kopf mit. «Bestanden» übernimmt sie; nach dem letzten offenen Stück wird sie auf 0 gesetzt.', 'taxmod-manufacturing')];
+                'hint' => __('Time for test and rework: enter by hand (1:30:00) or start with ▶ and stop with ⏸; ▶ and ⏸ also save the header. «Passed» takes it over; after the last open piece it is set to 0.', 'taxmod-manufacturing')];
         }
 
         if ($order->shortageReason !== '') {
-            $rows[] = ['label' => __('Grund Fehlteile', 'taxmod-manufacturing'), 'control' => $text($order->shortageReason)];
+            $rows[] = ['label' => __('Reason for missing parts', 'taxmod-manufacturing'), 'control' => $text($order->shortageReason)];
         }
 
         // D-1419 and his report 17.11. «button chaos»: the fitting is saved with the master data, by this one 💾; per board its
@@ -975,10 +975,10 @@ final class OrdersPage
             $a     = (string) $assembly->id;
             $name  = count($order->assemblies) > 1 ? ' · ' . ($named[$assembly->revision] ?? '#' . $assembly->revision) : '';
             $rows[] = $order->kit
-                ? ['label' => __('Fertig', 'taxmod-manufacturing') . $name, 'control' => $text(sprintf(__('%1$d von %2$d Kits abgeschlossen', 'taxmod-manufacturing'), $assembly->done, $order->count)),
-                    'hint' => __('Gepackte Kits schließt oben «Kits abschließen» ab: Verbrauch von Platine und Teilen buchen, Kits ins Lager.', 'taxmod-manufacturing')]
-                : ['label' => __('Fertig', 'taxmod-manufacturing') . $name, 'control' => $text(sprintf(__('%1$d voll bestückt · %2$d von %3$d abgeschlossen', 'taxmod-manufacturing'), Demand::boardsFitted($demand[$assembly->id] ?? []), $assembly->done, $order->count)),
-                    'hint' => __('Voll bestückte Stücke schließt oben «Fertigung abschließen» ab: Verbrauch buchen, Stücke ungeprüft auf «Test».', 'taxmod-manufacturing')];
+                ? ['label' => __('Done', 'taxmod-manufacturing') . $name, 'control' => $text(sprintf(__('%1$d of %2$d kits completed', 'taxmod-manufacturing'), $assembly->done, $order->count)),
+                    'hint' => __('Packed kits are completed by «Complete kits» above: book consumption of board and parts, kits into stock.', 'taxmod-manufacturing')]
+                : ['label' => __('Done', 'taxmod-manufacturing') . $name, 'control' => $text(sprintf(__('%1$d fully fitted · %2$d of %3$d completed', 'taxmod-manufacturing'), Demand::boardsFitted($demand[$assembly->id] ?? []), $assembly->done, $order->count)),
+                    'hint' => __('Fully fitted pieces are completed by «Complete manufacturing» above: book consumption, pieces untested to «Test».', 'taxmod-manufacturing')];
 
             // His question 18.11. «was ist Hinweis, Grund Ausschuss»: the note belongs to the fitting, so only to «In Fertigung»;
             // scrap is a function of each position since D-1615.
@@ -989,14 +989,14 @@ final class OrdersPage
             $category = $order->step === 'order_building' ? $this->categoryChooser($order, $assembly) : '';
 
             if ($category !== '') {
-                $rows[] = ['label' => __('Material-Kategorie', 'taxmod-manufacturing') . $name, 'control' => $category,
-                    'hint' => __('Wo das fertige Stück im Katalog angelegt wird. 💾 legt das Material dort an, ohne Bestand.', 'taxmod-manufacturing')];
+                $rows[] = ['label' => __('Material category', 'taxmod-manufacturing') . $name, 'control' => $category,
+                    'hint' => __('Where the finished piece is created in the catalogue. 💾 creates the material there, without stock.', 'taxmod-manufacturing')];
             } elseif (($made = $this->madeIn($order, $assembly)) !== '') {
-                $rows[] = ['label' => __('Material-Kategorie', 'taxmod-manufacturing') . $name, 'control' => $made];
+                $rows[] = ['label' => __('Material category', 'taxmod-manufacturing') . $name, 'control' => $made];
             }
 
             if ($this->service->structure()->hasField('assembly_note')) {
-                $rows[] = ['label' => __('Hinweis', 'taxmod-manufacturing') . $name, 'for' => $id . '-note-' . $a, 'control' => ListPage::field(InputKind::Line, 'note[' . $a . ']', $assembly->note, ['id' => $id . '-note-' . $a, 'size' => 40])];
+                $rows[] = ['label' => __('Note', 'taxmod-manufacturing') . $name, 'for' => $id . '-note-' . $a, 'control' => ListPage::field(InputKind::Line, 'note[' . $a . ']', $assembly->note, ['id' => $id . '-note-' . $a, 'size' => 40])];
             }
 
         }
@@ -1052,9 +1052,9 @@ final class OrdersPage
         $rows  = [];
 
         if ($posts !== []) {
-            $rows[] = ['label' => _n('Beitrag', 'Beiträge', count($posts), 'taxmod-manufacturing'), 'control' => implode('<br>', array_map(static fn (array $l): string => self::linkTo($l['url'], $l['label'])
+            $rows[] = ['label' => _n('Post', 'Posts', count($posts), 'taxmod-manufacturing'), 'control' => implode('<br>', array_map(static fn (array $l): string => self::linkTo($l['url'], $l['label'])
                 . ($l['post'] > 0 && current_user_can('edit_post', $l['post'])
-                    ? ' ' . self::iconTo(admin_url('post.php?post=' . $l['post'] . '&action=edit'), 'edit', sprintf(__('Beitrag bearbeiten: %s', 'taxmod-manufacturing'), $l['label']))
+                    ? ' ' . self::iconTo(admin_url('post.php?post=' . $l['post'] . '&action=edit'), 'edit', sprintf(__('Edit post: %s', 'taxmod-manufacturing'), $l['label']))
                     : ''), $posts))];
         }
 
@@ -1345,27 +1345,27 @@ final class OrdersPage
         $right  = \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE;
         // Nacht-Review 12.12. (fertigung-b 10, D-1693 (3)): each action with consequences says in the preview what goes with it,
         // as the row's dialog does.
-        $cancel = [self::BULK_DELETE => [__('Löschen', 'taxmod-manufacturing'), \TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL,
+        $cancel = [self::BULK_DELETE => [__('Delete', 'taxmod-manufacturing'), \TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL,
             // Stefan 05.12.2026: «Löschen» instead of «Abbrechen», where the orders may be deleted.
-            __('Die Aufträge werden gelöscht, ihre Reservierungen storniert. Was schon im Gebinde liegt, bleibt dort. Aufträge ab «In Bau» bleiben stehen und werden genannt.', 'taxmod-manufacturing')]];
-        $reopen = [self::BULK_REOPEN => [__('Wieder aufnehmen', 'taxmod-manufacturing'), $right,
-            __('Abgebrochene und fehlgeschlagene Aufträge kommen zurück, mit dem Stand ihrer Stücke. Andere bleiben stehen und werden genannt.', 'taxmod-manufacturing')]];
+            __('The orders are deleted, their reservations cancelled. Whatever already lies in the container stays there. Orders from «In build» on stay and are named.', 'taxmod-manufacturing')]];
+        $reopen = [self::BULK_REOPEN => [__('Resume', 'taxmod-manufacturing'), $right,
+            __('Cancelled and failed orders come back, with the state of their pieces. Others stay and are named.', 'taxmod-manufacturing')]];
         $toPlan = [self::BULK_BACK => ['← ' . $name['order_planned'], $right, self::backNote(null, null)]];
         // Nacht-Review 12.12. (fertigung-b 24): one word for the way back at the row, the bar and the page.
-        $toBuild = [self::BULK_BACK_BUILD => ['← ' . __('Zurück in Bau', 'taxmod-manufacturing'), $right,
-            __('Die Fertigmeldung wird zurückgenommen: die Stücke gehen aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Nur solange kein Stück getestet ist; die anderen Aufträge bleiben stehen und werden genannt.', 'taxmod-manufacturing')]];
+        $toBuild = [self::BULK_BACK_BUILD => ['← ' . __('Back to build', 'taxmod-manufacturing'), $right,
+            __('The completion is undone: the pieces leave stock, the consumed parts come back into the container. Only while no piece is tested; the other orders stay and are named.', 'taxmod-manufacturing')]];
 
         return match ($tab) {
             'order_planned' => [...($this->service->structure()->hasValue('order_staging') ? [self::BULK_STAGING => $name['order_staging'] . ' →'] : []), self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
             'order_staging' => [...$toPlan, self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
             'order_building' => [self::BULK_BACK => ['← ' . $name[$this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned'], $right,
-                __('Die Aufträge gehen einen Schritt zurück; Reservierungen und Gebinde bleiben. Schon bestückte Aufträge bleiben stehen und werden genannt.', 'taxmod-manufacturing')]],
+                __('The orders go one step back; reservations and container stay. Orders already fitted stay and are named.', 'taxmod-manufacturing')]],
             'order_test' => $toBuild,
             // Nacht-Review 12.12. (fertigung-b 3): «Nacharbeit» shows orders in «Test» — «Fertigstellen →» comes as the bar's
             // dialog; «Wieder aufnehmen» and «Löschen» never apply there, and «← Zurück in Bau» never goes with a piece in rework.
             'order_rework' => [],
-            'done', 'order_done' => $this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => ['← ' . __('Zurück in Test', 'taxmod-manufacturing'), $right,
-                __('Die fertigen Stücke der Aufträge gehen zurück auf «Test», ungetestet.', 'taxmod-manufacturing')]] : [],
+            'done', 'order_done' => $this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => ['← ' . __('Back to test', 'taxmod-manufacturing'), $right,
+                __('The orders\' finished pieces go back to «Test», untested.', 'taxmod-manufacturing')]] : [],
             'cancelled' => [...$cancel, ...$reopen],
             'order_failed' => $reopen,
             default => [...$cancel, ...$reopen],
@@ -1378,19 +1378,19 @@ final class OrdersPage
      */
     private static function backNote(?int $reservations, ?int $inBox): string
     {
-        $note = __('Alle Reservierungen werden gelöscht und müssen später neu zugeordnet werden.', 'taxmod-manufacturing');
+        $note = __('All reservations are deleted and must be assigned again later.', 'taxmod-manufacturing');
 
         if ($reservations !== null) {
-            $note .= ' ' . sprintf(_n('Betrifft %d Reservierung.', 'Betrifft %d Reservierungen.', $reservations, 'taxmod-manufacturing'), $reservations);
+            $note .= ' ' . sprintf(_n('Affects %d reservation.', 'Affects %d reservations.', $reservations, 'taxmod-manufacturing'), $reservations);
         }
 
         $note .= ' ' . ($inBox === null
-            ? __('Was schon ins Gebinde umgebucht ist, bleibt dort und zählt bei der nächsten Bereitstellung wieder.', 'taxmod-manufacturing')
+            ? __('Whatever is already transferred into the container stays there and counts again at the next staging.', 'taxmod-manufacturing')
             : ($inBox > 0
-                ? sprintf(_n('Im Gebinde liegt schon %d Material für diesen Auftrag; es bleibt dort und zählt bei der nächsten Bereitstellung wieder.', 'Im Gebinde liegen schon %d Materialien für diesen Auftrag; sie bleiben dort und zählen bei der nächsten Bereitstellung wieder.', $inBox, 'taxmod-manufacturing'), $inBox)
-                : __('Im Gebinde liegt noch nichts für diesen Auftrag.', 'taxmod-manufacturing')));
+                ? sprintf(_n('%d material already lies in the container for this order; it stays there and counts again at the next staging.', '%d materials already lie in the container for this order; they stay there and count again at the next staging.', $inBox, 'taxmod-manufacturing'), $inBox)
+                : __('Nothing lies in the container for this order yet.', 'taxmod-manufacturing')));
 
-        return $note . ' ' . __('Stück und Gebinde sind danach in Planung änderbar.', 'taxmod-manufacturing');
+        return $note . ' ' . __('Pieces and container can then be changed in planning.', 'taxmod-manufacturing');
     }
 
     /**
@@ -1409,8 +1409,8 @@ final class OrdersPage
         // Stefan 21.11. 10:28: the step back first, «In Bau geben» before «Abbrechen», as arrows; from «Planung» there is no
         // way back (10:31: «man kann nicht zurück ins Projektgebinde»).
         if ($order->step === 'order_staging') {
-            $buttons .= $this->dialogForm('back', $order, '← ' . $name['order_planned'], sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $name['order_planned']),
-                esc_html(self::backNote(null, null)), self::ICON_BACK, tooltip: sprintf(__('Zurück nach «%s»; die Reservierungen werden freigegeben.', 'taxmod-manufacturing'), $name['order_planned']));
+            $buttons .= $this->dialogForm('back', $order, '← ' . $name['order_planned'], sprintf(__('Back to «%s»', 'taxmod-manufacturing'), $name['order_planned']),
+                esc_html(self::backNote(null, null)), self::ICON_BACK, tooltip: sprintf(__('Back to «%s»; the reservations are released.', 'taxmod-manufacturing'), $name['order_planned']));
         }
 
         // D-1611: back out of «Bau» while nothing is fitted; once fitted, refused with its reason.
@@ -1418,28 +1418,28 @@ final class OrdersPage
             $to       = $name[$staging ? 'order_staging' : 'order_planned'];
             // Stefan 01.12. 06:59 «Buttons verwenden, Pfeil nach links, Pfeil nach rechts … Kreuz für Abbrechen»: icons, each with its tooltip.
             $buttons .= self::isFitted($order)
-                ? ListPage::iconButton(self::ICON_BACK, '← ' . $to, disabled: __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing'))
-                : $this->dialogForm('back', $order, '← ' . $to, sprintf(__('Zurück nach «%s»', 'taxmod-manufacturing'), $to),
-                    esc_html__('Der Auftrag geht einen Schritt zurück; Reservierungen und Gebinde bleiben.', 'taxmod-manufacturing'), self::ICON_BACK, tooltip: sprintf(__('Zurück nach «%s».', 'taxmod-manufacturing'), $to));
+                ? ListPage::iconButton(self::ICON_BACK, '← ' . $to, disabled: __('Back only works while nothing is fitted: first undo the fitting per position (mark positions → «Fitted to 0»).', 'taxmod-manufacturing'))
+                : $this->dialogForm('back', $order, '← ' . $to, sprintf(__('Back to «%s»', 'taxmod-manufacturing'), $to),
+                    esc_html__('The order goes one step back; reservations and container stay.', 'taxmod-manufacturing'), self::ICON_BACK, tooltip: sprintf(__('Back to «%s».', 'taxmod-manufacturing'), $to));
             // Nacht-Review 12.12. (fertigung-a 11, fertigung-b 26): a kit is finished on its page — the step stays visible, greyed out with the way.
             $buttons .= $order->kit
-                ? ListPage::iconButton(self::ICON_FORWARD, __('In Test', 'taxmod-manufacturing') . ' →', disabled: __('In Test geht ein Kit auf der Auftragsseite: dort «Kits abschließen →».', 'taxmod-manufacturing'), primary: true)
+                ? ListPage::iconButton(self::ICON_FORWARD, __('In test', 'taxmod-manufacturing') . ' →', disabled: __('A kit goes into test on the order page: there «Complete kits →».', 'taxmod-manufacturing'), primary: true)
                 : $this->fitFinishDialog($order);
         }
 
         // D-1608, D-1611: «Test» → «Bau» from the list too; the action itself refuses once a board is tested (CD-7: the list reads no boards).
         if ($order->step === 'order_test') {
-            $buttons .= $this->dialogForm('back_build', $order, '← ' . __('Zurück in Bau', 'taxmod-manufacturing'), __('Zurück in Bau', 'taxmod-manufacturing'),
+            $buttons .= $this->dialogForm('back_build', $order, '← ' . __('Back to build', 'taxmod-manufacturing'), __('Back to build', 'taxmod-manufacturing'),
                 // Nacht-Review 12.12., A7 (D-1701): no «zurücknehmen über die Änderungsnummer» — a booking goes back by its own step.
-                esc_html__('Die Fertigmeldung wird zurückgenommen: die Stücke gehen aus dem Bestand, die verbrauchten Teile kommen zurück ins Gebinde. Nur solange kein Stück getestet ist. Danach neu abschließen, mit Zeit und Preis.', 'taxmod-manufacturing'),
-                self::ICON_BACK, tooltip: __('Zurück in Bau: Fertigmeldung zurücknehmen, Stücke aus dem Bestand, Teile zurück ins Gebinde.', 'taxmod-manufacturing'));
+                esc_html__('The completion is undone: the pieces leave stock, the consumed parts come back into the container. Only while no piece is tested. Then complete again, with time and price.', 'taxmod-manufacturing'),
+                self::ICON_BACK, tooltip: __('Back to build: undo completion, pieces out of stock, parts back into the container.', 'taxmod-manufacturing'));
         }
 
         if ($order->step === 'order_planned' && $staging) {
-            $buttons .= $this->dialogForm('staging', $order, $name['order_staging'] . ' →', __('In Bereitstellung geben', 'taxmod-manufacturing'),
+            $buttons .= $this->dialogForm('staging', $order, $name['order_staging'] . ' →', __('Release to staging', 'taxmod-manufacturing'),
                 // Nacht-Review 12.12. (fertigung-a 16): the step itself books nothing; the parts are moved or reserved there.
-                esc_html__('Der Auftrag geht in die Bereitstellung. Dort werden die Teile ins Gebinde umgebucht oder reserviert.', 'taxmod-manufacturing'),
-                self::ICON_FORWARD, tooltip: sprintf(__('Weiter nach «%s»: dort Teile ins Gebinde umbuchen oder reservieren.', 'taxmod-manufacturing'), $name['order_staging']), primary: true);
+                esc_html__('The order goes into staging. There the parts are transferred into the container or reserved.', 'taxmod-manufacturing'),
+                self::ICON_FORWARD, tooltip: sprintf(__('On to «%s»: transfer parts into the container or reserve them there.', 'taxmod-manufacturing'), $name['order_staging']), primary: true);
         }
 
         // Stefan 21.11. 10:28: one «In Bau geben»; when something is missing it warns, and the user decides (D-1301: with a reason).
@@ -1447,14 +1447,14 @@ final class OrdersPage
         if ($order->step === ($staging ? 'order_staging' : 'order_planned')) {
             // E22 (e2e 11.12.): without a box «In Bau» is refused — the button is greyed out with the reason, not «Alle Teile sind bereit».
             $buttons .= $order->box === null
-                ? ListPage::iconButton(self::ICON_FORWARD, $name['order_building'] . ' →', disabled: __('Dem Auftrag ist kein Gebinde zugeordnet: erst im Kopf ein Gebinde wählen, dann «In Bau».', 'taxmod-manufacturing'), primary: true)
+                ? ListPage::iconButton(self::ICON_FORWARD, $name['order_building'] . ' →', disabled: __('No container is assigned to the order: first choose a container in the header, then «In build».', 'taxmod-manufacturing'), primary: true)
                 : ($missing === 0
-                ? $this->dialogForm('building', $order, $name['order_building'] . ' →', __('In Bau geben', 'taxmod-manufacturing'),
-                    esc_html__('Alle Teile sind bereit.', 'taxmod-manufacturing'), self::ICON_FORWARD, tooltip: sprintf(__('Weiter nach «%s»: der Auftrag geht in den Bau.', 'taxmod-manufacturing'), $name['order_building']), primary: true)
-                : $this->dialogForm('building', $order, $name['order_building'] . ' →', __('Trotz Fehlteilen in Bau geben', 'taxmod-manufacturing'),
-                    esc_html(sprintf(_n('Achtung: Es fehlt noch %d Position. Der Auftrag bleibt mit «Fehlteile» markiert, bis alles da ist.', 'Achtung: Es fehlen noch %d Positionen. Der Auftrag bleibt mit «Fehlteile» markiert, bis alles da ist.', $missing, 'taxmod-manufacturing'), $missing))
-                    . '</p><p><label>' . esc_html__('Grund', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'reason', '', ['required' => true, 'size' => 40]) . '</label>',
-                    self::ICON_FORWARD, tooltip: sprintf(__('Weiter nach «%s», obwohl noch Teile fehlen; mit Grund.', 'taxmod-manufacturing'), $name['order_building']), primary: true));
+                ? $this->dialogForm('building', $order, $name['order_building'] . ' →', __('Release to build', 'taxmod-manufacturing'),
+                    esc_html__('All parts are ready.', 'taxmod-manufacturing'), self::ICON_FORWARD, tooltip: sprintf(__('On to «%s»: the order goes into build.', 'taxmod-manufacturing'), $name['order_building']), primary: true)
+                : $this->dialogForm('building', $order, $name['order_building'] . ' →', __('Release to build despite missing parts', 'taxmod-manufacturing'),
+                    esc_html(sprintf(_n('Caution: %d position is still missing. The order stays marked «Missing parts» until everything is there.', 'Caution: %d positions are still missing. The order stays marked «Missing parts» until everything is there.', $missing, 'taxmod-manufacturing'), $missing))
+                    . '</p><p><label>' . esc_html__('Reason', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'reason', '', ['required' => true, 'size' => 40]) . '</label>',
+                    self::ICON_FORWARD, tooltip: sprintf(__('On to «%s» although parts are still missing; with a reason.', 'taxmod-manufacturing'), $name['order_building']), primary: true));
         }
 
         if ($order->step === 'order_test') {
@@ -1462,34 +1462,34 @@ final class OrdersPage
             // it stood there as «Abschließen», greyed out for good while a piece is open (and in «Test» one always is).
             $open     = $this->service->openTestsOf($order);
             $minutes  = $this->service->canRecalculate()
-                ? '<div class="taxmod-mf-field"><label>' . esc_html__('Testzeit je Stück', 'taxmod-manufacturing') . ' '
+                ? '<div class="taxmod-mf-field"><label>' . esc_html__('Test time per piece', 'taxmod-manufacturing') . ' '
                     . ListPage::field(InputKind::Line, 'test_minutes', '', ['size' => 8, 'placeholder' => '0:05:00']) . '</label></div>' . $this->hidden(['time_for' => 'one'])
                 : '';
-            $buttons .= $this->dialogForm('finish_all', $order, __('Fertigstellen', 'taxmod-manufacturing') . ' →', __('Alle offenen Stücke fertigstellen', 'taxmod-manufacturing'),
+            $buttons .= $this->dialogForm('finish_all', $order, __('Finish', 'taxmod-manufacturing') . ' →', __('Finish all open pieces', 'taxmod-manufacturing'),
                 esc_html(($open > 0
-                    ? sprintf(_n('%d offenes Stück gilt als bestanden und geht auf «Wareneingang Produktion». Zurück über «← Zurück in Test».', '%d offene Stück gelten als bestanden und gehen auf «Wareneingang Produktion». Zurück über «← Zurück in Test».', $open, 'taxmod-manufacturing'), $open)
-                    : __('Alle offenen Stücke gelten als bestanden und gehen auf «Wareneingang Produktion». Zurück über «← Zurück in Test».', 'taxmod-manufacturing'))
-                    . ' ' . __('Hat der Auftrag noch Positionen «später», geschieht nichts: die werden auf der Auftragsseite entschieden.', 'taxmod-manufacturing')),
-                self::ICON_FORWARD, __('Alle bestanden', 'taxmod-manufacturing'),
-                tooltip: __('Fertigstellen: alle offenen Stücke gelten als bestanden und gehen in den Wareneingang Produktion.', 'taxmod-manufacturing'), fields: $minutes, primary: true);
+                    ? sprintf(_n('%d open piece counts as passed and goes to «Production goods in». Back via «← Back to test».', '%d open pieces count as passed and go to «Production goods in». Back via «← Back to test».', $open, 'taxmod-manufacturing'), $open)
+                    : __('All open pieces count as passed and go to «Production goods in». Back via «← Back to test».', 'taxmod-manufacturing'))
+                    . ' ' . __('If the order still has positions «later», nothing happens: they are decided on the order page.', 'taxmod-manufacturing')),
+                self::ICON_FORWARD, __('All passed', 'taxmod-manufacturing'),
+                tooltip: __('Finish: all open pieces count as passed and go into production goods in.', 'taxmod-manufacturing'), fields: $minutes, primary: true);
         } elseif (! $order->isClosed() && $order->isFinished()) {
-            $buttons .= $this->dialogForm('done', $order, $name['order_done'] . ' →', __('Abschließen', 'taxmod-manufacturing'),
+            $buttons .= $this->dialogForm('done', $order, $name['order_done'] . ' →', __('Complete', 'taxmod-manufacturing'),
                 // Nacht-Review 12.12. (fertigung-b 5): with a test stage a finished order goes back by «← Zurück in Test».
-                esc_html__('Alle Stücke aller Baugruppen sind fertig. Der Auftrag wird als fertig markiert.', 'taxmod-manufacturing') . ' ' . esc_html($this->doneWayBack()),
-                self::ICON_FORWARD, __('Abschließen', 'taxmod-manufacturing'), tooltip: sprintf(__('Weiter nach «%s»: Auftrag als fertig markieren.', 'taxmod-manufacturing'), $name['order_done']), primary: true);
+                esc_html__('All pieces of all assemblies are done. The order is marked as done.', 'taxmod-manufacturing') . ' ' . esc_html($this->doneWayBack()),
+                self::ICON_FORWARD, __('Complete', 'taxmod-manufacturing'), tooltip: sprintf(__('On to «%s»: mark the order as done.', 'taxmod-manufacturing'), $name['order_done']), primary: true);
         }
 
         // His word 17.11. 22:04 «warum ist der button gebinde leer räumen überall in fertigung zu sehen»: what is left goes back
         // once the order has ended, and only when something is left.
         if ($order->box !== null && $order->isClosed() && has_filter(ManufacturingService::RETURN_FILTER) && $this->service->presentIn($order->box) !== []) {
-            $buttons .= $this->clearLink($order->box, __('Gebinde leer räumen', 'taxmod-manufacturing'));
+            $buttons .= $this->clearLink($order->box, __('Empty the container', 'taxmod-manufacturing'));
         }
 
         if ($order->step === 'order_done' && $test) {
             // The list does not read the boards (CD-7): the action itself refuses an order without finished boards.
-            return $buttons . $this->dialogForm('back_test', $order, '← ' . __('Zurück in Test', 'taxmod-manufacturing'), __('Zurück in Test', 'taxmod-manufacturing'),
-                esc_html__('Die fertigen Stücke gehen zurück auf «Test», ungetestet. Wieder vor geht es mit «Bestanden» oder «Fertigstellen →».', 'taxmod-manufacturing'),
-                self::ICON_BACK, tooltip: __('Zurück in Test: fertige Stücke zurück auf «Test», ungetestet.', 'taxmod-manufacturing'));
+            return $buttons . $this->dialogForm('back_test', $order, '← ' . __('Back to test', 'taxmod-manufacturing'), __('Back to test', 'taxmod-manufacturing'),
+                esc_html__('The finished pieces go back to «Test», untested. Forward again with «Passed» or «Finish →».', 'taxmod-manufacturing'),
+                self::ICON_BACK, tooltip: __('Back to test: finished pieces back to «Test», untested.', 'taxmod-manufacturing'));
         }
 
         if ($order->isClosed()) {
@@ -1497,24 +1497,24 @@ final class OrdersPage
             $buttons .= $order->step === 'order_cancelled' ? $this->deleteDialog($order) : '';
 
             // Nacht-Review 12.12. (fertigung-b 27): no step «Offen» any more — the order comes back with the state of its pieces.
-            return $buttons . $this->dialogForm('reopen', $order, __('Wieder aufnehmen', 'taxmod-manufacturing'), __('Wieder aufnehmen', 'taxmod-manufacturing'),
-                esc_html__('Der Auftrag kommt zurück, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'), ListPage::ICON_UNDO,
-                tooltip: __('Wieder aufnehmen: abgebrochenen oder fehlgeschlagenen Auftrag zurückholen, mit dem Stand seiner Stücke.', 'taxmod-manufacturing'));
+            return $buttons . $this->dialogForm('reopen', $order, __('Resume', 'taxmod-manufacturing'), __('Resume', 'taxmod-manufacturing'),
+                esc_html__('The order comes back, with the state of its pieces.', 'taxmod-manufacturing'), ListPage::ICON_UNDO,
+                tooltip: __('Resume: bring back a cancelled or failed order, with the state of its pieces.', 'taxmod-manufacturing'));
         }
 
         // Stefan 05.12.2026: «Löschen» instead of «Abbrechen», only out of «Planung» or «Bereitstellung»; later steps go back to
         // «Bereitstellung» first — the bin stays visible, greyed out, with the way as its tooltip (D-1611).
         return $buttons . (in_array($order->step, ManufacturingService::DELETABLE, true)
             ? $this->deleteDialog($order)
-            : ListPage::iconButton(self::ICON_DELETE, __('Löschen', 'taxmod-manufacturing'), disabled: $this->deleteRefusal()));
+            : ListPage::iconButton(self::ICON_DELETE, __('Delete', 'taxmod-manufacturing'), disabled: $this->deleteRefusal()));
     }
 
     /** How a finished order comes back (Nacht-Review 12.12., fertigung-b 5): by its pieces where the model tests, else «Wieder aufnehmen». */
     private function doneWayBack(): string
     {
         return $this->service->structure()->hasValue('order_test')
-            ? __('Zurück geht es über «← Zurück in Test».', 'taxmod-manufacturing')
-            : __('«Wieder aufnehmen» macht das rückgängig.', 'taxmod-manufacturing');
+            ? __('Back goes via «← Back to test».', 'taxmod-manufacturing')
+            : __('«Resume» undoes this.', 'taxmod-manufacturing');
     }
 
     /**
@@ -1554,13 +1554,13 @@ final class OrdersPage
             $fit      = $row['position'] === 0 || $row['unused'] || $later || $closed
                 ? esc_html($count($row['fitted']))
                 // D-1763 (Stefan 13.12. «Einzelschritt»): the parts one by one, not in steps of a whole board.
-                : ListPage::field(InputKind::Number, 'fitted[' . $a . '][' . $position . ']', $point($row['fitted']), ['form' => $form, 'label' => __('Bestückt (Teile)', 'taxmod-manufacturing'), 'min' => '0', 'max' => $point($row['needed']), 'step' => fmod($row['count'], 1.0) === 0.0 ? '1' : 'any']);
+                : ListPage::field(InputKind::Number, 'fitted[' . $a . '][' . $position . ']', $point($row['fitted']), ['form' => $form, 'label' => __('Fitted (parts)', 'taxmod-manufacturing'), 'min' => '0', 'max' => $point($row['needed']), 'step' => fmod($row['count'], 1.0) === 0.0 ? '1' : 'any']);
             // D-1403: what acts on rows is a bulk choice («Nicht verwenden», «Wieder verwenden»); the save keeps what is left out.
             $kept     = $row['unused'] ? '<input type="hidden" name="unused[' . esc_attr($a) . '][]" form="' . esc_attr($form) . '" value="' . esc_attr($position) . '">' : '';
-            $tick     = $row['position'] === 0 || $closed ? '' : ListPage::field(InputKind::Tick, 'selected[]', $position, ['form' => $bulk, 'label' => __('Auswählen', 'taxmod-manufacturing')]);
+            $tick     = $row['position'] === 0 || $closed ? '' : ListPage::field(InputKind::Tick, 'selected[]', $position, ['form' => $bulk, 'label' => __('Select', 'taxmod-manufacturing')]);
             $cells    = [
                 $tick,
-                esc_html($row['position'] === 0 ? __('Platine', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '')),
+                esc_html($row['position'] === 0 ? __('Board', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '')),
                 $this->part($row['thing'], $labels, $order),
                 implode(', ', array_map(fn (int $place): string => $this->placeLink($place, $labels[$place] ?? '#' . $place), $where[$row['thing']] ?? [])) ?: '—',
                 esc_html($count($row['needed'])),
@@ -1570,15 +1570,15 @@ final class OrdersPage
                 esc_html($boxed ? $count($row['present']) : '—'),
                 $boxed && $row['missing'] > 0.0 ? '<span class="taxmod-mf-status taxmod-mf-status-warn">' . esc_html($count($row['missing'])) . '</span>' : '',
                 match (true) {
-                    $row['unused'] => '<span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('nicht verwendet', 'taxmod-manufacturing') . '</span>' . $kept,
+                    $row['unused'] => '<span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('not used', 'taxmod-manufacturing') . '</span>' . $kept,
                     // D-1652: open, not missing — «Fertig» goes without it.
-                    $later         => '<span class="taxmod-mf-status taxmod-mf-status-warn">' . esc_html(in_array($row['position'], $assembly->notSupplied, true) ? __('nicht im Lieferumfang', 'taxmod-manufacturing') : __('später bestücken', 'taxmod-manufacturing')) . '</span>',
+                    $later         => '<span class="taxmod-mf-status taxmod-mf-status-warn">' . esc_html(in_array($row['position'], $assembly->notSupplied, true) ? __('not included', 'taxmod-manufacturing') : __('fit later', 'taxmod-manufacturing')) . '</span>',
                     default        => $row['optional'] ? esc_html__('optional', 'taxmod-manufacturing') : '',
                 },
             ];
 
             if ($functions) {
-                $name    = $row['position'] === 0 ? __('Platine', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '') . ' · ' . ($labels[$row['thing']] ?? '#' . $row['thing']);
+                $name    = $row['position'] === 0 ? __('Board', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '') . ' · ' . ($labels[$row['thing']] ?? '#' . $row['thing']);
                 $cells[] = '<span class="taxmod-mf-functions">'
                     . ($scrap && ! $row['unused'] ? $this->scrapRow($order, $assembly, (int) $row['position'], $name, array_sum($outside[$row['thing']] ?? [])) : '')
                     . ($staging !== null && ! $row['unused'] ? $staging->addStock($order, (int) $row['thing'], (int) $row['position'], $labels, (float) $row['missing']) : '')
@@ -1590,32 +1590,32 @@ final class OrdersPage
         }
 
         // The lines of a form, not a list: no filter, grouping or actions column (his report 17.11.).
-        $table = Table::plain(array_merge($closed ? [] : [[__('Alle wählen', 'taxmod-manufacturing')]], [
+        $table = Table::plain(array_merge($closed ? [] : [[__('Select all', 'taxmod-manufacturing')]], [
             // Nacht-Review 12.12. (fertigung-b 30): the column is called «Material», as in «Material bereitstellen».
-            [__('Referenz', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Lagerort', 'taxmod-manufacturing')], [__('Bedarf (Teile)', 'taxmod-manufacturing'), GridMarkup::NUMBER],
-            [__('Bestückt (Teile)', 'taxmod-manufacturing')], [__('Im Gebinde', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Fehlt', 'taxmod-manufacturing'), GridMarkup::NUMBER],
+            [__('Reference', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Storage place', 'taxmod-manufacturing')], [__('Demand (parts)', 'taxmod-manufacturing'), GridMarkup::NUMBER],
+            [__('Fitted (parts)', 'taxmod-manufacturing')], [__('In container', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Missing', 'taxmod-manufacturing'), GridMarkup::NUMBER],
             [__('Option', 'taxmod-manufacturing')],
-        ], $functions ? [[__('Funktionen', 'taxmod-manufacturing')]] : []), $grid, '', $closed ? '' : 'taxmod-mf-ticks');
+        ], $functions ? [[__('Functions', 'taxmod-manufacturing')]] : []), $grid, '', $closed ? '' : 'taxmod-mf-ticks');
 
         // D-1403: the choices on ticked rows; the save is the master data's one 💾.
         // Live-Check 21.11. (88226): a board with nothing to fit has no row to tick — and no bar that acts on none.
         $tickable = array_filter($rows, static fn (array $row): bool => $row['position'] > 0) !== [];
         $bar = $closed || ! $tickable ? '' : Bar::bulk($bulk, self::NONCE, [
-            self::BULK_FIT_FULL => __('Voll bestückt (alle Stück)', 'taxmod-manufacturing'),
-            self::BULK_FIT_NONE => __('Bestückt auf 0', 'taxmod-manufacturing'),
-            self::BULK_UNUSE    => __('Nicht verwenden', 'taxmod-manufacturing'),
-            self::BULK_USE      => __('Wieder verwenden', 'taxmod-manufacturing'),
+            self::BULK_FIT_FULL => __('Fully fitted (all pieces)', 'taxmod-manufacturing'),
+            self::BULK_FIT_NONE => __('Fitted to 0', 'taxmod-manufacturing'),
+            self::BULK_UNUSE    => __('Do not use', 'taxmod-manufacturing'),
+            self::BULK_USE      => __('Use again', 'taxmod-manufacturing'),
             ...($this->service->canDefer() ? [
-                self::BULK_LATER => __('Später bestücken', 'taxmod-manufacturing'),
-                self::BULK_NOW   => __('Doch jetzt bestücken', 'taxmod-manufacturing'),
+                self::BULK_LATER => __('Fit later', 'taxmod-manufacturing'),
+                self::BULK_NOW   => __('Fit now after all', 'taxmod-manufacturing'),
             ] : []),
-        ], '', '', false, $scrap ? [$bulk . '-scrap' => [__('Ausschuss …', 'taxmod-manufacturing'), ListPage::dialogAction($bulk . '-scrap', __('Ausschuss …', 'taxmod-manufacturing'),
-            __('Ausschuss: ausgewählte Positionen', 'taxmod-manufacturing'), $this->scrapBody($bulk, null, true) . '<p class="description">' . esc_html__('Gilt für jede ausgewählte Position mit derselben Anzahl.', 'taxmod-manufacturing') . '</p>',
-            'action', self::BULK_SCRAP, __('Ausschuss buchen', 'taxmod-manufacturing'), $bulk, tooltip: __('Ausschuss der ausgewählten Positionen buchen, mit Grund', 'taxmod-manufacturing'))]] : [])
+        ], '', '', false, $scrap ? [$bulk . '-scrap' => [__('Scrap …', 'taxmod-manufacturing'), ListPage::dialogAction($bulk . '-scrap', __('Scrap …', 'taxmod-manufacturing'),
+            __('Scrap: selected positions', 'taxmod-manufacturing'), $this->scrapBody($bulk, null, true) . '<p class="description">' . esc_html__('Applies to every selected position with the same quantity.', 'taxmod-manufacturing') . '</p>',
+            'action', self::BULK_SCRAP, __('Book scrap', 'taxmod-manufacturing'), $bulk, tooltip: __('Book scrap of the selected positions, with a reason', 'taxmod-manufacturing'))]] : [])
             . $this->hidden(['order' => (string) $order->id, 'assembly' => (string) $assembly->id, 'tab' => $this->tab()], $bulk);
 
         return '<h3>' . esc_html($labels[$assembly->revision] ?? '#' . $assembly->revision)
-            . ' · ' . esc_html(sprintf(__('%1$d von %2$d bestückt', 'taxmod-manufacturing'), Demand::boardsFitted($rows), $order->count)) . '</h3>'
+            . ' · ' . esc_html(sprintf(__('%1$d of %2$d fitted', 'taxmod-manufacturing'), Demand::boardsFitted($rows), $order->count)) . '</h3>'
             . $bar . $table;
     }
 
@@ -1630,9 +1630,9 @@ final class OrdersPage
 
         return '<form method="post" id="' . esc_attr($id) . '" class="taxmod-mf-noprint" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['order' => (string) $order->id, 'assembly' => (string) $assembly->id, 'selected[]' => (string) $position, 'tab' => $this->tab()], $id)
-            . ListPage::dialogAction($id . '-dialog', __('Ausschuss …', 'taxmod-manufacturing'), sprintf(__('Ausschuss: %s', 'taxmod-manufacturing'), $name),
-                $this->scrapBody($id, $outside, $outside > 0.0), 'action', self::BULK_SCRAP, __('Ausschuss buchen', 'taxmod-manufacturing'), $id, self::ICON_SCRAP,
-                tooltip: __('Ausschuss: wie viele und warum, mit Ersatz aus dem Lager', 'taxmod-manufacturing'))
+            . ListPage::dialogAction($id . '-dialog', __('Scrap …', 'taxmod-manufacturing'), sprintf(__('Scrap: %s', 'taxmod-manufacturing'), $name),
+                $this->scrapBody($id, $outside, $outside > 0.0), 'action', self::BULK_SCRAP, __('Book scrap', 'taxmod-manufacturing'), $id, self::ICON_SCRAP,
+                tooltip: __('Scrap: how many and why, with replacement from stock', 'taxmod-manufacturing'))
             . '</form>';
     }
 
@@ -1643,16 +1643,16 @@ final class OrdersPage
         $lines = [];
 
         for ($i = 0; $i < 3; ++$i) {
-            $lines[] = [ListPage::field(InputKind::Number, 'scrap_qty[' . $i . ']', '', ['form' => $form, 'label' => __('Anzahl', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1', 'size' => 4]),
-                ListPage::field(InputKind::Line, 'scrap_reason[' . $i . ']', '', ['form' => $form, 'label' => __('Grund', 'taxmod-manufacturing'), 'size' => 30, 'list' => $list])];
+            $lines[] = [ListPage::field(InputKind::Number, 'scrap_qty[' . $i . ']', '', ['form' => $form, 'label' => __('Count', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1', 'size' => 4]),
+                ListPage::field(InputKind::Line, 'scrap_reason[' . $i . ']', '', ['form' => $form, 'label' => __('Reason', 'taxmod-manufacturing'), 'size' => 30, 'list' => $list])];
         }
 
-        return Table::plain([[__('Anzahl', 'taxmod-manufacturing')], [__('Grund', 'taxmod-manufacturing')]], $lines, '', 'taxmod-mf-scrap-lines')
-            . '<p class="description">' . esc_html__('Je Grund eine Zeile; leere Zeilen zählen nicht. «Bestückt» bleibt, wie es ist.', 'taxmod-manufacturing') . '</p>'
+        return Table::plain([[__('Count', 'taxmod-manufacturing')], [__('Reason', 'taxmod-manufacturing')]], $lines, '', 'taxmod-mf-scrap-lines')
+            . '<p class="description">' . esc_html__('One row per reason; empty rows do not count. «Fitted» stays as it is.', 'taxmod-manufacturing') . '</p>'
             . '<p><label>' . ListPage::field(InputKind::Tick, 'replace', '1', ['form' => $form, 'checked' => $replace]) . ' '
             . esc_html($outside === null
-                ? __('Ersatz aus dem Lager ins Gebinde umbuchen', 'taxmod-manufacturing')
-                : sprintf(__('Ersatz aus dem Lager ins Gebinde umbuchen (außerhalb des Gebindes: %s)', 'taxmod-manufacturing'), ListPage::number($outside))) . '</label></p>'
+                ? __('Transfer replacement from stock into the container', 'taxmod-manufacturing')
+                : sprintf(__('Transfer replacement from stock into the container (outside the container: %s)', 'taxmod-manufacturing'), ListPage::number($outside))) . '</label></p>'
             . self::scrapReasons();
     }
 
@@ -1667,8 +1667,8 @@ final class OrdersPage
 
         $drawn = true;
 
-        return '<datalist id="taxmod-mf-scrap-reasons"><option value="' . esc_attr__('heruntergefallen', 'taxmod-manufacturing') . '"><option value="' . esc_attr__('defekt', 'taxmod-manufacturing')
-            . '"><option value="' . esc_attr__('falsch bestückt', 'taxmod-manufacturing') . '"><option value="' . esc_attr__('ausgelötet', 'taxmod-manufacturing') . '"></datalist>';
+        return '<datalist id="taxmod-mf-scrap-reasons"><option value="' . esc_attr__('dropped', 'taxmod-manufacturing') . '"><option value="' . esc_attr__('defective', 'taxmod-manufacturing')
+            . '"><option value="' . esc_attr__('fitted wrongly', 'taxmod-manufacturing') . '"><option value="' . esc_attr__('desoldered', 'taxmod-manufacturing') . '"></datalist>';
     }
 
     /**
@@ -1711,7 +1711,7 @@ final class OrdersPage
 
         $open = $this->service->materialUrl($material);
 
-        return esc_html($sparte) . ($open === null ? '' : ' · ' . self::linkTo($open, __('Material öffnen', 'taxmod-manufacturing')));
+        return esc_html($sparte) . ($open === null ? '' : ' · ' . self::linkTo($open, __('Open material', 'taxmod-manufacturing')));
     }
 
     /**
@@ -1725,21 +1725,21 @@ final class OrdersPage
         $categories = implode('', array_map(fn (Assembly $a): string => array_key_exists($a->revision, $this->materials) && $this->materials[$a->revision] === null
             ? $this->listCategoryChooser($order, $a) : '', $order->assemblies));
         $minutes    = $this->service->canPrice()
-            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit aller Stücke', 'taxmod-manufacturing') . ' '
+            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Production time of all pieces', 'taxmod-manufacturing') . ' '
                 . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? TimeText::clock($this->service->recordedMinutes($order)) : '', ['required' => true, 'size' => 8, 'placeholder' => '1:30:00']) . '</label></div>'
                 . '<input type="hidden" name="time_for" value="all">'
             : '';
-        $body = '<div>' . esc_html(sprintf(_n('%d offenes Stück wird voll bestückt und abgeschlossen.', '%d offene Stücke werden voll bestückt und abgeschlossen.', $open, 'taxmod-manufacturing'), $open)) . '</div>'
+        $body = '<div>' . esc_html(sprintf(_n('%d open piece is fully fitted and completed.', '%d open pieces are fully fitted and completed.', $open, 'taxmod-manufacturing'), $open)) . '</div>'
             . $minutes
-            . ($categories === '' ? '' : '<div class="taxmod-mf-field">' . esc_html__('Material-Kategorie', 'taxmod-manufacturing') . ' ' . $categories . '</div>')
+            . ($categories === '' ? '' : '<div class="taxmod-mf-field">' . esc_html__('Material category', 'taxmod-manufacturing') . ' ' . $categories . '</div>')
             // Nacht-Review 12.12., A7 (D-1701): the way back of a booking is its own step, not the change number.
-            . '<div class="description">' . esc_html__('Bucht den Verbrauch aus dem Gebinde und legt die Stücke ungeprüft auf «Test». Fehlt im Gebinde etwas, geschieht nichts und der Grund wird genannt. Zurück über «← Zurück in Bau», solange kein Stück getestet ist.', 'taxmod-manufacturing') . '</div>';
+            . '<div class="description">' . esc_html__('Books the consumption from the container and puts the pieces untested on «Test». If something is missing in the container, nothing happens and the reason is named. Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing') . '</div>';
 
         return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => ''])
-            . ListPage::dialogAction('taxmod-mf-fitfinish-' . $order->id, __('In Test', 'taxmod-manufacturing') . ' →', sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), __('Alles bestücken und in Test', 'taxmod-manufacturing'), $order->label),
-                $body, 'do', 'fit_finish', __('Bestücken und abschließen', 'taxmod-manufacturing'), '', self::ICON_FORWARD,
-                tooltip: __('In Test: alle Stücke voll bestücken, abschließen und auf «Test» legen.', 'taxmod-manufacturing'), primary: true)
+            . ListPage::dialogAction('taxmod-mf-fitfinish-' . $order->id, __('In test', 'taxmod-manufacturing') . ' →', sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), __('Fit everything and to test', 'taxmod-manufacturing'), $order->label),
+                $body, 'do', 'fit_finish', __('Fit and complete', 'taxmod-manufacturing'), '', self::ICON_FORWARD,
+                tooltip: __('In test: fully fit all pieces, complete them and put them on «Test».', 'taxmod-manufacturing'), primary: true)
             . '</form>';
     }
 
@@ -1753,16 +1753,16 @@ final class OrdersPage
     {
         $switch  = 'taxmod-mf-bulk-fitfinish';
         $minutes = $this->service->canPrice()
-            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Produktionszeit je Stück', 'taxmod-manufacturing') . ' '
+            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Production time per piece', 'taxmod-manufacturing') . ' '
                 // Live-Check 81: not «required» — the field hangs on the list form while its dialog is shut, and a required hidden
                 // field stops «Anwenden» before the dialog opens. The server refuses an empty time instead.
                 . ListPage::field(InputKind::Line, 'minutes', '', ['size' => 8, 'form' => self::FORM, 'placeholder' => '0:07:30']) . '</label></div>'
             : '';
-        $body = $minutes . '<div class="description">' . esc_html__('Jeder markierte Auftrag wird voll bestückt, der Verbrauch aus seinem Gebinde gebucht und seine Stücke ungeprüft auf «Test» gelegt. Fehlt bei einem etwas, braucht er die Kategorie für ein neues Material, oder ist es ein Kit, bleibt er in Bau und wird genannt. Zurück über «← Zurück in Bau», solange kein Stück getestet ist.', 'taxmod-manufacturing') . '</div>';
-        $label = __('In Test', 'taxmod-manufacturing') . ' →';
+        $body = $minutes . '<div class="description">' . esc_html__('Every marked order is fully fitted, the consumption booked from its container and its pieces put untested on «Test». If one lacks something, needs the category for a new material, or is a kit, it stays in build and is named. Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing') . '</div>';
+        $label = __('In test', 'taxmod-manufacturing') . ' →';
 
-        return [$switch => [$label, ListPage::dialogAction($switch, $label, __('Alles bestücken und in Test: markierte Aufträge', 'taxmod-manufacturing'),
-            $body, 'action', self::BULK_FIT_FINISH, __('Bestücken und abschließen', 'taxmod-manufacturing'), self::FORM)]];
+        return [$switch => [$label, ListPage::dialogAction($switch, $label, __('Fit everything and to test: marked orders', 'taxmod-manufacturing'),
+            $body, 'action', self::BULK_FIT_FINISH, __('Fit and complete', 'taxmod-manufacturing'), self::FORM)]];
     }
 
     /**
@@ -1776,14 +1776,14 @@ final class OrdersPage
         $switch  = 'taxmod-mf-bulk-finishall';
         // Live-Check 81: not «required» on a field of the list form; empty means without test time.
         $minutes = $this->service->canRecalculate()
-            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Testzeit je Stück', 'taxmod-manufacturing') . ' '
+            ? '<div class="taxmod-mf-field"><label>' . esc_html__('Test time per piece', 'taxmod-manufacturing') . ' '
                 . ListPage::field(InputKind::Line, 'test_minutes', '', ['size' => 8, 'form' => self::FORM, 'placeholder' => '0:05:00']) . '</label></div>'
             : '';
-        $body  = $minutes . '<div class="description">' . esc_html__('Jedes offene Stück der markierten Aufträge (Platine oder Kit) hat den Test bestanden und geht in «Wareneingang Produktion». Hat ein Auftrag noch Positionen «später», bleibt er in Test und wird genannt. Zurück über «← Zurück in Test».', 'taxmod-manufacturing') . '</div>';
-        $label = __('Fertigstellen', 'taxmod-manufacturing') . ' →';
+        $body  = $minutes . '<div class="description">' . esc_html__('Every open piece of the marked orders (board or kit) has passed the test and goes into «Production goods in». If an order still has positions «later», it stays in test and is named. Back via «← Back to test».', 'taxmod-manufacturing') . '</div>';
+        $label = __('Finish', 'taxmod-manufacturing') . ' →';
 
-        return [$switch => [$label, ListPage::dialogAction($switch, $label, __('Fertigstellen: markierte Aufträge', 'taxmod-manufacturing'),
-            $body, 'action', self::BULK_FINISH_ALL, __('Alle bestanden', 'taxmod-manufacturing'), self::FORM)]];
+        return [$switch => [$label, ListPage::dialogAction($switch, $label, __('Finish: marked orders', 'taxmod-manufacturing'),
+            $body, 'action', self::BULK_FINISH_ALL, __('All passed', 'taxmod-manufacturing'), self::FORM)]];
     }
 
     private function listCategoryChooser(BuildOrder $order, Assembly $assembly): string
@@ -1814,11 +1814,11 @@ final class OrdersPage
         $ready = $this->service->readyToFinish($order);
         $max   = $ready === [] ? 0 : min($ready);
         $done  = $order->assemblies === [] ? 0 : min(array_map(static fn (Assembly $a): int => $a->done, $order->assemblies));
-        $label = ($order->kit ? __('Kits abschließen', 'taxmod-manufacturing') : __('Fertigung abschließen', 'taxmod-manufacturing')) . ' →';
+        $label = ($order->kit ? __('Complete kits', 'taxmod-manufacturing') : __('Complete manufacturing', 'taxmod-manufacturing')) . ' →';
 
         if ($max < 1) {
             // Nacht-Review 12.12. (D-1683): in the page's bar, so not filled blue.
-            return ListPage::button($label, '', false, attributes: ['type' => 'button', 'disabled' => 'disabled', 'title' => __('Erst wenn ein Stück voll bestückt ist.', 'taxmod-manufacturing')]);
+            return ListPage::button($label, '', false, attributes: ['type' => 'button', 'disabled' => 'disabled', 'title' => __('Only once a piece is fully fitted.', 'taxmod-manufacturing')]);
         }
 
         return $this->finishForm($order, $labels, $max, $done, $label);
@@ -1829,17 +1829,17 @@ final class OrdersPage
     {
         $categories = array_filter($order->assemblies, fn (Assembly $assembly): bool => $this->categoryChooser($order, $assembly) !== '');
 
-        $body = $order->kit ? $this->kitBody($order, $max, $done, $categories, $labels) : '<div>' . esc_html(sprintf(__('Voll bestückt und offen: %1$d. Abgeschlossen sind %2$d von %3$d.', 'taxmod-manufacturing'), $max, $done, $order->count)) . '</div>'
-            . '<div class="taxmod-mf-field"><label>' . esc_html__('Stücke abschließen', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
+        $body = $order->kit ? $this->kitBody($order, $max, $done, $categories, $labels) : '<div>' . esc_html(sprintf(__('Fully fitted and open: %1$d. Completed: %2$d of %3$d.', 'taxmod-manufacturing'), $max, $done, $order->count)) . '</div>'
+            . '<div class="taxmod-mf-field"><label>' . esc_html__('Complete pieces', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
             . $this->minutesField($order)
-            . ($categories === [] ? '' : '<div>' . esc_html__('Die Material-Kategorie des Stücks fehlt noch: oben in den Stammdaten wählen und 💾.', 'taxmod-manufacturing') . '</div>')
+            . ($categories === [] ? '' : '<div>' . esc_html__('The piece\'s material category is still missing: choose it above in the master data and 💾.', 'taxmod-manufacturing') . '</div>')
             . $this->systemsLines($categories, $labels)
-            . '<div class="description">' . esc_html__('Bucht den Verbrauch ihrer Teile aus dem Gebinde und legt die Stücke ungeprüft auf den Platz «Test». Weniger als alle: der Rest bleibt in Bau, Gebinde und Reservierungen bleiben. Alle: der Auftrag geht in «Test». Zurück über «← Zurück in Bau», solange kein Stück getestet ist.', 'taxmod-manufacturing') . '</div>';
+            . '<div class="description">' . esc_html__('Books the consumption of their parts from the container and puts the pieces untested on the place «Test». Fewer than all: the rest stays in build, container and reservations stay. All: the order goes into «Test». Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing') . '</div>';
 
         return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail'])
-            . ListPage::dialogAction('taxmod-mf-finish-' . $order->id, $label, sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $order->kit ? __('Kits abschließen', 'taxmod-manufacturing') : __('Fertigung abschließen', 'taxmod-manufacturing'), $order->label), $body, 'do', 'finish', __('Abschließen', 'taxmod-manufacturing'),
-                tooltip: __('Verbrauch buchen und die fertig bestückten Stücke auf «Test» legen.', 'taxmod-manufacturing'))
+            . ListPage::dialogAction('taxmod-mf-finish-' . $order->id, $label, sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $order->kit ? __('Complete kits', 'taxmod-manufacturing') : __('Complete manufacturing', 'taxmod-manufacturing'), $order->label), $body, 'do', 'finish', __('Complete', 'taxmod-manufacturing'),
+                tooltip: __('Book consumption and put the fully fitted pieces on «Test».', 'taxmod-manufacturing'))
             . '</form>';
     }
 
@@ -1858,8 +1858,8 @@ final class OrdersPage
         foreach ($choices === [] ? [] : $first as $assembly) {
             $names = array_values(array_intersect_key($choices, array_flip($this->service->planSystems($assembly->revision))));
             $html .= '<div>' . esc_html(($labels[$assembly->revision] ?? '#' . $assembly->revision) . ': ' . ($names === []
-                ? __('Systeme: keine im Bauplan', 'taxmod-manufacturing')
-                : sprintf(__('Systeme vom Bauplan: %s — werden einmal ins neue Material übernommen; ändern im Material.', 'taxmod-manufacturing'), implode(', ', $names)))) . '</div>';
+                ? __('Systems: none in the build plan', 'taxmod-manufacturing')
+                : sprintf(__('Systems from the build plan: %s — taken over once into the new material; change them in the material.', 'taxmod-manufacturing'), implode(', ', $names)))) . '</div>';
         }
 
         return $html;
@@ -1875,13 +1875,13 @@ final class OrdersPage
      */
     private function kitBody(BuildOrder $order, int $max, int $done, array $categories, array $labels): string
     {
-        return '<div>' . esc_html(sprintf(__('Offen: %1$d. Abgeschlossen sind %2$d von %3$d Kits.', 'taxmod-manufacturing'), $max, $done, $order->count)) . '</div>'
-            . '<div class="taxmod-mf-field"><label>' . esc_html__('Kits abschließen', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
+        return '<div>' . esc_html(sprintf(__('Open: %1$d. Completed: %2$d of %3$d kits.', 'taxmod-manufacturing'), $max, $done, $order->count)) . '</div>'
+            . '<div class="taxmod-mf-field"><label>' . esc_html__('Complete kits', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'boards', (string) $max, ['min' => 1, 'max' => $max, 'required' => true]) . '</label></div>'
             . $this->minutesField($order)
-            . ($categories !== [] ? '<div>' . esc_html__('Die Material-Kategorie des Kits fehlt noch: oben in den Stammdaten wählen und 💾.', 'taxmod-manufacturing') . '</div>' : '')
+            . ($categories !== [] ? '<div>' . esc_html__('The kit\'s material category is still missing: choose it above in the master data and 💾.', 'taxmod-manufacturing') . '</div>' : '')
             // D-1460 for kits too (his word 19.11. 07:01).
             . $this->systemsLines($categories, $labels)
-            . '<div class="description">' . esc_html__('Bucht den Verbrauch von Platine und Teilen aus dem Gebinde und legt die Kits ungeprüft auf den Platz «Test» (Vollständigkeitskontrolle). Weniger als alle: der Rest bleibt in Bau. Alle: der Auftrag geht in «Test». Zurück über «← Zurück in Bau», solange kein Kit geprüft ist.', 'taxmod-manufacturing') . '</div>';
+            . '<div class="description">' . esc_html__('Books the consumption of board and parts from the container and puts the kits unchecked on the place «Test» (completeness check). Fewer than all: the rest stays in build. All: the order goes into «Test». Back via «← Back to build» while no kit is checked.', 'taxmod-manufacturing') . '</div>';
     }
 
     /**
@@ -1908,16 +1908,16 @@ final class OrdersPage
         $forAll   = $recorded > 0.0;
         $value    = $forAll ? $recorded : $last;
         $label    = match (true) {
-            $forAll     => $order->kit ? __('Packzeit aller Kits', 'taxmod-manufacturing') : __('Produktionszeit aller Stücke', 'taxmod-manufacturing'),
-            $order->kit => __('Packzeit je Kit', 'taxmod-manufacturing'),
-            default     => __('Produktionszeit je Stück', 'taxmod-manufacturing'),
+            $forAll     => $order->kit ? __('Packing time of all kits', 'taxmod-manufacturing') : __('Production time of all pieces', 'taxmod-manufacturing'),
+            $order->kit => __('Packing time per kit', 'taxmod-manufacturing'),
+            default     => __('Production time per piece', 'taxmod-manufacturing'),
         };
         // Stefan 01.12. 18:04: «alle Stücke» is the preset; with recorded time the time is that of all boards of this completion, no choice.
         $scope    = ! $timed ? '' : ($forAll
-            ? '<input type="hidden" name="time_for" value="all"><div>' . esc_html(sprintf(__('Aus den Zeiteinträgen: %s, wird auf die abgeschlossenen Stücke geteilt und mit dem Abschluss abgerechnet.', 'taxmod-manufacturing'), TimeText::clock($recorded))) . '</div>'
-            : '<div class="taxmod-mf-field"><label>' . esc_html__('Zeit gilt für', 'taxmod-manufacturing') . ' ' . SelectMarkup::of('time_for', [
-                'all' => $order->kit ? __('alle Kits dieses Abschlusses (wird geteilt)', 'taxmod-manufacturing') : __('alle Stücke dieses Abschlusses (wird geteilt)', 'taxmod-manufacturing'),
-                'one' => $order->kit ? __('ein Kit', 'taxmod-manufacturing') : __('ein Stück', 'taxmod-manufacturing'),
+            ? '<input type="hidden" name="time_for" value="all"><div>' . esc_html(sprintf(__('From the time entries: %s, split over the completed pieces and charged with the completion.', 'taxmod-manufacturing'), TimeText::clock($recorded))) . '</div>'
+            : '<div class="taxmod-mf-field"><label>' . esc_html__('Time applies to', 'taxmod-manufacturing') . ' ' . SelectMarkup::of('time_for', [
+                'all' => $order->kit ? __('all kits of this completion (is split)', 'taxmod-manufacturing') : __('all pieces of this completion (is split)', 'taxmod-manufacturing'),
+                'one' => $order->kit ? __('one kit', 'taxmod-manufacturing') : __('one piece', 'taxmod-manufacturing'),
             ], 'all', false) . '</label></div>');
 
         return '<div class="taxmod-mf-field"><label>' . esc_html($label) . ' ' . ListPage::field(InputKind::Line, 'minutes', $value === null ? '' : TimeText::clock($value), ['required' => true, 'size' => 8, 'placeholder' => '1:30:00']) . '</label></div>'
@@ -1926,8 +1926,8 @@ final class OrdersPage
             . '<div class="description">' . esc_html(sprintf($order->kit
                 /* translators: 1: wage per hour, 2: set-up hours per order */
                 // Nacht-Review 12.12. (fertigung-a 25/28): the money format brings its «€»; «Einstandspreise», no «Kauf».
-                ? __('Preis je Kit = Platine und Teile (Einstandspreise der verbrauchten Posten) + Bereitstellung (%2$s h je Auftrag, verteilt) + Packzeit × %1$s je Stunde. Einstellbar unter Produktion.', 'taxmod-manufacturing')
-                : __('Preis je Stück = Teile (Einstandspreise der verbrauchten Posten) + Bereitstellung (%2$s h je Auftrag, verteilt) + Zeit × %1$s je Stunde. Einstellbar unter Produktion.', 'taxmod-manufacturing'), $money($settings->wage), ListPage::number($settings->setupHours, 2))) . '</div>';
+                ? __('Price per kit = board and parts (cost prices of the consumed lots) + staging (%2$s h per order, spread) + packing time × %1$s per hour. Adjustable under Production.', 'taxmod-manufacturing')
+                : __('Price per piece = parts (cost prices of the consumed lots) + staging (%2$s h per order, spread) + time × %1$s per hour. Adjustable under Production.', 'taxmod-manufacturing'), $money($settings->wage), ListPage::number($settings->setupHours, 2))) . '</div>';
     }
 
     /**
@@ -1965,15 +1965,15 @@ final class OrdersPage
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('Keine Projekte.', 'taxmod-manufacturing') . '</td></tr>';
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('No projects.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
         return Table::list([
-            [__('Projekt', 'taxmod-manufacturing')],
-            [__('Gebinde', 'taxmod-manufacturing')],
-            [__('Inhalt (Stück)', 'taxmod-manufacturing'), '8em'],
-            [__('Revisionen', 'taxmod-manufacturing')],
-            [__('Offene Aufträge', 'taxmod-manufacturing')],
+            [__('Project', 'taxmod-manufacturing')],
+            [__('Container', 'taxmod-manufacturing')],
+            [__('Content (pieces)', 'taxmod-manufacturing'), '8em'],
+            [__('Revisions', 'taxmod-manufacturing')],
+            [__('Open orders', 'taxmod-manufacturing')],
         ], $rows);
     }
 
@@ -2008,22 +2008,22 @@ final class OrdersPage
                     ...$cells,
                     esc_html($r['board_label']),
                     // Stefan 29.11.: a material opens in the Lager module, never in the model.
-                    $made === 0 ? esc_html__('nein', 'taxmod-manufacturing')
-                        : ($open === null ? esc_html__('ja', 'taxmod-manufacturing') : self::linkTo($open, __('ja', 'taxmod-manufacturing'))),
-                ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision'])) : ''), '');
+                    $made === 0 ? esc_html__('no', 'taxmod-manufacturing')
+                        : ($open === null ? esc_html__('yes', 'taxmod-manufacturing') : self::linkTo($open, __('yes', 'taxmod-manufacturing'))),
+                ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Create board material', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision'])) : ''), '');
             }
         }
 
         if ($rows === '') {
-            $rows = '<tr class="no-items"><td class="colspanchange" colspan="' . ($onlyProject === 0 ? 6 : 5) . '">' . esc_html__('Keine Revisionen. Eine Revision entsteht am Bauplan eines Projekts.', 'taxmod-manufacturing') . '</td></tr>';
+            $rows = '<tr class="no-items"><td class="colspanchange" colspan="' . ($onlyProject === 0 ? 6 : 5) . '">' . esc_html__('No revisions. A revision is created at a project\'s build plan.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return Bar::list(sprintf(_n('%d Revision', '%d Revisionen', $count, 'taxmod-manufacturing'), $count))
+        return Bar::list(sprintf(_n('%d revision', '%d revisions', $count, 'taxmod-manufacturing'), $count))
             . Table::list(array_values(array_filter([
             [__('Revision', 'taxmod-manufacturing')],
-            $onlyProject === 0 ? [__('Projekt', 'taxmod-manufacturing')] : null,
-            [__('Bauplan', 'taxmod-manufacturing')],
-            [__('Platine', 'taxmod-manufacturing'), '6em'],
+            $onlyProject === 0 ? [__('Project', 'taxmod-manufacturing')] : null,
+            [__('Build plan', 'taxmod-manufacturing')],
+            [__('Board', 'taxmod-manufacturing'), '6em'],
         ])), $rows);
     }
 
@@ -2053,13 +2053,13 @@ final class OrdersPage
     /** Stefan 05.12.: one word for the action everywhere, in the bar, on a page and on a row. */
     private static function createWord(): string
     {
-        return __('Neuer Auftrag', 'taxmod-manufacturing');
+        return __('New order', 'taxmod-manufacturing');
     }
 
     /** Stefan 05.12. «Warum fehlt denn da überall neuer Auftrag?»: the button stays, greyed, and says why and where to go. */
     private static function noPlanWord(): string
     {
-        return __('Kein Bauplan mit Revision – erst unter «Revisionen» anlegen, dann Neuer Auftrag.', 'taxmod-manufacturing');
+        return __('No build plan with a revision – first create one under «Revisions», then New order.', 'taxmod-manufacturing');
     }
 
     /**
@@ -2088,14 +2088,14 @@ final class OrdersPage
             ])
             : '';
         $picker = $chooser !== '' ? $chooser
-            : SelectMarkup::of('project', $projects, $project > 0 ? (string) $project : null, attributes: ['required' => 'required'], nothingWord: __('— Projekt wählen —', 'taxmod-manufacturing'));
-        $body   = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Projekt', 'taxmod-manufacturing') . '<br>' . $picker . '</div>'
-            . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Stückzahl', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
+            : SelectMarkup::of('project', $projects, $project > 0 ? (string) $project : null, attributes: ['required' => 'required'], nothingWord: __('— choose project —', 'taxmod-manufacturing'));
+        $body   = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Project', 'taxmod-manufacturing') . '<br>' . $picker . '</div>'
+            . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Number of pieces', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
 
         // D-1428: «Bestücken» by default; «Kit» packs board and parts for sale.
         if ($this->service->canKit()) {
-            $body .= '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Art', 'taxmod-manufacturing') . '<br>'
-                . ListPage::field(InputKind::Choice, 'art', 'fitting', ['choices' => ['fitting' => __('Bestücken', 'taxmod-manufacturing'), 'kit' => __('Kit (Platine + Teile zum Verkauf)', 'taxmod-manufacturing')]]) . '</div>';
+            $body .= '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Kind', 'taxmod-manufacturing') . '<br>'
+                . ListPage::field(InputKind::Choice, 'art', 'fitting', ['choices' => ['fitting' => __('Fit', 'taxmod-manufacturing'), 'kit' => __('Kit (board + parts for sale)', 'taxmod-manufacturing')]]) . '</div>';
         }
 
         // D-1311: the boards of the chosen project show in the dialog itself; the server still takes only that project's.
@@ -2108,7 +2108,7 @@ final class OrdersPage
         $boxesOf = $this->service->boxesOfProjects(array_keys($shown));
 
         foreach ($shown as $project => $boards) {
-            $body .= ListPage::shownBy('project', (string) $project, '<fieldset><legend>' . esc_html__('Baupläne', 'taxmod-manufacturing') . '</legend>' . $this->boardBoxes($boards, count($shown) === 1) . '</fieldset>'
+            $body .= ListPage::shownBy('project', (string) $project, '<fieldset><legend>' . esc_html__('Build plans', 'taxmod-manufacturing') . '</legend>' . $this->boardBoxes($boards, count($shown) === 1) . '</fieldset>'
                 . $this->boxChoice($project, $boxesOf[$project] ?? [], $box));
         }
 
@@ -2116,8 +2116,8 @@ final class OrdersPage
 
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()])
-            . ListPage::dialogAction('taxmod-mf-new' . $suffix, self::createWord(), __('Anlegen: Fertigungsauftrag', 'taxmod-manufacturing'), $body, 'do', 'create', __('Anlegen', 'taxmod-manufacturing'),
-                icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('Neuer Fertigungsauftrag für dieses Projekt', 'taxmod-manufacturing') : '', primary: $row)
+            . ListPage::dialogAction('taxmod-mf-new' . $suffix, self::createWord(), __('Create: manufacturing order', 'taxmod-manufacturing'), $body, 'do', 'create', __('Create', 'taxmod-manufacturing'),
+                icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('New manufacturing order for this project', 'taxmod-manufacturing') : '', primary: $row)
             . '</form>';
     }
 
@@ -2130,8 +2130,8 @@ final class OrdersPage
     {
         $chosen = isset($boxes[$given]) ? $given : (count($boxes) === 1 ? (int) array_key_first($boxes) : 0);
 
-        return '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Gebinde', 'taxmod-manufacturing') . '<br>'
-            . SelectMarkup::of(self::boxField($project), [0 => __('— kein Gebinde —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false) . '</label>';
+        return '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Container', 'taxmod-manufacturing') . '<br>'
+            . SelectMarkup::of(self::boxField($project), [0 => __('— no container —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false) . '</label>';
     }
 
     /** The name of a new order's box field for one project ({@see boxChoice()}). */
@@ -2160,11 +2160,11 @@ final class OrdersPage
 
         return '<div class="notice notice-info"><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab(), 'do' => 'create', 'choosing' => '1', 'project' => (string) $project, 'count' => sanitize_text_field(wp_unslash((string) ($_GET['count'] ?? '1')))])
-            . '<p><strong>' . esc_html(sprintf(__('Welche Baupläne von «%s» sollen gebaut werden?', 'taxmod-manufacturing'), $name)) . '</strong></p>'
+            . '<p><strong>' . esc_html(sprintf(__('Which build plans of «%s» should be built?', 'taxmod-manufacturing'), $name)) . '</strong></p>'
             . Bar::buttons([
                 // Nacht-Review 12.12. (D-1683): in a bar, so not filled blue.
-                ListPage::button(__('Anlegen', 'taxmod-manufacturing')),
-                ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), $this->url(['tab' => $this->tab()])),
+                ListPage::button(__('Create', 'taxmod-manufacturing')),
+                ListPage::button(__('Cancel', 'taxmod-manufacturing'), $this->url(['tab' => $this->tab()])),
             ])
             . $boxes
             . $this->boxChoice($project, $this->service->boxesOf($project))
@@ -2175,7 +2175,7 @@ final class OrdersPage
     private function saveButton(string $form = ''): string
     {
         // A save that stands in a bar outside its form joins it by `form=` (D-1403: one row).
-        return ControlMarkup::button(Control::saving('submit', '1', __('Speichern', 'taxmod-manufacturing'), __('Speichern', 'taxmod-manufacturing'), form: $form));
+        return ControlMarkup::button(Control::saving('submit', '1', __('Save', 'taxmod-manufacturing'), __('Save', 'taxmod-manufacturing'), form: $form));
     }
 
     /** @param array<int, string> $boards newest revision id => label; a single board comes ticked when `$tickSingle` */
@@ -2199,19 +2199,19 @@ final class OrdersPage
         $runs    = Stopwatch::runs($order);
         $minutes = Stopwatch::minutes($order, ManufacturingService::now());
         $button  = ControlMarkup::button($runs
-            ? new Control('do', 'timer_stop', __('Zeit anhalten', 'taxmod-manufacturing'), __('Zeit anhalten', 'taxmod-manufacturing'), true, false, 'controls-pause', $form)
-            : new Control('do', 'timer_start', __('Zeit starten', 'taxmod-manufacturing'), __('Zeit starten', 'taxmod-manufacturing'), true, false, 'controls-play', $form));
+            ? new Control('do', 'timer_stop', __('Stop time', 'taxmod-manufacturing'), __('Stop time', 'taxmod-manufacturing'), true, false, 'controls-pause', $form)
+            : new Control('do', 'timer_start', __('Start time', 'taxmod-manufacturing'), __('Start time', 'taxmod-manufacturing'), true, false, 'controls-play', $form));
 
-        return $button . ' <span class="taxmod-mf-timer" data-taxmod-mf-timer="' . esc_attr($runs ? (string) round($minutes * 60) : '') . '" title="' . esc_attr__('Erfasste Zeit (Stunden:Minuten)', 'taxmod-manufacturing') . '">'
+        return $button . ' <span class="taxmod-mf-timer" data-taxmod-mf-timer="' . esc_attr($runs ? (string) round($minutes * 60) : '') . '" title="' . esc_attr__('Recorded time (hours:minutes)', 'taxmod-manufacturing') . '">'
             . esc_html(Stopwatch::clock($minutes)) . ' h</span>';
     }
 
     /** D-1464 «Fehlgeschlagen …»: the plan does not work — the whole order, with what was found. */
     private function failDialog(BuildOrder $order): string
     {
-        return $this->dialogForm('failed', $order, __('Fehlgeschlagen …', 'taxmod-manufacturing'), __('Fehlgeschlagen', 'taxmod-manufacturing'),
-            '<label>' . esc_html__('Befund', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'finding', '', ['required' => true, 'size' => 40]) . '</label></p>'
-            . '<p class="description">' . esc_html__('Der Bauplan funktioniert nicht. Die Revision gilt dann als «Nicht bestätigt». Ein einzelnes Stück, das nicht geht, ist Ausschuss: «Verschrotten» unter Positionen. «Wieder aufnehmen» nimmt es zurück.', 'taxmod-manufacturing'), tooltip: __('Der Bauplan funktioniert nicht; mit Befund.', 'taxmod-manufacturing'));
+        return $this->dialogForm('failed', $order, __('Failed …', 'taxmod-manufacturing'), __('Failed', 'taxmod-manufacturing'),
+            '<label>' . esc_html__('Finding', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Line, 'finding', '', ['required' => true, 'size' => 40]) . '</label></p>'
+            . '<p class="description">' . esc_html__('The build plan does not work. The revision then counts as «Not confirmed». A single piece that does not work is scrap: «Scrap» under Positions. «Resume» takes it back.', 'taxmod-manufacturing'), tooltip: __('The build plan does not work; with a finding.', 'taxmod-manufacturing'));
     }
 
     /** Stefan 05.12.2026: why a later step is not deleted, and the way to it. */
@@ -2219,7 +2219,7 @@ final class OrdersPage
     {
         $name = self::viewLabels();
 
-        return sprintf(__('Löschen geht nur in «%1$s» oder «%2$s»: erst zurück nach «%2$s».', 'taxmod-manufacturing'), $name['order_planned'], $name['order_staging']);
+        return sprintf(__('Deleting only works in «%1$s» or «%2$s»: first back to «%2$s».', 'taxmod-manufacturing'), $name['order_planned'], $name['order_staging']);
     }
 
     /**
@@ -2228,9 +2228,9 @@ final class OrdersPage
      */
     private function deleteDialog(BuildOrder $order, string $icon = self::ICON_DELETE): string
     {
-        return $this->dialogForm('delete', $order, __('Löschen', 'taxmod-manufacturing'), __('Auftrag löschen', 'taxmod-manufacturing'),
-            esc_html__('Der Auftrag wird gelöscht, seine Reservierungen werden storniert. Was schon im Gebinde liegt, bleibt dort. Die Änderungsnummer holt den Auftrag zurück, ohne Reservierungen; die müssen dann neu gesetzt werden.', 'taxmod-manufacturing'), $icon,
-            __('Auftrag löschen', 'taxmod-manufacturing'), tooltip: __('Auftrag löschen; Reservierungen werden storniert.', 'taxmod-manufacturing'));
+        return $this->dialogForm('delete', $order, __('Delete', 'taxmod-manufacturing'), __('Delete order', 'taxmod-manufacturing'),
+            esc_html__('The order is deleted, its reservations are cancelled. Whatever already lies in the container stays there. The change number brings the order back, without reservations; those must then be set again.', 'taxmod-manufacturing'), $icon,
+            __('Delete order', 'taxmod-manufacturing'), tooltip: __('Delete order; reservations are cancelled.', 'taxmod-manufacturing'));
     }
 
     /**
@@ -2265,7 +2265,7 @@ final class OrdersPage
     {
         $url = $this->service->placeUrl($box);
 
-        return $url === null ? '' : ListPage::button($label, $url, attributes: ['title' => __('Öffnet den Bestand des Gebindes im Lager; dort jeden Posten an seinen Platz umbuchen.', 'taxmod-manufacturing')]);
+        return $url === null ? '' : ListPage::button($label, $url, attributes: ['title' => __('Opens the container\'s stock in the stock module; transfer each lot to its place there.', 'taxmod-manufacturing')]);
     }
 
     private function dialogForm(string $do, BuildOrder $order, string $opener, string $title, string $body, string $icon = '', string $submit = '', string $back = '', string $tooltip = '', string $fields = '', bool $primary = false): string
@@ -2308,77 +2308,77 @@ final class OrdersPage
         }
 
         $text = [
-            'created'   => __('Auftrag angelegt.', 'taxmod-manufacturing'),
-            'saved'     => __('Baugruppe gespeichert.', 'taxmod-manufacturing'),
-            'saved_booked'   => __('Baugruppe gespeichert, Verbrauch im Lager gebucht.', 'taxmod-manufacturing'),
-            'saved_unbooked' => __('Baugruppe gespeichert. Der Verbrauch ist noch nicht gebucht: das Lager bietet die Buchung noch nicht an.', 'taxmod-manufacturing'),
-            'box'       => __('Gebinde gespeichert.', 'taxmod-manufacturing'),
-            'head'      => __('Auftrag gespeichert.', 'taxmod-manufacturing'),
-            'options'   => __('Aufbau-Optionen gespeichert.', 'taxmod-manufacturing'),
-            'readded'   => __('Position wieder hinzugefügt.', 'taxmod-manufacturing'),
-            'stepped_back' => __('Einen Schritt zurück.', 'taxmod-manufacturing'),
-            'stepped'      => __('Die gewählten Aufträge sind weitergestellt.', 'taxmod-manufacturing'),
-            'stepped_back_fitted' => __('Schon bestückt, nicht zurückgestellt; erst die Bestückung auf 0 setzen:', 'taxmod-manufacturing'),
-            'back_refused'  => __('Nicht zurückgestellt, bitte einzeln öffnen, der Grund steht am Knopf:', 'taxmod-manufacturing'),
-            'fit_finish_refused' => __('Nicht in Test gelegt (Fehlteil im Gebinde, Kategorie für ein neues Material fehlt, oder Kit), bitte einzeln öffnen:', 'taxmod-manufacturing'),
-            'fit_finish_no_time' => __('Nichts in Test gelegt: bitte die Produktionszeit je Stück angeben.', 'taxmod-manufacturing'),
-            'finish_all_refused' => __('Nicht fertiggestellt (Positionen «später» offen oder kein Wareneingang Produktion), bitte einzeln öffnen:', 'taxmod-manufacturing'),
-            'finished_all_bulk'  => __('Die markierten Aufträge sind fertiggestellt: alle offenen Stücke bestanden und in «Wareneingang Produktion». Zurück über «← Zurück in Test».', 'taxmod-manufacturing'),
-            'fit_finished'  => __('Die markierten Aufträge sind voll bestückt und liegen ungeprüft auf «Test». Zurück über «← Zurück in Bau», solange kein Stück getestet ist.', 'taxmod-manufacturing'),
-            'stepped_short' => __('Nicht in Bau gegangen (Fehlteile oder kein Gebinde), bitte einzeln öffnen:', 'taxmod-manufacturing'),
-            'reordered' => __('Fehlendes als Bedarf im Einkauf angelegt.', 'taxmod-manufacturing'),
-            'nothing_missing' => __('Es fehlt nichts, was nirgends am Lager liegt.', 'taxmod-manufacturing'),
-            'withdrawn' => __('Bedarf zurückgenommen: angemeldete Positionen und Positionen in Händler-Entwürfen sind aus dem Einkauf entfernt. Bestelltes bleibt.', 'taxmod-manufacturing'),
-            'picked'    => __('Abgehakte Teile ins Gebinde umgebucht.', 'taxmod-manufacturing'),
-            'nothing_picked' => __('Nichts abgehakt, nichts gebucht.', 'taxmod-manufacturing'),
-            'whole_pieces' => __('Ablängen geht nur in ganzen Stück, nichts gebucht.', 'taxmod-manufacturing'),
+            'created'   => __('Order created.', 'taxmod-manufacturing'),
+            'saved'     => __('Assembly saved.', 'taxmod-manufacturing'),
+            'saved_booked'   => __('Assembly saved, consumption booked in stock.', 'taxmod-manufacturing'),
+            'saved_unbooked' => __('Assembly saved. The consumption is not booked yet: the stock does not offer the booking yet.', 'taxmod-manufacturing'),
+            'box'       => __('Container saved.', 'taxmod-manufacturing'),
+            'head'      => __('Order saved.', 'taxmod-manufacturing'),
+            'options'   => __('Build options saved.', 'taxmod-manufacturing'),
+            'readded'   => __('Position added again.', 'taxmod-manufacturing'),
+            'stepped_back' => __('One step back.', 'taxmod-manufacturing'),
+            'stepped'      => __('The chosen orders are moved forward.', 'taxmod-manufacturing'),
+            'stepped_back_fitted' => __('Already fitted, not moved back; first set the fitting to 0:', 'taxmod-manufacturing'),
+            'back_refused'  => __('Not moved back, please open one by one, the reason is at the button:', 'taxmod-manufacturing'),
+            'fit_finish_refused' => __('Not put into test (missing part in the container, category for a new material missing, or kit), please open one by one:', 'taxmod-manufacturing'),
+            'fit_finish_no_time' => __('Nothing put into test: please give the production time per piece.', 'taxmod-manufacturing'),
+            'finish_all_refused' => __('Not finished (positions «later» open or no production goods in), please open one by one:', 'taxmod-manufacturing'),
+            'finished_all_bulk'  => __('The marked orders are finished: all open pieces passed and in «Production goods in». Back via «← Back to test».', 'taxmod-manufacturing'),
+            'fit_finished'  => __('The marked orders are fully fitted and lie untested on «Test». Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing'),
+            'stepped_short' => __('Not gone into build (missing parts or no container), please open one by one:', 'taxmod-manufacturing'),
+            'reordered' => __('Missing items created as demand in purchasing.', 'taxmod-manufacturing'),
+            'nothing_missing' => __('Nothing is missing that lies nowhere in stock.', 'taxmod-manufacturing'),
+            'withdrawn' => __('Demand withdrawn: registered positions and positions in supplier drafts are removed from purchasing. Ordered items stay.', 'taxmod-manufacturing'),
+            'picked'    => __('Ticked parts transferred into the container.', 'taxmod-manufacturing'),
+            'nothing_picked' => __('Nothing ticked, nothing booked.', 'taxmod-manufacturing'),
+            'whole_pieces' => __('Cutting to length only works in whole pieces, nothing booked.', 'taxmod-manufacturing'),
             // Nacht-Review 12.12. (fertigung-b 5): the way back a finished order really has.
-            'closed'    => __('Auftrag abgeschlossen.', 'taxmod-manufacturing') . ' ' . $this->doneWayBack(),
-            'cancelled' => __('Abgebrochen. «Wieder aufnehmen» macht das rückgängig.', 'taxmod-manufacturing'),
-            'deleted'   => __('Auftrag gelöscht, Reservierungen storniert. Die Änderungsnummer holt den Auftrag zurück, ohne Reservierungen.', 'taxmod-manufacturing'),
-            'delete_refused' => __('Nicht gelöscht, bitte einzeln öffnen, der Grund steht am Knopf:', 'taxmod-manufacturing'),
-            'reopened'  => __('Wieder aufgenommen.', 'taxmod-manufacturing'),
+            'closed'    => __('Order completed.', 'taxmod-manufacturing') . ' ' . $this->doneWayBack(),
+            'cancelled' => __('Cancelled. «Resume» undoes this.', 'taxmod-manufacturing'),
+            'deleted'   => __('Order deleted, reservations cancelled. The change number brings the order back, without reservations.', 'taxmod-manufacturing'),
+            'delete_refused' => __('Not deleted, please open one by one, the reason is at the button:', 'taxmod-manufacturing'),
+            'reopened'  => __('Resumed.', 'taxmod-manufacturing'),
             // Nacht-Review 12.12., A9: «Wieder aufnehmen» is refused for an order that has not ended.
-            'reopen_refused' => __('Nicht wieder aufgenommen: das geht nur für abgebrochene oder fehlgeschlagene Aufträge. Diese bleiben, wie sie sind:', 'taxmod-manufacturing'),
-            'failed'    => __('Fehlgeschlagen eingetragen; die Revision gilt als «Nicht bestätigt».', 'taxmod-manufacturing'),
-            'staging'   => __('In Bereitstellung.', 'taxmod-manufacturing'),
-            'reserved'  => __('Abgehakte Teile für den Auftrag reserviert.', 'taxmod-manufacturing'),
-            'changed'   => __('Reservierung geändert.', 'taxmod-manufacturing'),
-            'released'  => __('Reservierung aufgehoben (Storno im Lager).', 'taxmod-manufacturing'),
-            'taken'     => __('Bestand in die Position übernommen: dort «Reservieren» oder «Umbuchen».', 'taxmod-manufacturing'),
-            'rounded'   => __('Rundkontakt-Leisten für die fehlenden Positionen reserviert.', 'taxmod-manufacturing'),
-            'no_round'  => __('Keine Rundkontakt-Leiste derselben Art in genug Menge am Lager.', 'taxmod-manufacturing'),
-            'cleared'   => __('Gebinde leer geräumt, alles zurück an seinen Platz.', 'taxmod-manufacturing'),
-            'building'  => __('In Bau.', 'taxmod-manufacturing'),
-            'kits_finished' => __('Kits abgeschlossen: Verbrauch von Platine und Teilen gebucht, Kits ungeprüft auf «Test». Der Auftrag ist jetzt in Test. Zurück über «← Zurück in Bau», solange kein Kit geprüft ist.', 'taxmod-manufacturing'),
-            'finished'      => __('Fertigung abgeschlossen: Verbrauch gebucht, Stücke ungeprüft auf «Test». Der Auftrag ist jetzt in Test. Zurück über «← Zurück in Bau», solange kein Stück getestet ist.', 'taxmod-manufacturing'),
-            'kits_part'     => __('Kits teilweise abgeschlossen: Verbrauch gebucht, Kits ungeprüft auf «Test». Der Rest bleibt in Bau.', 'taxmod-manufacturing'),
-            'finished_part' => __('Teil abgeschlossen: Verbrauch gebucht, Stücke ungeprüft auf «Test». Der Rest bleibt in Bau.', 'taxmod-manufacturing'),
-            'test_passed'   => __('Test bestanden eingetragen.', 'taxmod-manufacturing'),
-            'test_failed'   => __('Nacharbeit eingetragen; das Stück wartet auf Nacharbeit und neuen Test.', 'taxmod-manufacturing'),
-            'scrapped'      => __('Verschrottet (Defekt/Ausschuss im Lager). Zurück per «Stornieren» am Stück.', 'taxmod-manufacturing'),
+            'reopen_refused' => __('Not resumed: that only works for cancelled or failed orders. These stay as they are:', 'taxmod-manufacturing'),
+            'failed'    => __('Entered as failed; the revision counts as «Not confirmed».', 'taxmod-manufacturing'),
+            'staging'   => __('In staging.', 'taxmod-manufacturing'),
+            'reserved'  => __('Ticked parts reserved for the order.', 'taxmod-manufacturing'),
+            'changed'   => __('Reservation changed.', 'taxmod-manufacturing'),
+            'released'  => __('Reservation lifted (cancellation in stock).', 'taxmod-manufacturing'),
+            'taken'     => __('Stock taken into the position: «Reserve» or «Transfer» there.', 'taxmod-manufacturing'),
+            'rounded'   => __('Round-pin strips reserved for the missing positions.', 'taxmod-manufacturing'),
+            'no_round'  => __('No round-pin strip of the same kind in enough quantity in stock.', 'taxmod-manufacturing'),
+            'cleared'   => __('Container emptied, everything back to its place.', 'taxmod-manufacturing'),
+            'building'  => __('In build.', 'taxmod-manufacturing'),
+            'kits_finished' => __('Kits completed: consumption of board and parts booked, kits unchecked on «Test». The order is now in test. Back via «← Back to build» while no kit is checked.', 'taxmod-manufacturing'),
+            'finished'      => __('Manufacturing completed: consumption booked, pieces untested on «Test». The order is now in test. Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing'),
+            'kits_part'     => __('Kits partly completed: consumption booked, kits unchecked on «Test». The rest stays in build.', 'taxmod-manufacturing'),
+            'finished_part' => __('Partly completed: consumption booked, pieces untested on «Test». The rest stays in build.', 'taxmod-manufacturing'),
+            'test_passed'   => __('Test passed entered.', 'taxmod-manufacturing'),
+            'test_failed'   => __('Rework entered; the piece waits for rework and a new test.', 'taxmod-manufacturing'),
+            'scrapped'      => __('Scrapped (defect/scrap in stock). Back via «Cancel» at the piece.', 'taxmod-manufacturing'),
             // Nacht-Review 12.12. (fertigung-a 26): the Storno stands in the head's row «Ausschuss», not under «Gebucht».
-            'scrapped_parts'    => __('Ausschuss gebucht (Defekt/Ausschuss aus dem Gebinde). «Stornieren» steht im Kopf in der Zeile «Ausschuss».', 'taxmod-manufacturing'),
-            'scrapped_replaced' => __('Ausschuss gebucht und Ersatz ins Gebinde umgebucht. «Stornieren» im Kopf in der Zeile «Ausschuss» nimmt beides zurück.', 'taxmod-manufacturing'),
+            'scrapped_parts'    => __('Scrap booked (defect/scrap from the container). «Cancel» is in the header in the row «Scrap».', 'taxmod-manufacturing'),
+            'scrapped_replaced' => __('Scrap booked and replacement transferred into the container. «Cancel» in the header in the row «Scrap» undoes both.', 'taxmod-manufacturing'),
             /* translators: %s: pieces for which no replacement was found in stock */
-            'scrapped_short'    => sprintf(__('Ausschuss gebucht; für %s Stück fand sich kein Ersatz am Lager.', 'taxmod-manufacturing'), ListPage::number((float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_GET['ohne'] ?? '0')))))),
-            'alternative_remembered' => __('Als Alternative gemerkt: die Positionen mit diesem Material erlauben es jetzt. Rückgängig mit «Nicht mehr als Alternative führen».', 'taxmod-manufacturing'),
-            'alternative_forgotten'  => __('Nicht mehr als Alternative geführt.', 'taxmod-manufacturing'),
-            'scrap_cancelled'   => __('Ausschuss storniert, Ersatz zurück an seinen Platz.', 'taxmod-manufacturing'),
-            'deferred'          => __('Später bestücken vermerkt. «Fertig» geht ohne diese Positionen.', 'taxmod-manufacturing'),
-            'refilled'          => __('Nachbestückt: Verbrauch für die fertigen Stücke gebucht, Vermerk entfernt. Zurück per «Stornieren» im Kopf in der Zeile «Nachbestückung».', 'taxmod-manufacturing'),
-            'refill_cancelled'  => __('Nachbestückung storniert; die Positionen sind wieder «später bestücken».', 'taxmod-manufacturing'),
-            'passed_moved'  => __('Bestanden: fertig und auf «Wareneingang Produktion» umgebucht. Zurück über «← Zurück in Test» am Stück.', 'taxmod-manufacturing'),
-            'retested'      => __('Nacharbeit erledigt: das Stück ist wieder in Test, ungetestet.', 'taxmod-manufacturing'),
-            'unscrapped'    => __('Verschrotten storniert: das Stück liegt wieder da und steht in «Nacharbeit».', 'taxmod-manufacturing'),
-            'pick_cancelled' => __('Umbuchung storniert: die Teile liegen wieder an ihrem Platz.', 'taxmod-manufacturing'),
-            'price_recalculated'     => __('Preis neu berechnet: Teile zu heutigen Werten, Zeiten unverändert, nichts gebucht.', 'taxmod-manufacturing'),
-            'price_still_incomplete' => __('Preis neu berechnet, aber noch unvollständig: mindestens ein verbrauchter Posten hat weiterhin keinen Wert je Stück.', 'taxmod-manufacturing'),
-            'finished_all'  => __('Fertig: alle offenen Stücke bestanden und auf «Wareneingang Produktion» umgebucht. Zurück über «← Zurück in Test».', 'taxmod-manufacturing'),
-            'back_to_test'  => __('Zurück in Test: die fertigen Stücke liegen wieder ungetestet auf «Test».', 'taxmod-manufacturing'),
-            'back_to_build' => __('Zurück in Bau: die Fertigmeldung ist zurückgenommen, die Teile liegen wieder im Gebinde.', 'taxmod-manufacturing'),
-            'timer_started' => __('Zeitmessung läuft.', 'taxmod-manufacturing'),
-            'timer_stopped' => __('Zeitmessung angehalten, Zeit summiert.', 'taxmod-manufacturing'),
+            'scrapped_short'    => sprintf(__('Scrap booked; no replacement found in stock for %s pieces.', 'taxmod-manufacturing'), ListPage::number((float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_GET['ohne'] ?? '0')))))),
+            'alternative_remembered' => __('Noted as alternative: the positions with this material now allow it. Undo with «No longer keep as alternative».', 'taxmod-manufacturing'),
+            'alternative_forgotten'  => __('No longer kept as alternative.', 'taxmod-manufacturing'),
+            'scrap_cancelled'   => __('Scrap cancelled, replacement back to its place.', 'taxmod-manufacturing'),
+            'deferred'          => __('Fit later noted. «Done» works without these positions.', 'taxmod-manufacturing'),
+            'refilled'          => __('Fitted later: consumption booked for the finished pieces, note removed. Back via «Cancel» in the header in the row «Later fitting».', 'taxmod-manufacturing'),
+            'refill_cancelled'  => __('Later fitting cancelled; the positions are «fit later» again.', 'taxmod-manufacturing'),
+            'passed_moved'  => __('Passed: done and transferred to «Production goods in». Back via «← Back to test» at the piece.', 'taxmod-manufacturing'),
+            'retested'      => __('Rework done: the piece is back in test, untested.', 'taxmod-manufacturing'),
+            'unscrapped'    => __('Scrapping cancelled: the piece is back and stands in «Rework».', 'taxmod-manufacturing'),
+            'pick_cancelled' => __('Transfer cancelled: the parts are back at their place.', 'taxmod-manufacturing'),
+            'price_recalculated'     => __('Price recalculated: parts at today\'s values, times unchanged, nothing booked.', 'taxmod-manufacturing'),
+            'price_still_incomplete' => __('Price recalculated, but still incomplete: at least one consumed lot still has no value per piece.', 'taxmod-manufacturing'),
+            'finished_all'  => __('Done: all open pieces passed and transferred to «Production goods in». Back via «← Back to test».', 'taxmod-manufacturing'),
+            'back_to_test'  => __('Back to test: the finished pieces lie untested on «Test» again.', 'taxmod-manufacturing'),
+            'back_to_build' => __('Back to build: the completion is undone, the parts are back in the container.', 'taxmod-manufacturing'),
+            'timer_started' => __('Timing is running.', 'taxmod-manufacturing'),
+            'timer_stopped' => __('Timing stopped, time added up.', 'taxmod-manufacturing'),
         ][$key = sanitize_key((string) ($_GET['msg'] ?? ''))] ?? '';
         $act  = absint($_GET['act'] ?? 0);
 
@@ -2387,9 +2387,9 @@ final class OrdersPage
             // Storno or the step back, named in the message) — only an act without a booking promises the change number as way back.
             $text .= ' ' . (in_array($key, self::UNDOABLE, true)
                 /* translators: %d: the change number of the modeller (D-1410) */
-                ? sprintf(__('Änderung Nr. %d, zurücknehmen unter Taxonomy Modeller › Änderungen.', 'taxmod-manufacturing'), $act)
+                ? sprintf(__('Change no. %d, undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $act)
                 /* translators: %d: the change number of the modeller (D-1410) */
-                : sprintf(__('Änderung Nr. %d.', 'taxmod-manufacturing'), $act));
+                : sprintf(__('Change no. %d.', 'taxmod-manufacturing'), $act));
         }
 
         // D-1460: the new material named with the systems taken over, linked where they are changed.
@@ -2399,8 +2399,8 @@ final class OrdersPage
         if ($text !== '' && $made > 0) {
             $names = array_values(array_intersect_key($this->service->systemChoices(), array_flip(array_map('absint', explode(',', (string) ($_GET['systems'] ?? ''))))));
             $url   = $this->service->stockUrl($made);
-            $tail  = ' ' . esc_html($names === [] ? __('Systeme: keine im Bauplan.', 'taxmod-manufacturing') : sprintf(__('Systeme übernommen: %s.', 'taxmod-manufacturing'), implode(', ', $names)))
-                . ($url === null ? '' : ' ' . self::linkTo($url, __('Neues Material öffnen', 'taxmod-manufacturing')));
+            $tail  = ' ' . esc_html($names === [] ? __('Systems: none in the build plan.', 'taxmod-manufacturing') : sprintf(__('Systems taken over: %s.', 'taxmod-manufacturing'), implode(', ', $names)))
+                . ($url === null ? '' : ' ' . self::linkTo($url, __('Open new material', 'taxmod-manufacturing')));
         }
 
         // Prüftor 21.11. (b): the orders a bulk «In Bau» left standing, each linked to its own page, where it is given its reason.
@@ -2419,51 +2419,51 @@ final class OrdersPage
     public function message(ManufacturingError $error): string
     {
         return match ($error->reason) {
-            'not_configured'           => sprintf(__('Im Modell fehlt %s.', 'taxmod-manufacturing'), $error->detail),
-            'not_a_revision'           => sprintf(__('#%s ist keine Revision eines Bauplans.', 'taxmod-manufacturing'), $error->detail),
-            'shortage_without_reason'  => __('Es fehlen noch Teile: bitte einen Grund angeben.', 'taxmod-manufacturing'),
-            'no_board_chosen'          => __('Kein Bauplan gewählt.', 'taxmod-manufacturing'),
-            'project_without_boards'   => __('Das Projekt hat keinen Bauplan mit Revision.', 'taxmod-manufacturing'),
-            'count_not_positive'       => __('Die Stückzahl muss eine ganze Zahl ab 1 sein.', 'taxmod-manufacturing'),
+            'not_configured'           => sprintf(__('The model lacks %s.', 'taxmod-manufacturing'), $error->detail),
+            'not_a_revision'           => sprintf(__('#%s is not a revision of a build plan.', 'taxmod-manufacturing'), $error->detail),
+            'shortage_without_reason'  => __('Parts are still missing: please give a reason.', 'taxmod-manufacturing'),
+            'no_board_chosen'          => __('No build plan chosen.', 'taxmod-manufacturing'),
+            'project_without_boards'   => __('The project has no build plan with a revision.', 'taxmod-manufacturing'),
+            'count_not_positive'       => __('The number of pieces must be a whole number from 1.', 'taxmod-manufacturing'),
             /* translators: %s: the parts the box lacks, «2 × name, …» */
-            'short_at_finish'          => sprintf(__('Im Gebinde fehlt für «Fertig»: %s. Erst umbuchen oder «Aus Bestand wählen», dann fertig melden.', 'taxmod-manufacturing'), $error->detail),
-            'due_not_date'             => __('Der Wunschtermin ist kein gültiges Datum.', 'taxmod-manufacturing'),
-            'count_below_done'         => __('Die Stückzahl darf nicht unter die fertigen Stücke fallen.', 'taxmod-manufacturing'),
-            'unknown_order'            => __('Diesen Auftrag gibt es nicht.', 'taxmod-manufacturing'),
-            'assembly_not_of_order'    => __('Diese Baugruppe gehört nicht zum Auftrag.', 'taxmod-manufacturing'),
-            'boards_out_of_range'      => __('Eine Stückzahl liegt außerhalb von 0 bis zur Stückzahl.', 'taxmod-manufacturing'),
-            'pieces_out_of_range'      => __('Bestückt liegt außerhalb von 0 bis zum Bedarf.', 'taxmod-manufacturing'),
-            'done_beyond_fitted'       => __('Fertig können höchstens so viele Stücke sein, wie voll bestückt sind.', 'taxmod-manufacturing'),
-            'sparte_needed'            => __('Für das erste fertige Stück dieser Revision bitte die Material-Kategorie wählen.', 'taxmod-manufacturing'),
+            'short_at_finish'          => sprintf(__('The container lacks for «Done»: %s. First transfer or «Choose from stock», then report done.', 'taxmod-manufacturing'), $error->detail),
+            'due_not_date'             => __('The desired date is not a valid date.', 'taxmod-manufacturing'),
+            'count_below_done'         => __('The number of pieces must not fall below the finished pieces.', 'taxmod-manufacturing'),
+            'unknown_order'            => __('This order does not exist.', 'taxmod-manufacturing'),
+            'assembly_not_of_order'    => __('This assembly does not belong to the order.', 'taxmod-manufacturing'),
+            'boards_out_of_range'      => __('A piece count lies outside 0 to the number of pieces.', 'taxmod-manufacturing'),
+            'pieces_out_of_range'      => __('Fitted lies outside 0 to the demand.', 'taxmod-manufacturing'),
+            'done_beyond_fitted'       => __('At most as many pieces can be done as are fully fitted.', 'taxmod-manufacturing'),
+            'sparte_needed'            => __('For the first finished piece of this revision please choose the material category.', 'taxmod-manufacturing'),
             /* translators: %s: what was typed */
-            'not_a_duration'           => sprintf(__('«%s» ist keine Zeit, die das Feld versteht. Beispiele: 1:30, 90 min, 1,5 h.', 'taxmod-manufacturing'), $error->detail),
-            'not_an_amount'            => __('Die Produktionszeit fehlt oder ist keine Zeit ab 0 (z. B. 1:30:00, 90 min oder 7,5 für Minuten).', 'taxmod-manufacturing'),
-            'text_needed'              => $error->detail === 'reason' ? __('Bitte einen Grund für das Verschrotten angeben; nichts gebucht.', 'taxmod-manufacturing') : __('Bitte eintragen, was beim Test aufgefallen ist; nichts gebucht.', 'taxmod-manufacturing'),
+            'not_a_duration'           => sprintf(__('«%s» is not a time the field understands. Examples: 1:30, 90 min, 1,5 h.', 'taxmod-manufacturing'), $error->detail),
+            'not_an_amount'            => __('The production time is missing or is not a time from 0 (e.g. 1:30:00, 90 min or 7,5 for minutes).', 'taxmod-manufacturing'),
+            'text_needed'              => $error->detail === 'reason' ? __('Please give a reason for scrapping; nothing booked.', 'taxmod-manufacturing') : __('Please enter what was noticed in the test; nothing booked.', 'taxmod-manufacturing'),
             /* translators: %s: asked > ready */
-            'not_ready_to_finish'      => sprintf(__('So viele Stücke sind nicht voll bestückt und offen (%s).', 'taxmod-manufacturing'), $error->detail),
-            'no_act_bracket'           => __('Der Abschluss braucht einen neueren Taxonomy Modeller (ein Vorgang für alle Buchungen); nichts gebucht.', 'taxmod-manufacturing'),
-            'boards_tested'            => __('Zurück in Bau geht nur, solange kein Stück getestet ist und alle auf «Test» liegen. Erst «← Zurück in Test».', 'taxmod-manufacturing'),
-            'tests_open'               => __('Erst wenn jedes Stück den Test bestanden hat oder verschrottet ist.', 'taxmod-manufacturing'),
-            'nothing_selected'         => __('Kein Stück dieses Auftrags angehakt.', 'taxmod-manufacturing'),
-            'not_deletable'            => __('Löschen geht nur in Planung oder Bereitstellung: erst zurück nach Bereitstellung.', 'taxmod-manufacturing'),
-            'bookings_left'            => __('Der Auftrag hat noch eigene Buchungen (Verbrauch, Zugang oder Ausschuss): erst stornieren, dann löschen.', 'taxmod-manufacturing'),
-            'stock_refused'            => sprintf(__('Das Lager hat die Buchung abgelehnt, nichts gespeichert: %s', 'taxmod-manufacturing'), $error->detail),
-            'cut_not_reserved'         => sprintf(/* translators: %s: why the stock refused */ __('Abgelängt; die Stücke liegen im Gebinde, die Reservierung für die Position hat das Lager abgelehnt: %s', 'taxmod-manufacturing'), $error->detail),
-            'assemblies_not_done'      => __('Erst wenn alle Stücke fertig sind, lässt sich der Auftrag abschließen.', 'taxmod-manufacturing'),
-            'position_not_on_revision' => __('Nur optionale Positionen der Stückliste lassen sich weglassen.', 'taxmod-manufacturing'),
-            'no_production_inbound'    => __('Im Lager ist kein Platz für «Wareneingang Produktion» eingestellt. Bitte unter Lager › Grundeinstellungen wählen; danach geht «Bestanden».', 'taxmod-manufacturing'),
-            'boards_fixed'             => __('Baupläne ändern geht nur, solange der Auftrag in Planung ist.', 'taxmod-manufacturing'),
-            'boards_reserved'          => __('Der Auftrag hat Reservierungen. Erst freigeben, dann einen Bauplan entfernen.', 'taxmod-manufacturing'),
-            'head_fixed'               => __('Ein abgeschlossener Auftrag behält seine Stückzahl.', 'taxmod-manufacturing'),
-            'foreign_variant'          => __('Diese Variante gehört nicht zum Bauplan der Platine.', 'taxmod-manufacturing'),
-            'readd_after_use'          => __('Von dieser Baugruppe ist schon etwas verbraucht; die Position kommt nur noch über eine Nachbuchung dazu.', 'taxmod-manufacturing'),
-            'no_step_back'             => __('Zurück geht nur, solange nichts bestückt ist: zuerst die Bestückung je Position zurücknehmen (Positionen markieren → «Bestückt auf 0»).', 'taxmod-manufacturing'),
-            'later_after_done'         => __('«Später bestücken» geht nur, solange von dieser Baugruppe noch kein Stück fertig ist. Erst die Fertigmeldung zurücknehmen.', 'taxmod-manufacturing'),
+            'not_ready_to_finish'      => sprintf(__('Not that many pieces are fully fitted and open (%s).', 'taxmod-manufacturing'), $error->detail),
+            'no_act_bracket'           => __('The completion needs a newer Taxonomy Modeller (one transaction for all bookings); nothing booked.', 'taxmod-manufacturing'),
+            'boards_tested'            => __('Back to build only works while no piece is tested and all lie on «Test». First «← Back to test».', 'taxmod-manufacturing'),
+            'tests_open'               => __('Only once every piece has passed the test or is scrapped.', 'taxmod-manufacturing'),
+            'nothing_selected'         => __('No piece of this order ticked.', 'taxmod-manufacturing'),
+            'not_deletable'            => __('Deleting only works in planning or staging: first back to staging.', 'taxmod-manufacturing'),
+            'bookings_left'            => __('The order still has its own bookings (consumption, receipt or scrap): first cancel, then delete.', 'taxmod-manufacturing'),
+            'stock_refused'            => sprintf(__('The stock refused the booking, nothing saved: %s', 'taxmod-manufacturing'), $error->detail),
+            'cut_not_reserved'         => sprintf(/* translators: %s: why the stock refused */ __('Cut to length; the pieces lie in the container, the stock refused the reservation for the position: %s', 'taxmod-manufacturing'), $error->detail),
+            'assemblies_not_done'      => __('The order can only be completed once all pieces are done.', 'taxmod-manufacturing'),
+            'position_not_on_revision' => __('Only optional positions of the parts list can be left out.', 'taxmod-manufacturing'),
+            'no_production_inbound'    => __('No place for «Production goods in» is set in the stock. Please choose one under Stock › Basic settings; then «Passed» works.', 'taxmod-manufacturing'),
+            'boards_fixed'             => __('Build plans can only be changed while the order is in planning.', 'taxmod-manufacturing'),
+            'boards_reserved'          => __('The order has reservations. First release them, then remove a build plan.', 'taxmod-manufacturing'),
+            'head_fixed'               => __('A completed order keeps its number of pieces.', 'taxmod-manufacturing'),
+            'foreign_variant'          => __('This variant does not belong to the board\'s build plan.', 'taxmod-manufacturing'),
+            'readd_after_use'          => __('Something of this assembly is already consumed; the position can only be added by a later booking.', 'taxmod-manufacturing'),
+            'no_step_back'             => __('Back only works while nothing is fitted: first undo the fitting per position (mark positions → «Fitted to 0»).', 'taxmod-manufacturing'),
+            'later_after_done'         => __('«Fit later» only works while no piece of this assembly is done yet. First undo the completion.', 'taxmod-manufacturing'),
             /* translators: %s: the open positions, «JP1, JP2» */
-            'deferred_undecided'       => sprintf(__('Für jede offene Position bitte «Nachbestücken» oder «Nicht im Lieferumfang» wählen: %s. Nichts gebucht.', 'taxmod-manufacturing'), $error->detail),
-            'model_refused'            => sprintf(__('Das Modell hat abgelehnt: %s', 'taxmod-manufacturing'), $error->detail),
-            'unknown_status'           => __('In diesem Schritt nicht möglich.', 'taxmod-manufacturing'),
-            default                    => __('Unbekannte Aktion.', 'taxmod-manufacturing'),
+            'deferred_undecided'       => sprintf(__('For each open position please choose «Fit later now» or «Not included»: %s. Nothing booked.', 'taxmod-manufacturing'), $error->detail),
+            'model_refused'            => sprintf(__('The model refused: %s', 'taxmod-manufacturing'), $error->detail),
+            'unknown_status'           => __('Not possible in this step.', 'taxmod-manufacturing'),
+            default                    => __('Unknown action.', 'taxmod-manufacturing'),
         };
     }
 
@@ -2473,7 +2473,7 @@ final class OrdersPage
         $html = esc_html($this->orderStepLabel($order->step));
 
         if ($order->step === 'order_building' && $order->shortageReason !== '' && $missing > 0) {
-            $html .= ' <strong title="' . esc_attr($order->shortageReason) . '">' . esc_html__('Fehlteile', 'taxmod-manufacturing') . '</strong>';
+            $html .= ' <strong title="' . esc_attr($order->shortageReason) . '">' . esc_html__('Missing parts', 'taxmod-manufacturing') . '</strong>';
         }
 
         return $html;
