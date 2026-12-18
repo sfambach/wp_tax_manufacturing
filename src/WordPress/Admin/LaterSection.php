@@ -156,10 +156,10 @@ final class LaterSection
 
     /**
      * D-1653: the question of «Fertiggestellt» — for each position still «später», «Nachbestücken» or «Nicht im Lieferumfang».
-     * Empty when nothing is open. `$required` stays off in a form several actions share: an unanswered required radio there
-     * would block all of them without a word (his report 17.11. 21:56); the service refuses an unanswered one instead.
+     * Empty when nothing is open. Never `required`: an unanswered required radio in a dialog blocks the submit without a word
+     * (his report 17.11. 21:56, E23 at «Bestanden» of a row); the service refuses an unanswered one and names its positions.
      */
-    public function choices(BuildOrder $order, string $form, bool $required = true): string
+    public function choices(BuildOrder $order, string $form): string
     {
         // One read per order, however many dialogs ask (CD-7: the test list draws one per board).
         $this->open[$order->id] ??= $this->service->openLater($order);
@@ -177,7 +177,7 @@ final class LaterSection
             // Inside the dialog's own form no `form` attribute: an empty one would tie the radio to no form at all (the drawer
             // leaves an empty attribute out).
             $rows[] = ['<strong>' . esc_html($o['ref'] === '' ? '#' . $o['position'] : $o['ref']) . '</strong> ' . esc_html($names[$o['thing']] ?? '#' . $o['thing']),
-                ListPage::field(InputKind::Choice, $name, '', ['form' => $form, 'required' => $required, 'choices' => [
+                ListPage::field(InputKind::Choice, $name, '', ['form' => $form, 'choices' => [
                     'refill' => __('Fit later now', 'taxmod-manufacturing'),
                     'omit'   => __('Not included', 'taxmod-manufacturing'),
                 ]])];
