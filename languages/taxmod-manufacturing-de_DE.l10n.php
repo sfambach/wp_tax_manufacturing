@@ -633,6 +633,7 @@ return [
         // Stefan 2026-12-18: time per process step.
         'Each process step has its row; the time runs in the step the order stands in and goes on in the next one. ▶ starts and ⏸ stops it, a time can also be added by hand (1:30:00, 90 min), with an optional info. Completing or «Passed» carries it over to the pieces.' => 'Jeder Prozessschritt hat seine Zeile; die Zeit läuft im Schritt, in dem der Auftrag steht, und läuft im nächsten weiter. ▶ startet und ⏸ hält sie an, eine Zeit lässt sich auch von Hand hinzufügen (1:30:00, 90 min), mit optionaler Info. Abschließen oder «Bestanden» überträgt sie auf die Stücke.',
         'Planning' => 'Planung',
+        'Taxmod Manufacturing: the model is not ready, the update of the orders waits until it is. %s' => 'Taxmod Fertigung: Das Modell ist nicht bereit, die Aktualisierung der Aufträge wartet, bis es bereit ist. %s',
         'Build' => 'Bau',
         'Test' => 'Test',
         '▶ starts and ⏸ stops the time of the current step; a time can also be added by hand (1:30:00, 90 min). Completing or «Passed» carries it over to the pieces.' => '▶ startet und ⏸ hält die Zeit des aktuellen Schritts an; eine Zeit lässt sich auch von Hand hinzufügen (1:30:00, 90 min). Abschließen bzw. «Bestanden» übernimmt sie auf die Stücke.',
