@@ -113,6 +113,45 @@ final class Staging
     }
 
     /**
+     * Stefan 18.12. «habe ein anderes Material ausgewählt, an keinem Lagerort sollte dann verschwinden»: what is taken over
+     * «Aus Bestand wählen» (also a replacement) covers the line's «an keinem Lagerort» by its quantity; covered in full, the row goes.
+     *
+     * @param list<array{thing: int, sources: list<array{kind: string, quantity: float}>}> $lines
+     * @param array<int, list<array{quantity: float}>> $taken line's thing → the rows taken for it
+     * @return list<array{thing: int, sources: list<array{kind: string, quantity: float}>}>
+     */
+    public static function coverByTaken(array $lines, array $taken): array
+    {
+        foreach ($lines as $i => $line) {
+            $left = array_sum(array_column($taken[$line['thing']] ?? [], 'quantity'));
+
+            if ($left <= 1e-9) {
+                continue;
+            }
+
+            $sources = [];
+
+            foreach ($line['sources'] as $source) {
+                if ($source['kind'] === 'none') {
+                    $cut                 = min($left, $source['quantity']);
+                    $left               -= $cut;
+                    $source['quantity'] -= $cut;
+
+                    if ($source['quantity'] <= 1e-9) {
+                        continue;
+                    }
+                }
+
+                $sources[] = $source;
+            }
+
+            $lines[$i]['sources'] = $sources;
+        }
+
+        return $lines;
+    }
+
+    /**
      * D-1601, Stefan 30.11. «beide reserviert? … bei 2 auch reserviert»: a reservation names a lot, not a place, and one lot can
      * lie in several places. Its pieces are laid on those places once — the box first, then the stock, the most first, other
      * projects' boxes last — so only where it is taken from reads «reserviert», never more than the reservation holds.

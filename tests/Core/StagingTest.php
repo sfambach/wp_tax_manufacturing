@@ -146,6 +146,18 @@ final class StagingTest extends TestCase
         self::assertSame([['none', null, 2.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['quantity']], $lines[0]['sources']));
     }
 
+    /** Stefan 18.12.: a stock chosen for the line (a replacement too) takes «an keinem Lagerort» away by its quantity. */
+    public function testATakenStockCoversWhatLiesNowhere(): void
+    {
+        $demand = Demand::of([new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD)], [], 2, []);
+        $lines  = Staging::lines($demand, [], [], [], self::BOX);
+        $kinds  = static fn (array $lines): array => array_map(static fn (array $s): array => [$s['kind'], $s['quantity']], $lines[0]['sources']);
+
+        self::assertSame([], $kinds(Staging::coverByTaken($lines, [self::BOARD => [['kind' => 'free', 'quantity' => 2.0]]])), 'covered in full: the row goes');
+        self::assertSame([['none', 1.0]], $kinds(Staging::coverByTaken($lines, [self::BOARD => [['kind' => 'free', 'quantity' => 1.0]]])), 'in part: the rest stays');
+        self::assertSame([['none', 2.0]], $kinds(Staging::coverByTaken($lines, [])), 'nothing taken: unchanged');
+    }
+
     public function testTheMissingPiecesOfAStripAreCountedByLengthLongestFirst(): void
     {
         // D-1535 (P1): P1/P2 1×5 (10 pins missing), J1 1×6 (6), J2–J4 1×2 (6) — all from one 1×40 material 51307.
