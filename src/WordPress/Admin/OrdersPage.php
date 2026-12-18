@@ -946,11 +946,12 @@ final class OrdersPage
         ];
 
         // D-1629 (Stefan 01.12. 14:57 «Bauzeit, Testzeit … Gesamtzeit»): the block «Zeiten» of the modeller, one row per kind.
-        $entries = $this->service->timeEntries() !== null && ManufacturingService::timeKindOf($order->step) !== '';
+        // Stefan 2026-12-18: one row per process step, also after the order ended (then only to read).
+        $entries = $this->service->timeEntries() !== null;
 
         if ($entries) {
             $rows[] = ['label' => __('Times', 'taxmod-manufacturing'), 'control' => \Taxmod\WordPress\TimeLogRest::block($order->id),
-                'hint' => __('▶ starts and ⏸ stops the time of the current step; a time can also be added by hand (1:30:00, 90 min). Completing or «Passed» carries it over to the pieces.', 'taxmod-manufacturing')];
+                'hint' => __('Each process step has its row; the time runs in the step the order stands in and goes on in the next one. ▶ starts and ⏸ stops it, a time can also be added by hand (1:30:00, 90 min), with an optional info. Completing or «Passed» carries it over to the pieces.', 'taxmod-manufacturing')];
         }
 
         // D-1612 (Stefan 01.12. «als Feld des Kopfes»): the recorded time, typed or counted by its stopwatch, while it may run.

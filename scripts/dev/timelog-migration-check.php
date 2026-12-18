@@ -132,7 +132,25 @@ echo "\n== 2. The filters ==\n";
 $kind = apply_filters('taxmod_record_status', '', $order->id);
 $pruefe($kind === ManufacturingService::timeKindOf($service->derived([$order])[0]->step), 'the order names the kind of its step', (string) $kind);
 $pruefe(apply_filters('taxmod_record_status', 'given', 999999999) === 'given', 'any other record keeps what was given');
-$pruefe(array_keys((array) apply_filters('taxmod_time_kinds', [], $order->id)) === ['build', 'test'], 'the block shows build and test time');
+// Stefan 2026-12-18 «Prozessschritte … Planung, Bereitstellung, Bau, Test»: every step the model has, in the order of the process.
+$kinds = array_keys((array) apply_filters('taxmod_time_kinds', [], $order->id));
+$pruefe($kinds !== [] && array_values(array_intersect(array_values(ManufacturingService::TIME_KINDS), $kinds)) === $kinds && in_array('build', $kinds, true), 'the block shows the process steps in their order', json_encode($kinds));
+
+echo "\n== 3. A change of step takes the clock along (Stefan 18.12.) ==\n";
+$times  = $service->timeEntries();
+$me     = get_current_user_id() ?: 1;
+$before = (string) apply_filters('taxmod_record_status', '', $order->id);
+$times->stop($order->id, $me, ManufacturingService::now());
+$times->start($order->id, $me, gmdate('Y-m-d H:i:s', time() - 600), 'Folgeprüfung');
+$other  = $before === 'test' ? 'build' : 'test';
+$moved  = static fn (mixed $given, mixed $record): mixed => (int) $record === $order->id ? $other : $given;
+add_filter('taxmod_record_status', $moved, 99, 2);
+$service->followTimes([$order->id, 0, 999999999]);
+$running = $times->logsOf([$order->id])[$order->id]->runningOf($me);
+$pruefe(($running['kind'] ?? '') === $other && ($running['info'] ?? '') === 'Folgeprüfung', 'the clock runs on in the new step with its info', json_encode($running));
+$pruefe(count($times->logsOf([$order->id])[$order->id]->entriesOf($before)) > 0, '… and the ten minutes stay with the old step');
+remove_filter('taxmod_record_status', $moved, 99);
+$times->stop($order->id, $me, ManufacturingService::now());
 
 echo $bad === 0 ? "\nAll checks passed.\n" : "\n$bad check(s) FAILED.\n";
 exit($bad === 0 ? 0 : 1);

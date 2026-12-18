@@ -79,7 +79,13 @@ final class OrderAbility
             return $this->guarded(fn (): array => $this->read(absint($input['order'] ?? 0)));
         }
 
-        $work = fn (): mixed => $this->guarded(fn (): array => $this->step($action, $input));
+        $work = fn (): mixed => $this->guarded(function () use ($action, $input): array {
+            $answer = $this->step($action, $input);
+            // Stefan 2026-12-18: a step set here takes the order's running clocks along, as on the page.
+            (new ManufacturingService())->followTimes([absint($input['order'] ?? 0)]);
+
+            return $answer;
+        });
         $work = static fn (): mixed => class_exists(\TaxmodStock\WordPress\Plugin::class) && method_exists(\TaxmodStock\WordPress\Plugin::class, 'booking')
             ? \TaxmodStock\WordPress\Plugin::booking($work)
             : $work();
