@@ -143,6 +143,7 @@ final class StagingSection
             $away[$thing] = $others + ($away[$thing] ?? []);
         }
         $taken   = $this->taken($order, $demand, $lines, $take);
+        $lines   = Staging::coverByTaken($lines, $taken);
         $cutList = array_merge([], ...array_values($cuts));
         $ids     = [];
 
