@@ -107,14 +107,14 @@ final class Plugin
         // a user (Prüftor 01.12.).*
         add_action('admin_init', static function (): void {
             if (current_user_can(ManufacturingRights::MANUFACTURE) && get_option(ManufacturingService::TIMES_MOVED_OPTION, '') === '' && class_exists(\Taxmod\WordPress\TimeEntries::class) && \Taxmod\WordPress\TimeEntries::exists()) {
-                (new ManufacturingService())->moveTimesToEntries();
+                self::unlessModelNotReady(static fn () => (new ManufacturingService())->moveTimesToEntries());
             }
         });
 
         // D-1763: the fitted counts stored as boards become parts once, on the first admin page of someone who may manufacture (CD-5).
         add_action('admin_init', static function (): void {
             if (current_user_can(ManufacturingRights::MANUFACTURE) && get_option(ManufacturingService::PIECES_OPTION, '') === '') {
-                (new ManufacturingService())->migrateFittedToPieces();
+                self::unlessModelNotReady(static fn () => (new ManufacturingService())->migrateFittedToPieces());
             }
         });
 
@@ -147,6 +147,25 @@ final class Plugin
             add_action('admin_notices', static function (): void {
                 /* translators: %s: the stock module's least version */
                 echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Manufacturing needs the active Taxmod Stock %s or newer.', 'taxmod-manufacturing'), self::STOCK_VERSION)) . '</p></div>';
+            });
+        }
+    }
+
+    /**
+     * Earth-e2e 18.12. (update to Modeller 0.2.414): while the model answered «not ready», a migration on `admin_init` threw and every
+     * admin page was a fatal error. Now a refusal of the model is a notice; the migration has written nothing and runs again on the next
+     * admin page, once the model is ready.
+     *
+     * @param callable(): mixed $migration
+     */
+    private static function unlessModelNotReady(callable $migration): void
+    {
+        try {
+            $migration();
+        } catch (\TaxmodManufacturing\Core\ManufacturingError $refused) {
+            add_action('admin_notices', static function () use ($refused): void {
+                /* translators: %s: the model's answer */
+                echo '<div class="notice notice-warning"><p>' . esc_html(sprintf(__('Taxmod Manufacturing: the model is not ready, the update of the orders waits until it is. %s', 'taxmod-manufacturing'), $refused->getMessage())) . '</p></div>';
             });
         }
     }
