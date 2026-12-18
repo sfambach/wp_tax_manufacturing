@@ -2683,8 +2683,7 @@ final class ManufacturingService
     {
         $times = $this->timeEntries();
 
-        // A modeller before «Zeit je Prozessschritt» has no follow; the clocks then stay where they are, as before.
-        if ($times === null || ! method_exists($times, 'follow')) {
+        if ($times === null) {
             return;
         }
 
