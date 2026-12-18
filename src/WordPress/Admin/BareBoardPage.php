@@ -86,11 +86,11 @@ final class BareBoardPage
         $have = $service->bareBoards()[$revision] ?? 0;
 
         if ($have > 0) {
-            return self::framed($name, ProjectPages::revisionUrl($revision), $html . '<p>' . esc_html__('There already is a board for this revision.', 'taxmod-manufacturing') . '</p>'
+            return self::framed(ProjectPages::revisionHead($service, $revision), $name, ProjectPages::revisionUrl($revision), $html . '<p>' . esc_html__('There already is a board for this revision.', 'taxmod-manufacturing') . '</p>'
                 . Bar::buttons([ListPage::button(__('Open board', 'taxmod-manufacturing'), $service->materialUrl($have) ?? self::recordUrl($service->structure()->node('bare_board'), $have))]));
         }
 
-        return self::framed($name, ProjectPages::revisionUrl($revision), $html
+        return self::framed(ProjectPages::revisionHead($service, $revision), $name, ProjectPages::revisionUrl($revision), $html
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
             . '<p>' . esc_html__('Creates a material under «Boards»: same name, the revision\'s images, «for revision» points here. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing') . '</p>'
@@ -147,13 +147,15 @@ final class BareBoardPage
     }
 
     /** D-1665/D-1675: the modeller's record page of the revision, «← Zurück zur Revision» first in its bar. */
-    private static function framed(string $name, string $back, string $body): string
+    /** @param array<string, mixed> $head the revision's record head ({@see ProjectPages::revisionHead()}) */
+    private static function framed(array $head, string $name, string $back, string $body): string
     {
         return Screen::record(__('Create board material', 'taxmod-manufacturing'), [
             'kind'      => __('Revision', 'taxmod-manufacturing'),
             'name'      => $name,
             'back'      => $back,
             'backLabel' => __('Back to the revision', 'taxmod-manufacturing'),
+            'head'      => $head,
             'details'   => $body,
         ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'));
     }

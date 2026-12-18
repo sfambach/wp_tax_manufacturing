@@ -102,7 +102,7 @@ final class MadeMaterialPage
         if ($have !== null) {
             $open = $service->materialUrl($have);
 
-            return self::framed($kit, $name, $back, $html . '<p>' . esc_html($kit ? __('There already is a kit material for this revision.', 'taxmod-manufacturing') : __('There already is a finished material for this revision.', 'taxmod-manufacturing')) . '</p>'
+            return self::framed($kit, ProjectPages::revisionHead($service, $revision), $name, $back, $html . '<p>' . esc_html($kit ? __('There already is a kit material for this revision.', 'taxmod-manufacturing') : __('There already is a finished material for this revision.', 'taxmod-manufacturing')) . '</p>'
                 // Nacht-Review 12.12. (D-1683): in a bar, so not filled blue.
                 . ($open === null ? '' : Bar::buttons([ListPage::button(__('Open material', 'taxmod-manufacturing'), $open)])));
         }
@@ -115,7 +115,7 @@ final class MadeMaterialPage
             'form'        => $form,
         ]);
 
-        return self::framed($kit, $name, $back, $html
+        return self::framed($kit, ProjectPages::revisionHead($service, $revision), $name, $back, $html
             . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
             . '<input type="hidden" name="kit" value="' . ($kit ? '1' : '0') . '">'
@@ -169,13 +169,15 @@ final class MadeMaterialPage
     }
 
     /** D-1665/D-1675: the modeller's record page of the revision, «← Zurück zur Revision» first in its bar. */
-    private static function framed(bool $kit, string $name, string $back, string $body): string
+    /** @param array<string, mixed> $head the revision's record head ({@see ProjectPages::revisionHead()}) */
+    private static function framed(bool $kit, array $head, string $name, string $back, string $body): string
     {
         return Screen::record(self::title($kit), [
             'kind'      => __('Revision', 'taxmod-manufacturing'),
             'name'      => $name,
             'back'      => $back,
             'backLabel' => __('Back to the revision', 'taxmod-manufacturing'),
+            'head'      => $head,
             'details'   => $body,
         ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'));
     }

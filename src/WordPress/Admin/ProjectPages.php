@@ -3,6 +3,7 @@
 namespace TaxmodManufacturing\WordPress\Admin;
 
 use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodManufacturing\Core\ProjectLinks;
 use TaxmodManufacturing\WordPress\ManufacturingService;
@@ -72,8 +73,26 @@ final class ProjectPages
             'name'      => $name,
             'back'      => $back,
             'backLabel' => $project > 0 ? __('To the project', 'taxmod-manufacturing') : __('To the revisions', 'taxmod-manufacturing'),
+            'head'      => self::revisionHead($this->service, $revision),
             'bar'       => $form === '' ? Bar::buttons($groups) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
+        ];
+    }
+
+    /**
+     * Stefan 2026-12-18: the modeller's one record head of a revision — number, project, the revision's pictures, then the
+     * project's. One place for the revision's page and its process pages (board material, finished material, kit).
+     *
+     * @return array<string, mixed>
+     */
+    public static function revisionHead(ManufacturingService $service, int $revision): array
+    {
+        $project = $service->projectOfBoard($service->boardsOfRevisions([$revision])[$revision] ?? 0);
+
+        return [
+            'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-manufacturing'), $revision))
+                . ($project > 0 ? ' · ' . esc_html__('Project', 'taxmod-manufacturing') . ': ' . Link::to(self::projectUrl($project), $service->labelsOf([$project])[$project] ?? '#' . $project) : ''),
+            'picturesOf' => [$revision, $project],
         ];
     }
 
@@ -92,6 +111,11 @@ final class ProjectPages
             'name'      => $name,
             'back'      => $this->orders->url(['tab' => 'boxes']),
             'backLabel' => __('To the projects', 'taxmod-manufacturing'),
+            // Stefan 2026-12-18: the modeller's one record head — number and the project's pictures.
+            'head'      => [
+                'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-manufacturing'), $project)),
+                'picturesOf' => [$project],
+            ],
             'bar'       => $form === '' ? Bar::buttons(array_values(array_filter([[$createAction], $jumps]))) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
             'sections'  => [

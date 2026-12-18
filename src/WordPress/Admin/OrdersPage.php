@@ -10,6 +10,7 @@ use Taxmod\WordPress\Draw\GridMarkup;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\Bar;
+use Taxmod\WordPress\Admin\Link;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\StatusBar;
@@ -577,6 +578,17 @@ final class OrdersPage
             'name'      => $order->label,
             'back'      => $list,
             'backLabel' => __('Orders', 'taxmod-manufacturing'),
+            // Stefan 2026-12-18: the modeller's one record head — number, project, count and due date; an order has no pictures of
+            // its own, so it shows its project's and its revisions' (his choice).
+            'head'      => [
+                'line'     => esc_html(sprintf(/* translators: %d: record id */ __('No. %d', 'taxmod-manufacturing'), $order->id))
+                    . ($order->project > 0 ? ' · ' . esc_html__('Project', 'taxmod-manufacturing') . ': ' . Link::to(ProjectPages::projectUrl($order->project), $this->service->labelsOf([$order->project])[$order->project] ?? '#' . $order->project) : ''),
+                'facts'    => array_values(array_filter([
+                    [__('Count', 'taxmod-manufacturing'), esc_html((string) $order->count)],
+                    $order->due === null || $order->due === '' ? null : [__('Wished date', 'taxmod-manufacturing'), esc_html(ListPage::date(substr($order->due, 0, 10)))],
+                ])),
+                'picturesOf' => [$order->project, ...array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies)],
+            ],
             'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail']) . '</form>',
             // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.

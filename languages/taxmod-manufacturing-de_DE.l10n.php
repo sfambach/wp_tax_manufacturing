@@ -6,6 +6,9 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        // Stefan 18.12.: the record head of orders, projects and revisions.
+        'No. %d' => 'Nr. %d',
+        'Wished date' => 'Wunschtermin',
         '#%s is not a project.'                                                          => '#%s ist kein Projekt.',
         '#%s is not a revision of a build plan.'                                         => '#%s ist keine Revision eines Bauplans.',
         '%1$d fully fitted · %2$d of %3$d completed'                                    => '%1$d voll bestückt · %2$d von %3$d abgeschlossen',
