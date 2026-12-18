@@ -577,6 +577,16 @@ final class OrdersPage
             'name'      => $order->label,
             'back'      => $list,
             'backLabel' => __('Orders', 'taxmod-manufacturing'),
+            // Stefan 2026-12-18: the head every record page has — the order's main data; it has no pictures of its own, so its
+            // revisions' and then its project's stand in (his choice: the pictures of what it refers to).
+            'head'      => [
+                'record'   => $order->id,
+                'facts'    => [
+                    [__('Count', 'taxmod-manufacturing'), esc_html((string) $order->count)],
+                    ...($order->due === null || $order->due === '' ? [] : [[__('Desired date', 'taxmod-manufacturing'), esc_html(ListPage::date($order->due) ?: $order->due)]]),
+                ],
+                'pictures' => [...array_values(array_unique(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies))), $order->project],
+            ],
             'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail']) . '</form>',
             // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
