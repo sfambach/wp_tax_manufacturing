@@ -2151,7 +2151,9 @@ final class ManufacturingService
             // D-1475: the stopwatch's time is booked onto these boards — back to nothing, in this act.
             // D-1629: the entries are marked with this act instead, nothing is set to 0.
             $reset = $this->timeEntries() !== null ? [] : (new Stopwatch($this->structure(), $this->workedIsDuration()))->reset($built);
-            $this->timeEntries()?->settle($built->id, null, 'build');
+            foreach (self::BUILD_KINDS as $kind) {
+                $this->timeEntries()?->settle($built->id, null, $kind);
+            }
 
             if ($reset !== []) {
                 $this->modelWrite($reset);
@@ -2629,14 +2631,19 @@ final class ManufacturingService
         return $this->timeEntries ??= new \Taxmod\WordPress\TimeEntries();
     }
 
-    /** D-1629: which time a step of an order takes — the build while staged and built (D-1475), the test in «Test» (D-1625). */
+    /**
+     * D-1629: which time a step of an order takes. Stefan 2026-12-18 «mit Schritt meinte ich die Prozessschritte … Planung,
+     * Bereitstellung, Bau, Test»: each process step its own kind; «build» and «test» keep their keys, so the entries before stay
+     * where they were.
+     */
+    public const TIME_KINDS = ['order_planned' => 'planning', 'order_staging' => 'staging', 'order_building' => 'build', 'order_test' => 'test'];
+
+    /** The kinds whose time a completion books onto its boards (D-1475): the staging and the build, as before the steps were split. */
+    public const BUILD_KINDS = ['staging', 'build'];
+
     public static function timeKindOf(string $step): string
     {
-        return match (true) {
-            in_array($step, Stopwatch::STEPS, true) => 'build',
-            $step === 'order_test'                  => 'test',
-            default                                 => '',
-        };
+        return self::TIME_KINDS[$step] ?? '';
     }
 
     /** D-1629, filter `taxmod_record_status`: the kind of time a build order takes now; any other record keeps what was given. */
@@ -2647,24 +2654,67 @@ final class ManufacturingService
         return $order === null ? $given : self::timeKindOf($order->step);
     }
 
-    /** D-1629, filter `taxmod_time_kinds`: the rows of the block «Zeiten» of a build order. */
+    /** D-1629, filter `taxmod_time_kinds`: the rows of the block «Zeiten» of a build order — its process steps in their order. */
     public function timeKinds(mixed $given, int $record): mixed
     {
-        return $this->buildOrderOrNull($record) === null ? $given : ['build' => __('Build time', 'taxmod-manufacturing'), 'test' => __('Test time', 'taxmod-manufacturing')];
+        if ($this->buildOrderOrNull($record) === null) {
+            return $given;
+        }
+
+        $words = ['planning' => __('Planning', 'taxmod-manufacturing'), 'staging' => __('Staging', 'taxmod-manufacturing'), 'build' => __('Build', 'taxmod-manufacturing'), 'test' => __('Test', 'taxmod-manufacturing')];
+        $out   = [];
+
+        foreach (self::TIME_KINDS as $step => $kind) {
+            if ($this->structure()->hasValue($step)) {
+                $out[$kind] = $words[$kind];
+            }
+        }
+
+        return $out;
     }
 
-    /** D-1629: the minutes of one kind not yet settled, a running entry up to now. */
-    public function openMinutes(int $order, string $kind): float
+    /**
+     * Stefan 2026-12-18 «Schrittwechsel nimmt die laufende Uhr mit»: after an act that may have moved these orders into another step
+     * (a step set, a board built or tested), each running clock goes on in the step the order stands in now.
+     *
+     * @param list<int> $orders
+     */
+    public function followTimes(array $orders): void
     {
         $times = $this->timeEntries();
 
-        return $times === null ? 0.0 : ($times->logsOf([$order])[$order]->totals(self::now(), true)[$kind] ?? 0.0) / 60;
+        // A modeller before «Zeit je Prozessschritt» has no follow; the clocks then stay where they are, as before.
+        if ($times === null || ! method_exists($times, 'follow')) {
+            return;
+        }
+
+        $now = self::now();
+
+        foreach (array_unique(array_filter($orders, static fn (int $id): bool => $id > 0)) as $order) {
+            if ($this->buildOrderOrNull($order) !== null) {
+                $times->follow($order, $now);
+            }
+        }
+    }
+
+    /** D-1629: the minutes of these kinds not yet settled, a running entry up to now. @param string|list<string> $kinds */
+    public function openMinutes(int $order, string|array $kinds): float
+    {
+        $times = $this->timeEntries();
+
+        if ($times === null) {
+            return 0.0;
+        }
+
+        $open = $times->logsOf([$order])[$order]->totals(self::now(), true);
+
+        return array_sum(array_map(static fn (string $kind): float => $open[$kind] ?? 0.0, (array) $kinds)) / 60;
     }
 
     /** D-1475/D-1629: the recorded build time for the completion dialog — from the entries once there, else the order's stopwatch. */
     public function recordedMinutes(BuildOrder $order): float
     {
-        return $this->timeEntries() !== null ? $this->openMinutes($order->id, 'build') : Stopwatch::minutes($order, self::now());
+        return $this->timeEntries() !== null ? $this->openMinutes($order->id, self::BUILD_KINDS) : Stopwatch::minutes($order, self::now());
     }
 
     /** D-1629: set once the times of the order fields stand as entries (the migration below). */

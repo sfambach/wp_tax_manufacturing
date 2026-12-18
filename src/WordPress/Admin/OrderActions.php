@@ -196,6 +196,14 @@ final class OrderActions
             unset($back['msg']);
         }
 
+        // Stefan 2026-12-18 «Zeit je Prozessschritt»: an act may have moved the order into another step (set, built, tested) — its
+        // running clocks go on in the step it stands in now.
+        try {
+            $this->service->followTimes(array_map('absint', [$_POST['order'] ?? 0, $back['auftrag'] ?? 0, ...array_values((array) ($_POST['selected'] ?? []))]));
+        } catch (\Taxmod\Core\Exception\DomainError $refused) {
+            $back['err'] = rawurlencode($refused->getMessage());
+        }
+
         // An order's page marks the menu point of its step, not of the list it was opened from (his report 16.11.).
         if (isset($back['auftrag'])) {
             try {
