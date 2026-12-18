@@ -140,8 +140,15 @@ function taxmod_mf_seed_box_and_order(array &$kept): int
     $id      = $service->create($kept['project'], '1', $box, '__Prüfauftrag');
     $acts    = 4;
 
+    // D-1766: with «Planung überspringen» on, create() already starts in «Bereitstellung»; only the steps still ahead are set.
     foreach (['order_staging', 'order_building'] as $step) {
-        if ($service->structure()->hasValue($step)) {
+        $now = $service->order($id)->step;
+
+        if ($step === 'order_staging' && $now !== 'order_planned') {
+            continue;
+        }
+
+        if ($service->structure()->hasValue($step) && $now !== $step) {
             $service->setStep($id, $step, $today);
             ++$acts;
         }
