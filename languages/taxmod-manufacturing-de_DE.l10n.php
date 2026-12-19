@@ -277,6 +277,7 @@ return [
         'Links'                                                                          => 'Links',
         'Logistics'                                                                      => 'Logistik',
         'Lot'                                                                            => 'Posten',
+        'Lot #%d'                                                                        => 'Posten #%d',
         'Lot #%d has no calculation from this order.'                                    => 'Posten #%d hat keine Kalkulation aus diesem Auftrag.',
         'Manufacturing'                                                                  => 'Fertigung',
         'Manufacturing %1$s, %2$s'                                                       => 'Fertigung %1$s, %2$s',

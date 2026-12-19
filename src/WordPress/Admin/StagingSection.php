@@ -212,7 +212,7 @@ final class StagingSection
                 $key    = $line['thing'] . ':' . $source['lot'];
                 $rows[] = [
                     ListPage::field(InputKind::Tick, 'selected[]', 'cut:' . $key, ['form' => self::FORM]),
-                    '<span class="taxmod-mf-source">' . esc_html($this->cutText($source, $labels[$source['thing']] ?? '#' . $source['thing'])) . '</span>',
+                    '<span class="taxmod-mf-source">' . $this->cutText($source, $this->part((int) $source['thing'], $labels, $order, true), $this->lot((int) $source['thing'], (int) $source['lot'])) . '</span>',
                     $this->where((int) $source['place'], $labels),
                     '', '', '', '',
                     esc_html($this->count($source['left'])),
@@ -610,7 +610,7 @@ final class StagingSection
         // D-1737: a source of an alternative names the parts list's material it stands for; its way back is on the row and in the bulk choice.
         $altOf = $source['thing'] !== $material && in_array($source['thing'], $this->allowed[$material] ?? [], true) ? $material
             : ($source['thing'] === $material ? ($this->alternativeOf[$material] ?? 0) : 0);
-        $name  = $source['thing'] !== $material ? $this->part($source['thing'], $labels, $order) . ' ' . ($altOf > 0 ? esc_html__('(alternative)', 'taxmod-manufacturing') : esc_html__('(replacement)', 'taxmod-manufacturing')) : '';
+        $name  = $source['thing'] !== $material ? $this->part($source['thing'], $labels, $order, true) . ' ' . ($altOf > 0 ? esc_html__('(alternative)', 'taxmod-manufacturing') : esc_html__('(replacement)', 'taxmod-manufacturing')) : '';
         $forget = $altOf > 0 && $this->service->canRemember() && $source['kind'] !== 'none'
             ? ' ' . $this->rowAction(self::FORGET, $altOf . ':' . $source['thing'], ListPage::ICON_UNDO, __('No longer keep as alternative', 'taxmod-manufacturing'))
             : '';
@@ -762,7 +762,7 @@ final class StagingSection
 
         return [
             '',
-            '<span class="taxmod-mf-source">' . $this->part($thing, $labels, $order) . ' ' . $mark . '</span>',
+            '<span class="taxmod-mf-source">' . $this->part($thing, $labels, $order, true) . ' ' . $mark . '</span>',
             $where,
             '', '', '', '',
             esc_html($this->count($there)),
@@ -1130,10 +1130,12 @@ final class StagingSection
         return $url === null ? esc_html($name) : OrdersPage::linkTo($url, $name);
     }
 
-    private function part(int $thing, array $labels, BuildOrder $order): string
+    private function part(int $thing, array $labels, BuildOrder $order, bool $withId = false): string
     {
         // Review 10.12.: a material without a name still shows a link with text (live: 58979).
         $name = trim((string) ($labels[$thing] ?? '')) ?: '#' . $thing;
+        // Stefan 19.12.: stand-ins of the same name differ only by their place — their number tells them apart.
+        $name = $withId && ! str_starts_with($name, '#') ? $name . ' · #' . $thing : $name;
         $url  = $this->service->stockUrl($thing);
 
         if ($url === null) {
@@ -1204,16 +1206,34 @@ final class StagingSection
      *
      * @param array{single?: int, whole?: bool} $source
      */
-    private function cutText(array $source, string $label): string
+    /** @param string $label the strip as HTML (a link), $lot its lot as HTML; the sentence around them is escaped here */
+    private function cutText(array $source, string $label, string $lot = ''): string
     {
         $single = (int) ($source['single'] ?? 0);
+        $text   = static fn (string $format, string ...$args): string => vsprintf(esc_html($format), $args);
 
         if ($single < 1) {
-            return sprintf(/* translators: %s: the longer strip */ __('cut to length from %s', 'taxmod-manufacturing'), $label);
+            $out = $text(/* translators: %s: the longer strip */ __('cut to length from %s', 'taxmod-manufacturing'), $label);
+        } else {
+            $out = ($source['whole'] ?? false)
+                ? $text(/* translators: 1: strips per piece, 2: the single strip */ __('per piece %1$d × %2$s', 'taxmod-manufacturing'), (string) $single, $label)
+                : $text(/* translators: 1: the single strip, 2: single pieces per piece */ __('cut to length from %1$s, per piece %2$d single strips', 'taxmod-manufacturing'), $label, (string) $single);
         }
 
-        return ($source['whole'] ?? false)
-            ? sprintf(/* translators: 1: strips per piece, 2: the single strip */ __('per piece %1$d × %2$s', 'taxmod-manufacturing'), $single, $label)
-            : sprintf(/* translators: 1: the single strip, 2: single pieces per piece */ __('cut to length from %1$s, per piece %2$d single strips', 'taxmod-manufacturing'), $label, $single);
+        return $lot === '' ? $out : $out . ' · ' . $lot;
+    }
+
+    /** Stefan 19.12.: the lot a strip is cut from, as «Posten #…» linked to its row in the material's stock. */
+    private function lot(int $thing, int $lot): string
+    {
+        if ($lot < 1) {
+            return '';
+        }
+
+        /* translators: %d: the lot's number */
+        $name = sprintf(__('Lot #%d', 'taxmod-manufacturing'), $lot);
+        $url  = $this->service->stockUrl($thing);
+
+        return $url === null ? esc_html($name) : OrdersPage::linkTo(add_query_arg('leere', '1', $url) . '#taxmod-stock-lot-' . $lot, $name);
     }
 }
