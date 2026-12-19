@@ -97,8 +97,28 @@ final class ProjectPages
             'sections'  => [
                 ['title' => __('Revisions', 'taxmod-manufacturing'), 'html' => $revisions],
                 ['title' => __('Open orders', 'taxmod-manufacturing'), 'html' => $orders],
+                ['title' => __('Project boxes', 'taxmod-manufacturing'), 'html' => $this->boxes($project, $name)],
             ],
         ];
+    }
+
+    /**
+     * F49 (Stefan 19.12. «bei Projekten … Button neue Projektbox anlegen»): the project's boxes, each to its place in the stock,
+     * and «+ Neue Projektbox» — the stock's own dialog, which comes back to this page.
+     */
+    private function boxes(int $project, string $name): string
+    {
+        $items = [];
+
+        foreach ($this->service->boxesOf($project) as $box => $label) {
+            $url     = $this->service->placeUrl($box);
+            $items[] = '<li>' . ($url === null ? esc_html($label) : \Taxmod\WordPress\Admin\Link::to($url, $label)) . '</li>';
+        }
+
+        $dialog = (string) apply_filters('taxmod_stock_project_box_dialog', '', ['project' => $project, 'name' => $name, 'origin' => self::projectUrl($project)]);
+
+        return ($items === [] ? '<p class="description">' . esc_html__('No project box yet.', 'taxmod-manufacturing') . '</p>' : '<ul class="taxmod-flush">' . implode('', $items) . '</ul>')
+            . ($dialog === '' ? '' : '<div class="taxmod-space-above-half">' . $dialog . '</div>');
     }
 
     /** @param array<string, mixed> $action */
