@@ -200,6 +200,16 @@ final class OrderActions
             unset($back['msg']);
         }
 
+        // Stefan 19.12. «automatisch»: a fitting stand-in that lies free in the order's own box is reserved for its position
+        // after every act in «Bereitstellung», without a click (D-1302: the box comes first).
+        if (isset($back['auftrag']) && ! isset($back['err'])) {
+            try {
+                $this->reserveStandIns((int) $back['auftrag'], $today);
+            } catch (ManufacturingError $refused) {
+                $back['err'] = rawurlencode($this->page->message($refused));
+            }
+        }
+
         // Stefan 2026-12-18 «Zeit je Prozessschritt»: an act may have moved the order into another step (set, built, tested) — its
         // running clocks go on in the step it stands in now.
         try {
@@ -232,6 +242,76 @@ final class OrderActions
 
         wp_safe_redirect($this->page->url($back));
         exit;
+    }
+
+    /**
+     * Stefan 19.12.: the stand-ins of the box the page offers as «Als Ersatz zuweisen» — the named alternatives and those
+     * without a deviation — are reserved for the first missing position of their material. A near stand-in (D-1619 F2) stays
+     * the user's choice.
+     */
+    private function reserveStandIns(int $order, string $today): void
+    {
+        if (! $this->service->canReserve()) {
+            return;
+        }
+
+        $built = $this->service->order($order);
+
+        if ($built->box === null || $this->service->derived([$built])[0]->step !== 'order_staging') {
+            return;
+        }
+
+        [$plain] = $this->page->context([$built]);
+        $lists   = $this->service->assignedLists($built, $plain, $this->service->assignments([$built->id])[$built->id] ?? []);
+        $share   = $this->page->boxShare($this->service->orders(), $built) ?? $this->service->presentIn($built->box);
+        $held    = $this->service->reservationRows($built->id);
+        $demand  = Demand::of($built->assemblies, $lists, $built->count, Staging::available($share, $held, $built->box));
+        $short   = Demand::shortRows($demand);
+        $needed  = array_values(array_unique(array_map('intval', array_merge([], ...array_map(static fn (array $rows): array => array_column($rows, 'thing'), $demand)))));
+        $missing = [];
+        $first   = [];
+
+        foreach ($short as $row) {
+            $missing[$row['thing']] = ($missing[$row['thing']] ?? 0.0) + $row['missing'];
+            $first[$row['thing']] ??= $row['position'];
+        }
+
+        if ($missing === []) {
+            return;
+        }
+
+        $allowed = Staging::allowed($plain);
+        $lines   = [];
+        $used    = [];
+
+        // Only the order's share of the box, less what it already holds there for a position.
+        foreach ($held as $reservation) {
+            $used[$reservation['thing']] = ($used[$reservation['thing']] ?? 0.0) + (float) ($reservation['places'][(int) $built->box] ?? 0.0);
+        }
+
+        foreach ($this->service->substitutesInBox($missing, $needed, $built->box, $allowed) as $thing => $others) {
+            $left = $missing[$thing];
+
+            foreach ($others as $other => $there) {
+                $deviation = $this->service->deviationOf($thing, $other);
+
+                if ($left <= 1e-9 || (! in_array($other, $allowed[$thing] ?? [], true) && $deviation !== null && $deviation['have'] !== '')) {
+                    continue;
+                }
+
+                $qty = min($left, min($there, $share[$other] ?? 0.0) - ($used[$other] ?? 0.0));
+
+                if ($qty > 1e-9) {
+                    $lines[]      = ['thing' => (int) $other, 'from' => (int) $built->box, 'qty' => $qty] + ($first[$thing] > 0 ? ['position' => (int) $first[$thing]] : []);
+                    $used[$other] = ($used[$other] ?? 0.0) + $qty;
+                    $left        -= $qty;
+                }
+            }
+        }
+
+        if ($lines !== []) {
+            $this->service->reserve($order, $lines, $today);
+        }
     }
 
     /** @param array<string, string|int> $back */
