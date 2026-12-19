@@ -3261,6 +3261,52 @@ final class ManufacturingService
     }
 
     /**
+     * Stefan 19.12. «das Ablängen … rückgängig machen würde genau alle diese Schritte rückgängig machen»: the Storno of one cut —
+     * the strip back to its place, the pieces and rests out again — as one Vorgang at the stock (D-1036, D-1701; the stock refuses
+     * while a piece no longer lies where the cut put it, E38). The order's reservations of the pieces' lengths are given free in
+     * the same act, so no reservation is left on a piece that is gone. Only before «Test», while the pieces lie loose (D-1611).
+     */
+    public function cancelCut(int $order, int $deal): int
+    {
+        if (! has_filter(self::CANCEL_LOSS_FILTER)) {
+            throw ManufacturingError::stockRefused(__('The stock does not offer cancelling a cut yet.', 'taxmod-manufacturing'));
+        }
+
+        $built = $this->order($order);
+
+        // Stefan 19.12. 23:39: before «Test» the pieces lie loose in the container; from «Test» on they are built in.
+        if (! in_array(\TaxmodManufacturing\Core\Positions::orderStep($built, $this->testLots($order)), ['order_planned', 'order_staging', 'order_building'], true)) {
+            throw ManufacturingError::stockRefused(__('Built in: first «← Back to build», then cancel.', 'taxmod-manufacturing'));
+        }
+
+        $cut = null;
+
+        foreach ($this->bookingsOf($order) as $booking) {
+            $signs = array_map(static fn (float $q): int => $q <=> 0.0, $booking['lines']);
+
+            if ($booking['deal'] === $deal && $booking['kind'] === 'consumption' && ! $booking['cancelled'] && in_array(-1, $signs, true) && in_array(1, $signs, true)) {
+                $cut = $booking;
+            }
+        }
+
+        if ($cut === null) {
+            throw ManufacturingError::nothingSelected();
+        }
+
+        $pieces = array_keys(array_filter($cut['lines'], static fn (float $q): bool => $q > 0.0));
+        $held   = array_column(array_filter($this->reservationRows($order), static fn (array $r): bool => in_array($r['thing'], $pieces, true)), 'line');
+        $who    = wp_get_current_user()->display_name;
+
+        return (int) \Taxmod\WordPress\ModelDoor::inAct(function () use ($order, $deal, $held, $who): void {
+            if ($held !== [] && $this->canRelease()) {
+                $this->release($order, $held);
+            }
+
+            $this->stockAnswer(apply_filters(self::CANCEL_LOSS_FILTER, null, ['deal' => $deal, 'who' => $who]));
+        })['act'];
+    }
+
+    /**
      * D-1611: of the ticked boards those in one of `$statuses` — an act of the test list touches only boards it fits.
      *
      * @param list<int> $lots
