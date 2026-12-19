@@ -756,16 +756,21 @@ final class OrdersPage
         $parts  = fn (array $lines): string => implode(', ', array_map(fn (int $thing, float $qty): string => $this->part($thing, $things, $order) . ' ' . esc_html(ListPage::number(abs($qty))), array_keys($lines), $lines));
         $items  = '';
 
+        $emptied = ManufacturingService::emptiedTitle($order->label);
+
         foreach ($picks as $pick) {
             $live   = $can && ! $pick['cancelled'];
             $open  += $live ? 1 : 0;
+            // Stefan 19.12.: «Gebinde leer räumen» is an Umbuchung too — named as such, its Storno brings the parts back into the box.
+            $out    = ($pick['title'] ?? '') === $emptied;
             $items .= '<li>'
                 . ($live && $many ? ListPage::field(InputKind::Tick, 'pick_deal[]', (string) $pick['deal'], ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) . ' ' : '')
                 . '<strong>' . esc_html(ListPage::dateCell($pick['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($pick['date'])) : $pick['date']) . ':</strong> '
+                . ($out ? esc_html__('Container emptied:', 'taxmod-manufacturing') . ' ' : '')
                 . $parts($pick['lines'])
                 . ($pick['cancelled'] ? ' <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('cancelled', 'taxmod-manufacturing') . '</span>' : '')
-                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: parts back to their place', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $pick['deal'], admin_url('admin-post.php')),
-                    attributes: self::asks(__('Cancel the transfer? The parts go back to their place.', 'taxmod-manufacturing'))) : '')
+                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, $out ? __('Cancel: parts back into the container', 'taxmod-manufacturing') : __('Cancel: parts back to their place', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $pick['deal'], admin_url('admin-post.php')),
+                    attributes: self::asks($out ? __('Cancel emptying the container? The parts go back into the container.', 'taxmod-manufacturing') : __('Cancel the transfer? The parts go back to their place.', 'taxmod-manufacturing'))) : '')
                 . '</li>';
         }
 

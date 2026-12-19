@@ -1213,6 +1213,16 @@ final class ManufacturingService
         return $keep;
     }
 
+    /**
+     * Stefan 19.12. (Rückweg-Liste): the Umbuchung «Gebinde leer räumen» names itself, so the order's list «Umgebucht» tells it
+     * from a pick and its Storno says «back into the container», not «back to their place».
+     */
+    public static function emptiedTitle(string $order): string
+    {
+        /* translators: %s: the order's label */
+        return sprintf(__('%s · container emptied', 'taxmod-manufacturing'), $order);
+    }
+
     /** «Box leer räumen» (his word 11.11.): everything in the box goes back to where it came from, one transfer. */
     public function clearBox(int $order, string $today): void
     {
@@ -1226,7 +1236,7 @@ final class ManufacturingService
             throw ManufacturingError::stockRefused(__('The stock does not offer booking back yet.', 'taxmod-manufacturing'));
         }
 
-        $answer = apply_filters(self::RETURN_FILTER, null, ['box' => $built->box, 'reference' => $order, 'date' => $today, 'title' => $built->label]);
+        $answer = apply_filters(self::RETURN_FILTER, null, ['box' => $built->box, 'reference' => $order, 'date' => $today, 'title' => self::emptiedTitle($built->label)]);
 
         if (is_wp_error($answer)) {
             throw ManufacturingError::stockRefused($answer->get_error_message());
