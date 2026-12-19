@@ -245,6 +245,39 @@ final class OrderActions
     }
 
     /**
+     * The moved lines whose material is not the parts list's material of the position they were taken for, as lines to
+     * reserve in the box for that position.
+     *
+     * @param list<array{thing: int, from: int, qty: float}> $lines
+     * @param array<string, mixed>                          $positions key «thing:place» → position, as the form sent it
+     * @return list<array{thing: int, from: int, qty: float, position: int}>
+     */
+    private function standInsMoved(int $order, array $lines, array $positions): array
+    {
+        $built   = $this->service->order($order);
+        [$plain] = $this->page->context([$built]);
+        $base    = [];
+
+        foreach ($plain as $list) {
+            foreach ($list as $position) {
+                $base[(int) $position['id']] = (int) $position['thing'];
+            }
+        }
+
+        $out = [];
+
+        foreach ($lines as $line) {
+            $position = absint($positions[$line['thing'] . ':' . $line['from']] ?? 0);
+
+            if ($position > 0 && isset($base[$position]) && $base[$position] !== $line['thing'] && ! isset($line['cuts'])) {
+                $out[] = ['thing' => $line['thing'], 'from' => (int) $built->box, 'qty' => $line['qty'], 'position' => $position];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Stefan 19.12.: the stand-ins of the box the page offers as «Als Ersatz zuweisen» — the named alternatives and those
      * without a deviation — are reserved for the first missing position of their material. A near stand-in (D-1619 F2) stays
      * the user's choice.
@@ -941,6 +974,13 @@ final class OrderActions
 
         if ($lines !== []) {
             $this->service->bookPick($order, $lines, $today);
+            // Stefan 19.12. «bucht es zwar um, aber reserviert es nicht»: another material moved in for a position (a stand-in
+            // or alternative) is not counted by the box for that position — it is reserved there for it, in the same request.
+            $standIns = $this->standInsMoved($order, $lines, $positions);
+
+            if ($standIns !== []) {
+                $this->service->reserve($order, $standIns, $today);
+            }
         }
 
         return $lines === [] && $inBox !== [] ? 'reserved' : 'picked';
