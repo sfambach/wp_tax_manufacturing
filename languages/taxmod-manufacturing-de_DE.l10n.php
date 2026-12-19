@@ -125,7 +125,14 @@ return [
         'Cancel the ticked transfers in one step.'                                       => 'Die angehakten Umbuchungen in einem Schritt stornieren.',
         'Cancel the transfer? The parts go back to their place.'                         => 'Umbuchung stornieren? Die Teile gehen zurück an ihren Platz.',
         'Cancel: book the later fitting back, the position is «fit later» again'       => 'Stornieren: Nachbestückung zurückbuchen, die Position ist wieder «später bestücken»',
+<<<<<<< HEAD
         'first «Rework done …» or scrap, then from «Test» back to build'                => 'erst «Nacharbeit erledigt …» oder Ausschuss, dann aus «Test» zurück in Bau',
+=======
+        'Cancel: parts back into the container'                                          => 'Stornieren: Teile zurück ins Gebinde',
+        'Cancel emptying the container? The parts go back into the container.'          => 'Leerräumen stornieren? Die Teile gehen zurück ins Gebinde.',
+        'Container emptied'                                                              => 'Gebinde geleert',
+        '%s · container emptied'                                                         => '%s · Gebinde geleert',
+>>>>>>> github/main
         'Cancel: parts back to their place'                                              => 'Stornieren: Teile zurück an ihren Platz',
         'Cancel: scrap back into the container, replacement back to its place'           => 'Stornieren: Ausschuss zurück ins Gebinde, Ersatz zurück an seinen Platz',
         'Cancellation of the scrap booking: the piece lies where it lay again and stands in «Rework». If several pieces were scrapped in one transaction, the whole transaction goes back.' => 'Storno der Ausschuss-Buchung: das Stück liegt wieder da, wo es lag, und steht in «Nacharbeit». Wurden mehrere Stücke in einem Vorgang verschrottet, geht der ganze Vorgang zurück.',

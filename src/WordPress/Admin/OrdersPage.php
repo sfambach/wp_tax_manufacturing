@@ -147,6 +147,9 @@ final class OrdersPage
 
     public const NONCE = 'taxmod_manufacturing';
 
+    /** Stefan 19.12.: the log's kind of the Umbuchung «Gebinde leer räumen». */
+    private const EMPTIED = 'emptied';
+
     private const FORM = 'taxmod-mf-bulk';
 
     /** @var array<int, string>|null read once per page, however many «Neuer Auftrag» dialogs it draws (CD-7) */
@@ -769,6 +772,7 @@ final class OrdersPage
         $many    = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
         $words   = [
             'transfer'                                   => __('Transferred', 'taxmod-manufacturing'),
+            self::EMPTIED                                => __('Container emptied', 'taxmod-manufacturing'),
             \TaxmodManufacturing\Core\Booked::CONSUMED => __('Consumption', 'taxmod-manufacturing'),
             \TaxmodManufacturing\Core\Booked::RETURNED => __('Back into the container', 'taxmod-manufacturing'),
             \TaxmodManufacturing\Core\Booked::RECEIVED => __('Goods in', 'taxmod-manufacturing'),
@@ -778,8 +782,14 @@ final class OrdersPage
         $loose   = in_array($order->step, ['order_planned', 'order_staging', 'order_building'], true);
         $entries = [];
 
+        $emptied = ManufacturingService::emptiedTitle($order->label);
+
         foreach ($picks as $pick) {
-            $entries[] = ['date' => $pick['date'], 'kind' => 'transfer', 'lines' => array_map(static fn (float $q): float => abs($q), $pick['lines']), 'cancelled' => $pick['cancelled'], 'deal' => $can && $loose && ! $pick['cancelled'] ? $pick['deal'] : 0];
+            // Stefan 19.12.: «Gebinde leer räumen» is an Umbuchung too — named as such, and its Storno (back into the container)
+            // stays open after the order ended, when the emptying happens.
+            $out       = ($pick['title'] ?? '') === $emptied;
+            $entries[] = ['date' => $pick['date'], 'kind' => $out ? self::EMPTIED : 'transfer', 'lines' => array_map(static fn (float $q): float => abs($q), $pick['lines']), 'cancelled' => $pick['cancelled'],
+                'deal' => $can && ($loose || $out) && ! $pick['cancelled'] ? $pick['deal'] : 0];
         }
 
         // Stefan 19.12. «warum werden die anderen Buchungen anders behandelt»: every booking as its own Vorgang, like the
@@ -856,6 +866,11 @@ final class OrdersPage
 
         if ($entry['kind'] === 'transfer' && $entry['deal'] === 0) {
             return in_array($step, ['order_planned', 'order_staging', 'order_building'], true) ? '' : ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel booking', 'taxmod-manufacturing'), disabled: self::builtInWayBack($step));
+        }
+
+        if ($entry['kind'] === self::EMPTIED) {
+            return $entry['deal'] > 0 ? ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: parts back into the container', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $entry['deal'], admin_url('admin-post.php')),
+                attributes: self::asks(__('Cancel emptying the container? The parts go back into the container.', 'taxmod-manufacturing'))) : '';
         }
 
         if ($entry['kind'] === 'transfer') {
