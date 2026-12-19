@@ -78,3 +78,17 @@
         loaded = Date.now();
     });
 })();
+
+// F54 (Stefan 19.12. «die oberste … entfernt, das Feld sollte auch weg sein»): a build plan dropped with its trash leaves the
+// list; only the one empty chooser at the end stays to add a plan. The row stays in the form (hidden) and sends nothing.
+(function () {
+    'use strict';
+
+    document.addEventListener('taxmod-record-picked', function (event) {
+        var row = event.target instanceof Element && event.detail && event.detail.cleared ? event.target.closest('.taxmod-mf-plan') : null;
+
+        if (row && row.parentNode && row.parentNode.lastElementChild !== row) {
+            row.hidden = true;
+        }
+    });
+})();
