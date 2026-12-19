@@ -1527,22 +1527,17 @@ final class OrdersPage
             'order_test' => $toBuild,
             // Nacht-Review 12.12. (fertigung-b 3): «Nacharbeit» shows orders in «Test» — «Fertigstellen →» comes as the bar's
             // dialog; «Wieder aufnehmen» and «Löschen» never apply there, and «← Zurück in Bau» never goes with a piece in rework.
-            // Stefan 19.12. «grau, mit dem Hinweis, welcher Status-Rücksprung nötig ist»: with the modeller's blocked bar actions
-            // the way back stands greyed with its step, instead of an empty bar.
-            'order_rework' => self::barBlocks() ? [self::BULK_BACK_BUILD => [$toBuild[self::BULK_BACK_BUILD][0], $right, '',
-                'disabled' => __('first «Rework done …» or scrap, then from «Test» back to build', 'taxmod-manufacturing')]] : [],
+            // Stefan 19.12. «grau, mit dem Hinweis, welcher Status-Rücksprung nötig ist»: the way back stands greyed with its step
+            // (the modeller's blocked bar actions, wp-taxonomy-modeler#873), instead of an empty bar. A modeller without them
+            // offers it as a plain choice; the step itself refuses an order with a piece in rework, naming why.
+            'order_rework' => [self::BULK_BACK_BUILD => [$toBuild[self::BULK_BACK_BUILD][0], $right, '',
+                'disabled' => __('first «Rework done …» or scrap, then from «Test» back to build', 'taxmod-manufacturing')]],
             'done', 'order_done' => $this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => ['← ' . __('Back to test', 'taxmod-manufacturing'), $right,
                 __('The orders\' finished pieces go back to «Test», untested.', 'taxmod-manufacturing')]] : [],
             'cancelled' => [...$cancel, ...$reopen],
             'order_failed' => $reopen,
             default => [...$cancel, ...$reopen],
         };
-    }
-
-    /** Stefan 19.12.: the modeller's bar draws blocked actions greyed (wp-taxonomy-modeler#873); before, they are left out. */
-    private static function barBlocks(): bool
-    {
-        return version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.429', '>=');
     }
 
     /**
