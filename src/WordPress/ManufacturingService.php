@@ -732,7 +732,25 @@ final class ManufacturingService
     {
         $key = implode(',', $orders);
 
-        return $this->reservationLines[$key] ??= apply_filters(self::RESERVATIONS_FILTER, null, ['subjects' => array_values($orders)]);
+        return $this->reservationLines[$key] ??= self::withTheirPlace(apply_filters(self::RESERVATIONS_FILTER, null, ['subjects' => array_values($orders)]));
+    }
+
+    /** F58: each reservation line's places narrowed to the place it was taken at ({@see Staging::placesOf()}). */
+    private static function withTheirPlace(mixed $answer): mixed
+    {
+        if (! is_array($answer)) {
+            return $answer;
+        }
+
+        foreach ($answer as $order => $lines) {
+            foreach (is_array($lines) ? $lines : [] as $i => $line) {
+                if (is_array($line) && is_array($line['places'] ?? null)) {
+                    $answer[$order][$i]['places'] = Staging::placesOf($line);
+                }
+            }
+        }
+
+        return $answer;
     }
 
     /**

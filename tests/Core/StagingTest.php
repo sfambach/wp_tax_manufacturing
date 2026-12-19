@@ -120,6 +120,28 @@ final class StagingTest extends TestCase
         self::assertSame([['reserved', self::PLATINEN, 15.0, 2.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['there'], $s['quantity']], $lines[0]['sources']));
     }
 
+    /**
+     * F58 (e2e 19.12., order 96052): a lot split between the box (1) and the stock (47); 1 reserved at the stock reads
+     * «reserviert» there, not «reserviert, im Gebinde».
+     */
+    public function testAReservationTakenAtAPlaceStaysThere(): void
+    {
+        $line         = ['line' => 13, 'thing' => self::BOARD, 'quantity' => 1.0, 'places' => [self::BOX => 1.0, self::PLATINEN => 47.0], 'place' => self::PLATINEN, 'position' => 0];
+        $reservations = [['places' => Staging::placesOf($line)] + $line];
+        $demand       = Demand::of([new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD)], [], 1, Staging::available([], $reservations, self::BOX));
+        $lines        = Staging::lines($demand, [], $reservations, [], self::BOX);
+
+        self::assertSame([['reserved', self::PLATINEN, 47.0, 1.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['there'], $s['quantity']], $lines[0]['sources']));
+        self::assertSame(0.0, $lines[0]['missing']);
+    }
+
+    /** F58: once the reserved pieces left the place it names, the lot's places count as before. */
+    public function testAReservationWhosePlaceNoLongerHoldsItKeepsTheLotsPlaces(): void
+    {
+        self::assertSame([self::BOX => 1.0, self::PLATINEN => 0.5], Staging::placesOf(['quantity' => 1.0, 'places' => [self::BOX => 1.0, self::PLATINEN => 0.5], 'place' => self::PLATINEN]));
+        self::assertSame([self::BOX => 1.0], Staging::placesOf(['quantity' => 1.0, 'places' => [self::BOX => 1.0]]));
+    }
+
     /** D-1601: what is missing is offered from the stock first; another project's box comes last and only to book over. */
     public function testAnotherProjectsBoxIsOfferedLastAndOnlyToBookOver(): void
     {

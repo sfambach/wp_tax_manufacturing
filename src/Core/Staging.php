@@ -152,6 +152,26 @@ final class Staging
     }
 
     /**
+     * F58 (e2e 19.12.): a reservation taken at a place names it. While its lot still holds the reserved pieces there, the
+     * reservation lies at that place only — not laid box-first over the lot's other places. Without a place, or once the
+     * pieces left it, the lot's places stay as they are.
+     *
+     * @param array{quantity?: mixed, places?: mixed, place?: mixed} $line a reservation line as the stock reports it
+     * @return array<int, float> place → pieces of the lot there
+     */
+    public static function placesOf(array $line): array
+    {
+        $places = is_array($line['places'] ?? null) ? array_map('floatval', $line['places']) : [];
+        $place  = (int) ($line['place'] ?? 0);
+
+        if ($place > 0 && ($places[$place] ?? 0.0) + 1e-9 >= (float) ($line['quantity'] ?? 0)) {
+            return [$place => $places[$place]];
+        }
+
+        return $places;
+    }
+
+    /**
      * D-1601, Stefan 30.11. «beide reserviert? … bei 2 auch reserviert»: a reservation names a lot, not a place, and one lot can
      * lie in several places. Its pieces are laid on those places once — the box first, then the stock, the most first, other
      * projects' boxes last — so only where it is taken from reads «reserviert», never more than the reservation holds.
