@@ -419,6 +419,16 @@ final class ManufacturingService
         return class_exists($page) ? add_query_arg(['page' => $page::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')) : null;
     }
 
+    public function transferUrl(int $thing): ?string
+    {
+        $page = \TaxmodStock\WordPress\Admin\StockPage::class;
+
+        // F56: the material's Bestand, where each place has «Umbuchen»; the order is where it returns to (D-1179).
+        return class_exists($page) && method_exists($page, 'thingUrl') && class_exists(\TaxmodStock\WordPress\Admin\LogisticsShell::class)
+            ? \TaxmodStock\WordPress\Admin\LogisticsShell::withOrigin($page::thingUrl($thing, 'bestand'), __('Manufacturing order', 'taxmod-manufacturing'))
+            : null;
+    }
+
     public function splitUrl(int $thing, int $lot, int $place): ?string
     {
         $page = \TaxmodStock\WordPress\Admin\StockPage::class;
