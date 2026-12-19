@@ -669,7 +669,9 @@ final class StagingSection
                 'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Transfer into the container', 'taxmod-manufacturing'))
                     . ($this->service->canRelease() ? ' ' . $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Lift reservation', 'taxmod-manufacturing')) : ''),
                 // F56: a reservation in the container has its way back on the row as well.
-                'reserved_box' => $this->service->canRelease() ? $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Lift reservation', 'taxmod-manufacturing')) : '',
+                // Stefan 19.12. «dann sollte der Umbuchen-Button zu sehen sein»: out of the container again, in the stock.
+                'reserved_box' => ($this->service->canRelease() ? $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Lift reservation', 'taxmod-manufacturing')) : '')
+                    . (($move = $this->service->transferUrl($source['thing'])) === null ? '' : ' ' . ListPage::iconLink(ListPage::ICON_TRANSFER, __('Transfer out of the container (in the stock)', 'taxmod-manufacturing'), $move)),
                 default    => '',
             } . $forget,
         ];

@@ -272,6 +272,7 @@ return [
         'Later fitting open: %s'                                                         => 'Nachbestückung offen: %s',
         'Lift every reservation of this material'                                        => 'Alle Reservierungen dieses Materials aufheben',
         'Nothing withdrawn: no ticked material has demand registered or in a supplier draft. A reserved part is freed with «Lift reservation».' => 'Nichts zurückgenommen: für kein angehaktes Material ist Bedarf angemeldet oder in einem Händler-Entwurf. Ein reserviertes Teil gibt «Reservierung aufheben» frei.',
+        'Transfer out of the container (in the stock)'                                  => 'Aus dem Gebinde umbuchen (im Lager)',
         'Lift reservation'                                                               => 'Reservierung aufheben',
         'Links'                                                                          => 'Links',
         'Logistics'                                                                      => 'Logistik',

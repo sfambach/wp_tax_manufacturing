@@ -12,8 +12,12 @@ if (! str_contains($staging, '. $this->waysBack($line)') || ! preg_match('/funct
     $fail[] = 'F56: die Materialzeile hat keinen Rückweg (Bedarf zurücknehmen / Reservierung aufheben)';
 }
 
-if (! preg_match("/'reserved_box' => \\\$this->service->canRelease\(\) \? \\\$this->rowAction\(self::RELEASE/", $staging)) {
+if (! str_contains($staging, "'reserved_box' => (\$this->service->canRelease() ? \$this->rowAction(self::RELEASE")) {
     $fail[] = 'F56: «reserviert, im Gebinde» hat keinen Rückweg an der Zeile';
+}
+
+if (! str_contains($staging, "\$this->service->transferUrl(\$source['thing'])")) {
+    $fail[] = 'F56: «reserviert, im Gebinde» hat keinen Umbuchen-Knopf';
 }
 
 if (! str_contains($actions, "explode(',', \$row)")) {
