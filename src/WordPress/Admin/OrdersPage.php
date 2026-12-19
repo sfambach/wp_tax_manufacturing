@@ -788,7 +788,8 @@ final class OrdersPage
             // Stefan 19.12.: «Gebinde leer räumen» is an Umbuchung too — named as such, and its Storno (back into the container)
             // stays open after the order ended, when the emptying happens.
             $out       = ($pick['title'] ?? '') === $emptied;
-            $entries[] = ['date' => $pick['date'], 'kind' => $out ? self::EMPTIED : 'transfer', 'lines' => array_map(static fn (float $q): float => abs($q), $pick['lines']), 'cancelled' => $pick['cancelled'],
+            // Earth-e2e 19.12.: emptying takes the parts out of the container — «−», like any other Abgang from it.
+            $entries[] = ['date' => $pick['date'], 'kind' => $out ? self::EMPTIED : 'transfer', 'lines' => array_map(static fn (float $q): float => $out ? -abs($q) : abs($q), $pick['lines']), 'cancelled' => $pick['cancelled'],
                 'deal' => $can && ($loose || $out) && ! $pick['cancelled'] ? $pick['deal'] : 0];
         }
 
@@ -2556,6 +2557,7 @@ final class OrdersPage
             'retested'      => __('Rework done: the piece is back in test, untested.', 'taxmod-manufacturing'),
             'unscrapped'    => __('Scrapping cancelled: the piece is back and stands in «Rework».', 'taxmod-manufacturing'),
             'pick_cancelled' => __('Transfer cancelled: the parts are back at their place.', 'taxmod-manufacturing'),
+            'emptied_cancelled' => __('Emptying cancelled: the parts are back in the container.', 'taxmod-manufacturing'),
             'cut_cancelled'  => __('Cut cancelled: the strip is back at its place, the pieces are out of the container.', 'taxmod-manufacturing'),
             'price_recalculated'     => __('Price recalculated: parts at today\'s values, times unchanged, nothing booked.', 'taxmod-manufacturing'),
             'price_still_incomplete' => __('Price recalculated, but still incomplete: at least one consumed lot still has no value per piece.', 'taxmod-manufacturing'),

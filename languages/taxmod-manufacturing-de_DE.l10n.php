@@ -605,6 +605,7 @@ return [
         'To the revisions'                                                               => 'Zu den Revisionen',
         'To the stock\'s basic settings'                                                 => 'Zu den Grundeinstellungen des Lagers',
         'Transfer cancelled: the parts are back at their place.'                         => 'Umbuchung storniert: die Teile liegen wieder an ihrem Platz.',
+        'Emptying cancelled: the parts are back in the container.'                       => 'Leerräumen storniert: die Teile liegen wieder im Gebinde.',
         'Transfer from the other project into the container'                             => 'Aus dem anderen Projekt ins Gebinde umbuchen',
         'Transfer into the container'                                                    => 'Ins Gebinde umbuchen',
         'Transfer replacement from stock into the container'                             => 'Ersatz aus dem Lager ins Gebinde umbuchen',
