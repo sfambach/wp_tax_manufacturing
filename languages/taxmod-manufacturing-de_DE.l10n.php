@@ -125,6 +125,7 @@ return [
         'Cancel the ticked transfers in one step.'                                       => 'Die angehakten Umbuchungen in einem Schritt stornieren.',
         'Cancel the transfer? The parts go back to their place.'                         => 'Umbuchung stornieren? Die Teile gehen zurück an ihren Platz.',
         'Cancel: book the later fitting back, the position is «fit later» again'       => 'Stornieren: Nachbestückung zurückbuchen, die Position ist wieder «später bestücken»',
+        'first «Rework done …» or scrap, then from «Test» back to build'                => 'erst «Nacharbeit erledigt …» oder Ausschuss, dann aus «Test» zurück in Bau',
         'Cancel: parts back into the container'                                          => 'Stornieren: Teile zurück ins Gebinde',
         'Cancel emptying the container? The parts go back into the container.'          => 'Leerräumen stornieren? Die Teile gehen zurück ins Gebinde.',
         'Container emptied'                                                              => 'Gebinde geleert',
