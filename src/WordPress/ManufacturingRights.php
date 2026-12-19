@@ -26,9 +26,9 @@ final class ManufacturingRights
     public static function boot(): void
     {
         add_filter(Rights::FILTER, static fn (array $rights): array => $rights + [
-            self::MANUFACTURE => __('Fertigung', 'taxmod-manufacturing'),
-            self::CANCEL      => __('Fertigung stornieren', 'taxmod-manufacturing'),
-            self::BULK        => __('Mehrere Sätze auf einmal ändern', 'taxmod-manufacturing'),
+            self::MANUFACTURE => __('Manufacturing', 'taxmod-manufacturing'),
+            self::CANCEL      => __('Cancel manufacturing', 'taxmod-manufacturing'),
+            self::BULK        => __('Change several records at once', 'taxmod-manufacturing'),
         ]);
         add_filter('taxmod_user_roles', [self::class, 'roles']);
     }
@@ -42,7 +42,7 @@ final class ManufacturingRights
     public static function roles(array $roles): array
     {
         // D-1693 (1): the base role keeps cancelling, so nothing changes for whoever holds it.
-        return $roles + ['taxmod_manufacture' => ['name' => __('Taxmod: Fertigung', 'taxmod-manufacturing'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::MANUFACTURE, self::CANCEL]]];
+        return $roles + ['taxmod_manufacture' => ['name' => __('Taxmod: Manufacturing', 'taxmod-manufacturing'), 'rights' => [Rights::VIEW, Rights::WRITE_DATA, self::MANUFACTURE, self::CANCEL]]];
     }
 
     /** D-1693 (2): a Storno of the ticked ones at once needs both rights, cancelling and changing many records. */

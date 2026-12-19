@@ -4,6 +4,7 @@ namespace TaxmodManufacturing\WordPress;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\Core\Renderer\DecimalText;
+use TaxmodManufacturing\Core\AssemblyOrder;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
@@ -13,6 +14,8 @@ use TaxmodManufacturing\Core\Demand;
 use TaxmodManufacturing\Core\Findings;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\OrderChanges;
+use TaxmodManufacturing\Core\Usage;
+use TaxmodManufacturing\WordPress\Admin\ProjectPages;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\PositionCounts;
 use TaxmodManufacturing\Core\ProjectLinks;
@@ -51,6 +54,8 @@ final class ManufacturingService
     private static ?array $boxes = null;
 
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
+    /** @var array<string, array{0: array<int, int>, 1: array<int, float>}> D-1762: ranks and heights read in this request, by model state and materials */
+    private static array $ranks = [];
     private static int $stockReadAt = -1;
 
 
@@ -184,7 +189,7 @@ final class ManufacturingService
             $answer = apply_filters(self::CREATE_THING_FILTER, null, ['name' => $name, 'group' => $s->node('bare_board')]);
 
             if (is_wp_error($answer) || ! is_int($answer)) {
-                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat kein Material angelegt.', 'taxmod-manufacturing'));
+                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock created no material.', 'taxmod-manufacturing'));
             }
 
             $values = [(string) $s->field('bare_board_revision') => (string) $revision];
@@ -226,7 +231,7 @@ final class ManufacturingService
                 throw ManufacturingError::noBoardChosen($project);
             }
         }
-        $answer    = $this->modelWrite($changes->create($project, $revisions, $count, $box, $title, $kit));
+        $answer    = $this->modelWrite($changes->create($project, $revisions, $count, $box, $title, $kit, \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings()->skipPlanning));
 
         return (int) ($answer['refs']['auftrag'] ?? 0);
     }
@@ -262,7 +267,7 @@ final class ManufacturingService
         $built = $this->order($order);
 
         if (! $this->canReorder()) {
-            throw ManufacturingError::stockRefused(__('Der Einkauf im Lager nimmt noch keinen Bedarf an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('Purchasing in the stock does not accept demand yet.', 'taxmod-manufacturing'));
         }
 
         $lines = [];
@@ -273,7 +278,7 @@ final class ManufacturingService
 
         try {
             // Stefan 07.12.: the order is the positions' Bezug, so the staging sees them announced, ordered, received.
-            $this->stock()->reorder($lines, null, sprintf(__('Bedarf %s', 'taxmod-manufacturing'), $built->label), $order);
+            $this->stock()->reorder($lines, null, sprintf(__('Demand %s', 'taxmod-manufacturing'), $built->label), $order);
         } catch (\RuntimeException $error) {
             throw ManufacturingError::stockRefused($error->getMessage());
         }
@@ -296,7 +301,7 @@ final class ManufacturingService
         $this->order($order);
 
         if (! $this->canWithdraw()) {
-            throw ManufacturingError::stockRefused(__('Der Einkauf im Lager nimmt noch keinen Bedarf zurück.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('Purchasing in the stock does not withdraw demand yet.', 'taxmod-manufacturing'));
         }
 
         try {
@@ -414,6 +419,16 @@ final class ManufacturingService
         $page = \TaxmodStock\WordPress\Admin\StockPage::class;
 
         return class_exists($page) ? add_query_arg(['page' => $page::PAGE, 'tab' => 'lagerorte', 'ort' => $place], admin_url('admin.php')) : null;
+    }
+
+    public function transferUrl(int $thing): ?string
+    {
+        $page = \TaxmodStock\WordPress\Admin\StockPage::class;
+
+        // F56: the material's Bestand, where each place has «Umbuchen»; the order is where it returns to (D-1179).
+        return class_exists($page) && method_exists($page, 'thingUrl') && class_exists(\TaxmodStock\WordPress\Admin\LogisticsShell::class)
+            ? \TaxmodStock\WordPress\Admin\LogisticsShell::withOrigin($page::thingUrl($thing, 'bestand'), __('Manufacturing order', 'taxmod-manufacturing'))
+            : null;
     }
 
     public function splitUrl(int $thing, int $lot, int $place): ?string
@@ -719,7 +734,25 @@ final class ManufacturingService
     {
         $key = implode(',', $orders);
 
-        return $this->reservationLines[$key] ??= apply_filters(self::RESERVATIONS_FILTER, null, ['subjects' => array_values($orders)]);
+        return $this->reservationLines[$key] ??= self::withTheirPlace(apply_filters(self::RESERVATIONS_FILTER, null, ['subjects' => array_values($orders)]));
+    }
+
+    /** F58: each reservation line's places narrowed to the place it was taken at ({@see Staging::placesOf()}). */
+    private static function withTheirPlace(mixed $answer): mixed
+    {
+        if (! is_array($answer)) {
+            return $answer;
+        }
+
+        foreach ($answer as $order => $lines) {
+            foreach (is_array($lines) ? $lines : [] as $i => $line) {
+                if (is_array($line) && is_array($line['places'] ?? null)) {
+                    $answer[$order][$i]['places'] = Staging::placesOf($line);
+                }
+            }
+        }
+
+        return $answer;
     }
 
     /**
@@ -901,7 +934,7 @@ final class ManufacturingService
     public function release(int $order, ?array $lines): void
     {
         if (! $this->canRelease()) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Freigeben von Reservierungen noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer releasing reservations yet.', 'taxmod-manufacturing'));
         }
 
         if ($lines === [] || ($lines === null && $this->reservationRows($order) === [])) {
@@ -1088,7 +1121,7 @@ final class ManufacturingService
         }
 
         if (! has_filter(self::RESERVE_FILTER)) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Reservieren noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer reserving yet.', 'taxmod-manufacturing'));
         }
 
         // D-1582: the order's project, so the stock gives it what lies in that project's box.
@@ -1162,7 +1195,7 @@ final class ManufacturingService
             }
 
             if ($source === null || $pieces < 1) {
-                throw ManufacturingError::stockRefused(__('Aus dieser Leiste kann hier nicht abgelängt werden: bitte im Lager zerlegen.', 'taxmod-manufacturing'));
+                throw ManufacturingError::stockRefused(__('This strip cannot be cut to length here: please split it in the stock.', 'taxmod-manufacturing'));
             }
 
             $cuts[]  = ['from' => $source['lot'], 'thing' => $piece, 'pieces' => $pieces];
@@ -1186,11 +1219,11 @@ final class ManufacturingService
         $built = $this->order($order);
 
         if ($built->box === null) {
-            throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
         }
 
         if (! has_filter(self::RETURN_FILTER)) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Zurückbuchen noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer booking back yet.', 'taxmod-manufacturing'));
         }
 
         $answer = apply_filters(self::RETURN_FILTER, null, ['box' => $built->box, 'reference' => $order, 'date' => $today, 'title' => $built->label]);
@@ -1238,11 +1271,11 @@ final class ManufacturingService
         $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
 
         if ($built->box === null) {
-            throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
         }
 
         if (! $this->canScrap()) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Buchen von Ausschuss noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer booking scrap yet.', 'taxmod-manufacturing'));
         }
 
         $things = array_column($this->assignedLists($built, $this->partsLists([$part->revision]))[$part->revision] ?? [], 'thing', 'id');
@@ -1259,7 +1292,7 @@ final class ManufacturingService
             $foreign = $replace ? $this->foreignBoxes($built->box) : [];
 
             foreach ($reasons as [$pieces, $extra]) {
-                $reason = __('Ausschuss Fertigung', 'taxmod-manufacturing') . ($extra === '' ? '' : ': ' . $extra);
+                $reason = __('Manufacturing scrap', 'taxmod-manufacturing') . ($extra === '' ? '' : ': ' . $extra);
                 $deal   = $this->stockAnswer(apply_filters(self::SCRAP_FILTER, null, ['reference' => $built->id, 'place' => $built->box, 'lines' => [$thing => $pieces], 'reason' => $reason, 'title' => $built->label, 'date' => $today]));
 
                 if (! $replace) {
@@ -1280,7 +1313,7 @@ final class ManufacturingService
                 $short += max(0.0, $pieces);
 
                 if ($lines !== []) {
-                    $this->stockAnswer(apply_filters(self::PICK_FILTER, null, ['reference' => $deal, 'place' => $built->box, 'lines' => $lines, 'title' => sprintf(__('Ersatz Ausschuss · %s', 'taxmod-manufacturing'), $built->label), 'date' => $today]));
+                    $this->stockAnswer(apply_filters(self::PICK_FILTER, null, ['reference' => $deal, 'place' => $built->box, 'lines' => $lines, 'title' => sprintf(__('Scrap replacement · %s', 'taxmod-manufacturing'), $built->label), 'date' => $today]));
                 }
             }
         })['act'];
@@ -1297,7 +1330,7 @@ final class ManufacturingService
     public function cancelScraps(int $order, array $deals): ?int
     {
         if (! $this->canCancelScrap()) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Stornieren von Ausschuss noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer cancelling scrap yet.', 'taxmod-manufacturing'));
         }
 
         $own = array_filter($this->bookingsOf($order), static fn (array $b): bool => $b['kind'] === 'scrap' && ! $b['cancelled'] && in_array($b['deal'], $deals, true));
@@ -1423,7 +1456,7 @@ final class ManufacturingService
 
         if ($use !== []) {
             if (! has_filter(self::BOOK_FILTER) || $built->box === null) {
-                throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
+                throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
             }
 
             $all   = [];
@@ -1465,7 +1498,7 @@ final class ManufacturingService
     public function refillTitle(BuildOrder $order, string $ref): string
     {
         /* translators: 1: the order, 2: the reference designators of the position */
-        return sprintf(__('%1$s · Nachbestücken %2$s', 'taxmod-manufacturing'), $order->label, $ref === '' ? '—' : $ref);
+        return sprintf(__('%1$s · Fit later now %2$s', 'taxmod-manufacturing'), $order->label, $ref === '' ? '—' : $ref);
     }
 
     /**
@@ -1516,7 +1549,7 @@ final class ManufacturingService
     public function cancelRefills(int $order, array $deals): ?int
     {
         if (! $this->canCancelScrap()) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Stornieren von Buchungen noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer cancelling bookings yet.', 'taxmod-manufacturing'));
         }
 
         $built = $this->order($order);
@@ -1679,7 +1712,7 @@ final class ManufacturingService
                 }
 
                 /* translators: 1: the build order, 2: the positions, «JP1 (Jumper)» */
-                $out[$material][] = sprintf(__('%1$s: Nicht im Lieferumfang: %2$s', 'taxmod-manufacturing'), $order->label, implode(', ', $what));
+                $out[$material][] = sprintf(__('%1$s: Not included: %2$s', 'taxmod-manufacturing'), $order->label, implode(', ', $what));
             }
         }
 
@@ -1694,7 +1727,7 @@ final class ManufacturingService
         }
 
         if (! is_int($answer)) {
-            throw ManufacturingError::stockRefused(__('Das Lager hat nicht geantwortet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock did not answer.', 'taxmod-manufacturing'));
         }
 
         return $answer;
@@ -1754,11 +1787,11 @@ final class ManufacturingService
         $built = $this->order($order);
 
         if ($built->box === null) {
-            throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
         }
 
         if (! has_filter(self::CUT_FILTER)) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Ablängen noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer cutting to length yet.', 'taxmod-manufacturing'));
         }
 
         $answer = apply_filters(self::CUT_FILTER, null, ['reference' => $order, 'into' => $built->box, 'cuts' => $cuts, 'title' => $built->label, 'date' => $today, 'pieces' => true]);
@@ -1768,7 +1801,7 @@ final class ManufacturingService
         }
 
         if ($answer === null) {
-            throw ManufacturingError::stockRefused(__('Das Lager hat nicht geantwortet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock did not answer.', 'taxmod-manufacturing'));
         }
 
         $out = [];
@@ -1868,7 +1901,7 @@ final class ManufacturingService
         }
 
         if (array_diff(array_column($lines, 'for'), array_keys($need)) !== []) {
-            throw ManufacturingError::stockRefused(__('Keine Position dieses Auftrags braucht diese Leiste.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('No position of this order needs this strip.', 'taxmod-manufacturing'));
         }
 
         return Demand::singleStripsFor($lines, $need, $this->partRows(array_values(array_unique(array_column($lines, 'for')))));
@@ -1970,11 +2003,11 @@ final class ManufacturingService
         $built = $this->order($order);
 
         if ($built->box === null) {
-            throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
         }
 
         if (! has_filter(self::PICK_FILTER)) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Umbuchen für die Pickliste noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer transferring for the pick list yet.', 'taxmod-manufacturing'));
         }
 
         $answer = apply_filters(self::PICK_FILTER, null, ['reference' => $order, 'place' => $built->box, 'lines' => $lines, 'title' => $built->label, 'date' => $today]);
@@ -1984,7 +2017,7 @@ final class ManufacturingService
         }
 
         if (! is_int($answer)) {
-            throw ManufacturingError::stockRefused(__('Das Lager hat nicht geantwortet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock did not answer.', 'taxmod-manufacturing'));
         }
 
         return $answer;
@@ -2004,9 +2037,10 @@ final class ManufacturingService
         $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
         $list  = $this->assignedLists($built, $this->partsLists([$part->revision]))[$part->revision] ?? [];
         $all   = array_column($list, 'id');
+        // D-1763: the parts are stored as entered; whole boards only for the check «Fertig ≤ voll bestückt».
         $fitted = Demand::boardsFromPieces($pieces, $list);
         // His word 2026-11-15: any position of the list may be left out, not only an option.
-        $changes = (new OrderChanges($this->structure()))->updateAssembly($built, $assembly, $fitted, $unused, $all, $all, $tested, $done, $note, $today);
+        $changes = (new OrderChanges($this->structure()))->updateAssembly($built, $assembly, $pieces, $unused, $all, $all, $tested, $done, $note, $today, array_map('floatval', array_column($list, 'count', 'id')));
         $made    = $done === null ? 0 : $done - $part->done;
         // D-1598: positions of another variant drop out like a left-out one, but are never stored as «unused».
         // D-1652/D-1653: nor does one fitted later or delivered without.
@@ -2033,7 +2067,7 @@ final class ManufacturingService
 
         if ($use !== [] && has_filter(self::BOOK_FILTER)) {
             if ($built->box === null) {
-                throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
+                throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
             }
 
             // His word 16.11.: the box serves several orders; when the parts are gone, say which, before anything is booked.
@@ -2071,7 +2105,7 @@ final class ManufacturingService
 
                     if (is_wp_error($returned)) {
                         // Pi1541 12.12.: the cause in words, not its bare detail («94581» for a missing Material-Kategorie).
-                        throw ManufacturingError::stockRefused((new \TaxmodManufacturing\WordPress\Admin\OrdersPage())->message($error) . ' ' . sprintf(__('Der Verbrauch ist schon gebucht und ließ sich nicht zurückbuchen (%s); bitte das Gebinde im Lager prüfen oder die Änderung rückgängig machen.', 'taxmod-manufacturing'), $returned->get_error_message()));
+                        throw ManufacturingError::stockRefused((new \TaxmodManufacturing\WordPress\Admin\OrdersPage())->message($error) . ' ' . sprintf(__('The consumption is already booked and could not be booked back (%s); please check the container in the stock or undo the change.', 'taxmod-manufacturing'), $returned->get_error_message()));
                     }
                 }
 
@@ -2147,7 +2181,9 @@ final class ManufacturingService
             // D-1475: the stopwatch's time is booked onto these boards — back to nothing, in this act.
             // D-1629: the entries are marked with this act instead, nothing is set to 0.
             $reset = $this->timeEntries() !== null ? [] : (new Stopwatch($this->structure(), $this->workedIsDuration()))->reset($built);
-            $this->timeEntries()?->settle($built->id, null, 'build');
+            foreach (self::BUILD_KINDS as $kind) {
+                $this->timeEntries()?->settle($built->id, null, $kind);
+            }
 
             if ($reset !== []) {
                 $this->modelWrite($reset);
@@ -2233,7 +2269,7 @@ final class ManufacturingService
         $answer = apply_filters(self::PRICES_FILTER, null, ['reference' => $order->id, 'place' => $order->box, 'lines' => $use]);
 
         if (is_wp_error($answer) || ! is_array($answer)) {
-            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager kennt die Preise der Teile nicht.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock does not know the parts\' prices.', 'taxmod-manufacturing'));
         }
 
         $settings = \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings();
@@ -2294,7 +2330,7 @@ final class ManufacturingService
     public function recalculateCost(int $order, array $lots): array
     {
         if (! $this->canRecalculate()) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet die Neuberechnung noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer recalculation yet.', 'taxmod-manufacturing'));
         }
 
         $costs = $this->costOf($lots);
@@ -2307,7 +2343,7 @@ final class ManufacturingService
 
             if ($cost === null || (int) ($cost['order'] ?? 0) !== $order) {
                 /* translators: %d: lot */
-                throw ManufacturingError::stockRefused(sprintf(__('Posten #%d hat keine Kalkulation aus diesem Auftrag.', 'taxmod-manufacturing'), $lot));
+                throw ManufacturingError::stockRefused(sprintf(__('Lot #%d has no calculation from this order.', 'taxmod-manufacturing'), $lot));
             }
 
             if (isset($done[(int) ($cost['deal'] ?? 0)])) {
@@ -2317,7 +2353,7 @@ final class ManufacturingService
             $answer = apply_filters(self::RECALCULATE_FILTER, null, ['lot' => $lot]);
 
             if (is_wp_error($answer) || ! is_array($answer)) {
-                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat den Preis nicht neu berechnet.', 'taxmod-manufacturing'));
+                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not recalculate the price.', 'taxmod-manufacturing'));
             }
 
             $done[(int) ($cost['deal'] ?? 0)] = true;
@@ -2625,14 +2661,19 @@ final class ManufacturingService
         return $this->timeEntries ??= new \Taxmod\WordPress\TimeEntries();
     }
 
-    /** D-1629: which time a step of an order takes — the build while staged and built (D-1475), the test in «Test» (D-1625). */
+    /**
+     * D-1629: which time a step of an order takes. Stefan 2026-12-18 «mit Schritt meinte ich die Prozessschritte … Planung,
+     * Bereitstellung, Bau, Test»: each process step its own kind; «build» and «test» keep their keys, so the entries before stay
+     * where they were.
+     */
+    public const TIME_KINDS = ['order_planned' => 'planning', 'order_staging' => 'staging', 'order_building' => 'build', 'order_test' => 'test'];
+
+    /** The kinds whose time a completion books onto its boards (D-1475): the staging and the build, as before the steps were split. */
+    public const BUILD_KINDS = ['staging', 'build'];
+
     public static function timeKindOf(string $step): string
     {
-        return match (true) {
-            in_array($step, Stopwatch::STEPS, true) => 'build',
-            $step === 'order_test'                  => 'test',
-            default                                 => '',
-        };
+        return self::TIME_KINDS[$step] ?? '';
     }
 
     /** D-1629, filter `taxmod_record_status`: the kind of time a build order takes now; any other record keeps what was given. */
@@ -2643,24 +2684,66 @@ final class ManufacturingService
         return $order === null ? $given : self::timeKindOf($order->step);
     }
 
-    /** D-1629, filter `taxmod_time_kinds`: the rows of the block «Zeiten» of a build order. */
+    /** D-1629, filter `taxmod_time_kinds`: the rows of the block «Zeiten» of a build order — its process steps in their order. */
     public function timeKinds(mixed $given, int $record): mixed
     {
-        return $this->buildOrderOrNull($record) === null ? $given : ['build' => __('Bauzeit', 'taxmod-manufacturing'), 'test' => __('Testzeit', 'taxmod-manufacturing')];
+        if ($this->buildOrderOrNull($record) === null) {
+            return $given;
+        }
+
+        $words = ['planning' => __('Planning', 'taxmod-manufacturing'), 'staging' => __('Staging', 'taxmod-manufacturing'), 'build' => __('Build', 'taxmod-manufacturing'), 'test' => __('Test', 'taxmod-manufacturing')];
+        $out   = [];
+
+        foreach (self::TIME_KINDS as $step => $kind) {
+            if ($this->structure()->hasValue($step)) {
+                $out[$kind] = $words[$kind];
+            }
+        }
+
+        return $out;
     }
 
-    /** D-1629: the minutes of one kind not yet settled, a running entry up to now. */
-    public function openMinutes(int $order, string $kind): float
+    /**
+     * Stefan 2026-12-18 «Schrittwechsel nimmt die laufende Uhr mit»: after an act that may have moved these orders into another step
+     * (a step set, a board built or tested), each running clock goes on in the step the order stands in now.
+     *
+     * @param list<int> $orders
+     */
+    public function followTimes(array $orders): void
     {
         $times = $this->timeEntries();
 
-        return $times === null ? 0.0 : ($times->logsOf([$order])[$order]->totals(self::now(), true)[$kind] ?? 0.0) / 60;
+        if ($times === null) {
+            return;
+        }
+
+        $now = self::now();
+
+        foreach (array_unique(array_filter($orders, static fn (int $id): bool => $id > 0)) as $order) {
+            if ($this->buildOrderOrNull($order) !== null) {
+                $times->follow($order, $now);
+            }
+        }
+    }
+
+    /** D-1629: the minutes of these kinds not yet settled, a running entry up to now. @param string|list<string> $kinds */
+    public function openMinutes(int $order, string|array $kinds): float
+    {
+        $times = $this->timeEntries();
+
+        if ($times === null) {
+            return 0.0;
+        }
+
+        $open = $times->logsOf([$order])[$order]->totals(self::now(), true);
+
+        return array_sum(array_map(static fn (string $kind): float => $open[$kind] ?? 0.0, (array) $kinds)) / 60;
     }
 
     /** D-1475/D-1629: the recorded build time for the completion dialog — from the entries once there, else the order's stopwatch. */
     public function recordedMinutes(BuildOrder $order): float
     {
-        return $this->timeEntries() !== null ? $this->openMinutes($order->id, 'build') : Stopwatch::minutes($order, self::now());
+        return $this->timeEntries() !== null ? $this->openMinutes($order->id, self::BUILD_KINDS) : Stopwatch::minutes($order, self::now());
     }
 
     /** D-1629: set once the times of the order fields stand as entries (the migration below). */
@@ -2708,6 +2791,45 @@ final class ManufacturingService
         return $moved;
     }
 
+    /** D-1763: set once the stored boards stand as parts (the migration below): the act's number, or the time where nothing moved. */
+    public const PIECES_OPTION = 'taxmod_mf_fitted_as_pieces';
+
+    /**
+     * D-1763 (Stefan 13.12. «Einzelschritt»): every fitted count, stored as whole boards up to 0.0.226 (D-1146), becomes the parts it
+     * stands for — boards × parts per board, as the page takes them. One act for all orders, so one undo takes it back; runs once,
+     * a second run writes nothing. Read once (CD-7): the orders, their lists and assignments.
+     *
+     * @return array{act: int, records: int}
+     */
+    public function migrateFittedToPieces(): array
+    {
+        if (get_option(self::PIECES_OPTION, '') !== '') {
+            return ['act' => 0, 'records' => 0];
+        }
+
+        $orders  = array_values(array_filter($this->orders(), static fn (BuildOrder $o): bool => array_filter($o->assemblies, static fn (Assembly $a): bool => array_filter(array_column($a->fitted, 'pieces')) !== []) !== []));
+        $changes = [];
+
+        if ($orders !== []) {
+            $plain    = $this->partsLists(array_values(array_unique(array_merge([], ...array_map(static fn (BuildOrder $o): array => array_map(static fn (Assembly $a): int => $a->revision, $o->assemblies), $orders)))));
+            $assigned = $this->assignments(array_map(static fn (BuildOrder $o): int => $o->id, $orders));
+            $writer   = new OrderChanges($this->structure());
+
+            foreach ($orders as $order) {
+                array_push($changes, ...$writer->piecesFromBoards($order, $this->assignedLists($order, $plain, $assigned[$order->id] ?? [])));
+            }
+        }
+
+        $act = $changes === [] ? 0 : $this->inOneAct(function () use ($changes): int {
+            $this->modelWrite($changes);
+
+            return 0;
+        });
+        update_option(self::PIECES_OPTION, $act > 0 ? (string) $act : self::now(), false);
+
+        return ['act' => $act, 'records' => count($changes)];
+    }
+
     private function buildOrderOrNull(int $record): ?BuildOrder
     {
         if ($record <= 0) {
@@ -2746,7 +2868,7 @@ final class ManufacturingService
             return $given;
         }
 
-        return in_array($this->derived([$this->order($record)])[0]->step, $step, true) ? true : __('Die Uhr läuft nur im passenden Schritt des Auftrags; bitte die Seite neu laden.', 'taxmod-manufacturing');
+        return in_array($this->derived([$this->order($record)])[0]->step, $step, true) ? true : __('The clock only runs in the matching step of the order; please reload the page.', 'taxmod-manufacturing');
     }
 
     /**
@@ -2821,7 +2943,7 @@ final class ManufacturingService
             return [];
         }
 
-        $words = [RevisionStatus::NEW => __('Neu', 'taxmod-manufacturing'), RevisionStatus::CONFIRMED => __('Bestätigt', 'taxmod-manufacturing'), RevisionStatus::REJECTED => __('Nicht bestätigt', 'taxmod-manufacturing')]
+        $words = [RevisionStatus::NEW => __('New', 'taxmod-manufacturing'), RevisionStatus::CONFIRMED => __('Confirmed', 'taxmod-manufacturing'), RevisionStatus::REJECTED => __('Not confirmed', 'taxmod-manufacturing')]
             + \TaxmodManufacturing\WordPress\Admin\OrdersPage::viewLabels();
 
         return array_map(static fn (string $status): array => ['status' => $status, 'label' => (string) ($words[$status] ?? $status)], RevisionStatus::ofEach($revisions, $this->derived($this->orders())));
@@ -2937,7 +3059,7 @@ final class ManufacturingService
             $answer = apply_filters(self::RECALCULATE_FILTER, null, $clear || $minutes !== null ? ['lot' => $lot, 'test_minutes' => $clear ? null : $minutes] : ['lot' => $lot]);
 
             if (is_wp_error($answer) || ! is_array($answer)) {
-                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat den Preis nicht neu berechnet.', 'taxmod-manufacturing'));
+                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not recalculate the price.', 'taxmod-manufacturing'));
             }
 
             $done[$deal] = true;
@@ -3042,7 +3164,7 @@ final class ManufacturingService
 
         // D-1611, D-1624: back in test the price is the one before the test — the test time leaves with the move, one act.
         return $this->inOneAct(function () use ($order, $done, $place, $today, $whole, $lots): int {
-            $act = $this->moveLots($order, $done, $place, 'untested', $lots === null ? __('Auftrag zurück in Bau', 'taxmod-manufacturing') : __('Stück zurück in Test', 'taxmod-manufacturing'), $today);
+            $act = $this->moveLots($order, $done, $place, 'untested', $lots === null ? __('Order back to build', 'taxmod-manufacturing') : __('Piece back to test', 'taxmod-manufacturing'), $today);
             $this->priceTest($order, $done, null, true);
 
             if ($whole) {
@@ -3120,7 +3242,7 @@ final class ManufacturingService
     public function cancelPicks(int $order, array $deals): int
     {
         if (! has_filter(self::CANCEL_TRANSFER_FILTER)) {
-            throw ManufacturingError::stockRefused(__('Das Lager bietet das Stornieren von Umbuchungen noch nicht an.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('The stock does not offer cancelling transfers yet.', 'taxmod-manufacturing'));
         }
 
         $own = array_filter($this->picksOf($order), static fn (array $b): bool => ! $b['cancelled'] && in_array($b['deal'], array_map('intval', $deals), true));
@@ -3233,7 +3355,7 @@ final class ManufacturingService
         $answer = apply_filters(self::MOVE_LOTS_FILTER, null, ['lots' => $lots, 'place' => $place, 'date' => $today, 'title' => $this->order($order)->label, 'reference' => $order, 'result' => $result, 'note' => $note]);
 
         if (is_wp_error($answer) || ! is_int($answer)) {
-            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat nicht geantwortet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not answer.', 'taxmod-manufacturing'));
         }
 
         return $answer;
@@ -3258,7 +3380,7 @@ final class ManufacturingService
         $answer = apply_filters(self::TEST_RESULT_FILTER, null, ['lots' => $this->ownLots($order, $lots), 'result' => $result, 'note' => $note, 'date' => $today]);
 
         if (is_wp_error($answer) || ! is_int($answer)) {
-            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat nicht geantwortet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not answer.', 'taxmod-manufacturing'));
         }
 
         return $answer;
@@ -3275,7 +3397,7 @@ final class ManufacturingService
         $answer = apply_filters(self::SCRAP_LOTS_FILTER, null, ['lots' => $this->ownLots($order, $lots), 'reference' => $order, 'reason' => $reason, 'title' => $built->label, 'date' => $today]);
 
         if (is_wp_error($answer) || ! is_int($answer)) {
-            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat nicht geantwortet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not answer.', 'taxmod-manufacturing'));
         }
 
         return $answer;
@@ -3311,7 +3433,7 @@ final class ManufacturingService
      *
      * @param array<int, int> $fitted
      * @param list<int> $unused
-     * @param list<array{id: int, fitting: string}> $list
+     * @param list<array{id: int, count: float, fitting: string}> $list
      */
     private function boardsAfter(Assembly $part, array $fitted, array $unused, array $list): int
     {
@@ -3322,7 +3444,7 @@ final class ManufacturingService
                 continue;
             }
 
-            $counts[] = $fitted[$position['id']] ?? $part->fittedOn($position['id']);
+            $counts[] = $fitted[$position['id']] ?? $part->fittedOn($position['id'], (float) $position['count']);
         }
 
         // Live-Check 21.11. (88226): nothing to fit is fitted on every board (package assumption §4, 7); callers cap at the count.
@@ -3343,7 +3465,7 @@ final class ManufacturingService
         $place = $test > 0 ? $test : $order->box;
 
         if ($place === null) {
-            throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
         }
 
         $answer = apply_filters(self::OUTPUT_FILTER, null, ['reference' => $order->id, 'place' => $place, 'lines' => [$this->materialFor($revision, $sparte, $order->kit) => (float) $boards], 'title' => $order->label, 'date' => $today]
@@ -3375,11 +3497,11 @@ final class ManufacturingService
 
         // D-1176: the revision's name with «bestückt»; every other field stays empty until reviewed (D-1250, D-1255).
         $base   = $this->labelsOf([$revision])[$revision] ?? '#' . $revision;
-        $name   = $kit ? sprintf(__('%s, Kit', 'taxmod-manufacturing'), $base) : sprintf(__('%s, bestückt', 'taxmod-manufacturing'), $base);
+        $name   = $kit ? sprintf(__('%s, kit', 'taxmod-manufacturing'), $base) : sprintf(__('%s, fitted', 'taxmod-manufacturing'), $base);
         $answer = apply_filters(self::CREATE_THING_FILTER, null, ['name' => $name, 'group' => $sparte]);
 
         if (is_wp_error($answer) || ! is_int($answer)) {
-            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('Das Lager hat kein Material angelegt.', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock created no material.', 'taxmod-manufacturing'));
         }
 
         $values = [(string) $s->field('assembled_revision') => (string) $revision];
@@ -3718,6 +3840,35 @@ final class ManufacturingService
         return $out;
     }
 
+    /**
+     * The boxes of several projects in one read of the places (e2e 14.12., D-1766: «Neuer Auftrag» chooses the box).
+     *
+     * @param list<int> $projects
+     * @return array<int, array<int, string>> project → box id → name
+     */
+    public function boxesOfProjects(array $projects): array
+    {
+        $s = $this->structure();
+
+        if ($projects === [] || ! $s->hasNode('location') || ! $s->hasField('location_project')) {
+            return [];
+        }
+
+        $wanted = array_flip($projects);
+        $places = $this->table('location');
+        $out    = [];
+
+        foreach ($places->ids() as $id) {
+            $project = (int) $places->first($id, $s->field('location_project'));
+
+            if (isset($wanted[$project])) {
+                $out[$project][$id] = (string) ($places->first($id, $s->field('label')) ?? '#' . $id);
+            }
+        }
+
+        return $out;
+    }
+
     /** @param 'order_staging'|'order_building'|'order_done'|'order_cancelled'|'reopen' $to */
     public function setStep(int $order, string $to, string $today, int $missing = 0, string $reason = ''): void
     {
@@ -3725,7 +3876,7 @@ final class ManufacturingService
 
         // E22 (e2e 11.12.): without a box nothing can be provided nor consumed at «Fertig» — «In Bau» waits for one.
         if ($to === 'order_building' && $built->box === null) {
-            throw ManufacturingError::stockRefused(__('Dem Auftrag ist kein Gebinde zugeordnet: erst im Kopf ein Gebinde wählen, dann «In Bau».', 'taxmod-manufacturing'));
+            throw ManufacturingError::stockRefused(__('No container is assigned to the order: first choose a container in the header, then «In build».', 'taxmod-manufacturing'));
         }
 
         // D-1419: out of «Test» only once every completed board has passed or is scrapped.
@@ -4564,6 +4715,27 @@ final class ManufacturingService
     }
 
     /**
+     * Stock questions (Stefan 19.12.2026): where the projects' parts lists use these materials ({@see Usage::of()}), each use
+     * with the address of its revision — the projects, their revisions and their parts lists read once for all.
+     *
+     * @param list<int> $things
+     * @return array<int, list<array{project: int, project_label: string, revision: int, revision_label: string, count: float, url: string}>>
+     */
+    public function usageOf(array $things): array
+    {
+        if ($things === []) {
+            return [];
+        }
+
+        $projects  = $this->projects();
+        $plans     = $this->revisionsOfProjects(array_keys($projects));
+        $revisions = array_values(array_unique(array_merge(...array_map(static fn (array $list): array => array_column($list, 'revision'), array_values($plans)) ?: [[]])));
+        $uses      = Usage::of($plans, $projects, $revisions === [] ? [] : $this->partsLists($revisions), $things);
+
+        return array_map(static fn (array $list): array => array_map(static fn (array $use): array => $use + ['url' => ProjectPages::revisionUrl($use['revision'])], $list), $uses);
+    }
+
+    /**
      * The model through the one door of the request (D-1644, S1): a refusal in the module's words. The door reads each node once
      * for every module and reads again after any write into the model — the module keeps no table and no door of its own.
      *
@@ -4764,4 +4936,165 @@ final class ManufacturingService
     {
         $this->ask(static fn (ModelDoor $door): mixed => $door->markForReview($records));
     }
+
+    /**
+     * D-1761/D-1762: each material's rank in the fitting order, from the «Bestückregeln» of the one rule book (D-1541). Reads
+     * the rules, their filters, the materials' nodes and values and the material tree once for all materials (CD-7) — the number
+     * of reads does not grow with the materials. Empty while the model has no such rules: the parts list's order stays.
+     *
+     * Stefan 13.12. «nach Bauteilhöhe»: with it, each material's height in the base unit where a field of the Feldkatalog element
+     * «Höhe» (role `height_element`) holds one — the fields pointing at it in one read, the amounts in one read.
+     *
+     * @param list<int> $things
+     * @return array{0: array<int, int>, 1: array<int, float>} material → rank, material → height
+     */
+    public function assemblyOrder(array $things): array
+    {
+        $things = array_values(array_unique(array_filter(array_map('intval', $things))));
+
+        if ($things === [] || ! method_exists(ModelDoor::class, 'roles') || ! class_exists(\Taxmod\Core\Rules\RuleBook::class)) {
+            return [[], []];
+        }
+
+        // Staging and the fitting list of one page ask for the same materials: read once per request and model state.
+        $key = ModelDoor::writes() . ':' . implode(',', $things);
+
+        return self::$ranks[$key] ??= [$this->readAssemblyRanks($things), $this->readHeights($things)];
+    }
+
+    /**
+     * @param list<int> $things
+     * @return array<int, float>
+     */
+    private function readHeights(array $things): array
+    {
+        $element = (int) (ModelDoor::roles()->find('nodes', 'height_element') ?? 0);
+
+        if ($element === 0) {
+            return [];
+        }
+
+        $door = ModelDoor::shared();
+
+        // Every field pointing at the element, in one read (CD-7; Modeller #754) — never the fields node by node.
+        if (! method_exists($door, 'fieldsPointingAt')) {
+            return [];
+        }
+
+        $fields = array_fill_keys($door->fieldsPointingAt($element), true);
+
+        $out = [];
+
+        foreach ($fields === [] ? [] : $door->amountsOf($things, array_keys($fields)) as $thing => $amounts) {
+            if ($amounts !== []) {
+                $out[(int) $thing] = min($amounts);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param list<int> $things
+     * @return array<int, int>
+     */
+    private function readAssemblyRanks(array $things): array
+    {
+
+        $roles = ModelDoor::roles();
+        $id    = static fn (string $group, string $key): int => (int) ($roles->find($group, $key) ?? 0);
+        $node  = $id('nodes', 'assembly_rule');
+
+        if ($node === 0) {
+            return [];
+        }
+
+        $door  = ModelDoor::shared();
+        $rules = $door->records($node);
+
+        if ($rules === []) {
+            return [];
+        }
+
+        [$ruleNode, $ruleFilters, $position] = [$id('fields', 'rule_node'), $id('fields', 'rule_filters'), $id('fields', 'assembly_rule_position')];
+        [$filterField, $filterValue, $filterOperator, $equals] = [$id('fields', 'filter_field'), $id('fields', 'filter_value'), $id('fields', 'filter_operator'), (string) $id('nodes', 'operator_equals')];
+        $first   = static fn (array $values, int $field): string => trim((string) (($values[$field] ?? [])[0] ?? ''));
+        $pointed = [];
+
+        foreach ($rules as $values) {
+            array_push($pointed, ...array_map('intval', $values[$ruleFilters] ?? []));
+        }
+
+        $filters = $pointed === [] ? [] : $door->valuesOf(array_values(array_unique($pointed)));
+        $book    = [];
+        $fields  = [];
+
+        foreach ($rules as $rule => $values) {
+            $own = [];
+
+            foreach ($values[$ruleFilters] ?? [] as $filter) {
+                $f     = $filters[(int) $filter] ?? [];
+                $field = (int) $first($f, $filterField);
+
+                if ($field > 0) {
+                    $fields[$field] = true;
+                    $operator       = $first($f, $filterOperator);
+                    // As the shipping and print rules: an empty operator is «gleich»; one not built is passed on and never holds (D-1541).
+                    $own[] = ['field' => $field, 'value' => $first($f, $filterValue), 'operator' => $operator === '' || $operator === $equals ? \Taxmod\Core\Rules\RuleBook::EQUALS : $operator];
+                }
+            }
+
+            $at = (int) $first($values, $ruleNode);
+
+            if ($at > 0) {
+                $book[] = ['id' => (int) $rule, 'position' => (int) $first($values, $position), 'conditions' => [AssemblyOrder::NODE => $at], 'filters' => $own];
+            }
+        }
+
+        if ($book === []) {
+            return [];
+        }
+
+        // The material tree once: each material's node with every node above it, and the same for values «liegt unter» asks about.
+        $parent = [];
+        $roots  = class_exists(\TaxmodStock\WordPress\StockService::class) && method_exists(\TaxmodStock\WordPress\StockService::class, 'materialRoots')
+            ? $this->stock()->materialRoots() : array_filter([$id('nodes', 'material_root')]);
+
+        foreach ($roots as $root) {
+            foreach ($door->tree((int) $root) as $at => $row) {
+                $parent[(int) $at] = (int) $row['parent'];
+            }
+        }
+
+        $above = static function (int $at) use ($parent): array {
+            $path = [];
+
+            for (; $at > 0 && count($path) < 32; $at = $parent[$at] ?? 0) {
+                $path[] = $at;
+            }
+
+            return $path;
+        };
+        $nodes  = $door->nodesOf($things);
+        $values = $fields === [] ? [] : $door->valuesOf($things);
+        $paths  = [];
+        $own    = [];
+        $over   = [];
+
+        foreach ($things as $thing) {
+            $paths[$thing] = $above($nodes[$thing] ?? 0);
+            $own[$thing]   = array_intersect_key($values[$thing] ?? [], $fields);
+
+            foreach ($own[$thing] as $list) {
+                foreach ($list as $value) {
+                    if (ctype_digit((string) $value) && isset($parent[(int) $value])) {
+                        $over[(string) $value] = array_map('strval', $above((int) $value));
+                    }
+                }
+            }
+        }
+
+        return AssemblyOrder::ranks($book, $paths, $own, $over);
+    }
+
 }

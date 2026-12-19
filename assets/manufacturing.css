@@ -15,6 +15,31 @@
 .taxmod-mf-staging.striped > tbody > tr { background-color: transparent; }
 .taxmod-mf-staging.striped > tbody > tr:has(.taxmod-mf-band) { background-color: #f6f7f7; }
 .taxmod-mf-staging td:first-child { width: 2em; }
+.taxmod-mf-staging .taxmod-mf-refs { font-weight: 600; }
+.taxmod-mf-staging > tbody > tr > td:nth-child(2) { min-width: 3em; max-width: 5em; overflow-wrap: anywhere; }
+/* e2e 13.12. (1500 px, frame 834 px): the table was 1177 px and Fehlt … Status lay under the pinned action column. Cells pad less,
+ * the material keeps room to read, quantity and status wrap, and «Bestand hinzufügen» is an icon square with its tooltip. */
+.taxmod-mf-staging > thead > tr > th, .taxmod-mf-staging > tbody > tr > td { padding: 6px 3px; }
+/* e2e 13.12. 0.0.219: still 896 px in 834 px; long headers («Reserviert», «Bestückung») break by syllable. */
+.taxmod-mf-staging > thead th { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: normal; }
+/* e2e 13.12. 0.0.220: «anywhere» split headers mid-word (F/E/H/LT) while the material took 252 px. Headers break only by syllable,
+ * number columns keep room for a syllable, the material gives up the rest. */
+/* e2e 13.12. 0.0.221: a fixed minimum of 874 px (material 10em, number heads 3.5em). No minimums now: material and place wrap,
+ * a long word of theirs breaks only when the frame is narrower than it; the material still takes the room it gets. */
+.taxmod-mf-staging > tbody > tr > td:nth-child(3) { max-width: 14em; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+/* e2e 13.12. 0.0.222 (1338 px): WordPress sets `.widefat * { word-wrap: break-word }` on every child, so the link inside kept the
+ * whole word as minimum; the children wrap anywhere too. */
+.taxmod-mf-staging > tbody > tr > td:nth-child(3) *, .taxmod-mf-staging > tbody > tr > td:nth-child(4) * { overflow-wrap: anywhere; }
+.taxmod-mf-staging > tbody > tr > td:nth-child(4) { max-width: 8em; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
+.taxmod-mf-staging { font-size: 12px; }
+.taxmod-mf-staging .taxmod-quantity { flex-wrap: wrap; white-space: normal; }
+.taxmod-mf-staging .taxmod-quantity > input.taxmod-quantity-value:not([type="hidden"]) { width: 3em; }
+.taxmod-mf-staging .taxmod-mf-status { display: inline-block; max-width: 7em; white-space: normal; hyphens: auto; -webkit-hyphens: auto; }
+/* Stefan 13.12. «Bestand hinzufügen … nimmt ziemlich viel Platz weg»: in the fitting too only its icon, the words stay its name. */
+.taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse, .taxmod-mf-functions .taxmod-mf-addstock .taxmod-record-browse { font-size: 0; padding: 0 4px; min-width: 30px; }
+.taxmod-mf-staging .taxmod-mf-assign .taxmod-record-browse .dashicons, .taxmod-mf-functions .taxmod-mf-addstock .taxmod-record-browse .dashicons { font-size: 20px; width: 20px; height: 20px; vertical-align: middle; }
+.taxmod-mf-staging form.taxmod-mf-assign, .taxmod-mf-staging .taxmod-material-search.is-picker,
+.taxmod-mf-functions form.taxmod-mf-addstock, .taxmod-mf-functions .taxmod-material-search.is-picker { display: inline-block; margin: 0; }
 /* Live-Check 38: a wide pick list scrolls in its frame; the headers wrap, the row buttons stay at the right edge. */
 .taxmod-mf-staging-frame { max-width: 100%; overflow-x: auto; }
 .taxmod-mf-staging > thead th, .taxmod-mf-staging > thead th.is-number { white-space: normal; }

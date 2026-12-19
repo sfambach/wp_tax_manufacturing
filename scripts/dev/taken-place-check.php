@@ -30,12 +30,19 @@ if (substr_count($service, '$needed), true)') !== 1 || ! str_contains($service, 
     $fail[] = 'nur die Box darf Ersatz mit abweichender Auswahl anbieten (D-1718)';
 }
 
-if (! str_contains($staging, "__('(Ersatz: %1\$s statt %2\$s)', 'taxmod-manufacturing')") || substr_count($staging, '$this->service->deviationOf($line[\'thing\'], $other)') !== 2) {
+if (! str_contains($staging, "__('(replacement: %1\$s instead of %2\$s)', 'taxmod-manufacturing')") || substr_count($staging, '$this->service->deviationOf($line[\'thing\'], $other)') !== 2) {
     $fail[] = 'ein naher Ersatz sagt nicht, worin er abweicht';
 }
 
 if (str_contains((string) file_get_contents(__DIR__ . '/../../src/Core/Staging.php'), '$group[$other] = $there;')) {
     $fail[] = 'ohne passenden Ersatz wird wieder die ganze Gruppe angeboten';
+}
+
+// Stefan 13.12.: the reference designators (R1, R2 …) have their own column «Bestückung» right after the tick column, on the
+// material row; they no longer stand under the material's name.
+if (! preg_match('/\[\'\'\],\s*\[__\("Fit\\\\u\{AD\}ting", \'taxmod-manufacturing\'\)\],\s*(?:\/\/[^\n]*\s*)*\[__\("Mate\\\\u\{AD\}rial"/u', $staging)
+    || ! str_contains($staging, "array_splice(\$rows[\$i], 1, 0, [\$i === \$from ? \$this->designators(") || str_contains($staging, "implode(', ', \$refs)) . '</span>')")) {
+    $fail[] = 'Bestückungsbezeichnungen stehen nicht in eigener Spalte direkt nach dem Haken';
 }
 
 echo $fail === [] ? "ok\n" : implode("\n", $fail) . "\n";

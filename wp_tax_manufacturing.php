@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Taxmod Manufacturing
  * Description:       Manufacturing for the Taxonomy Modeller: build orders with a build status per board and per parts-list position.
- * Version: 0.0.216
+ * Version: 0.0.242
  * Requires at least: 6.4
  * Requires PHP:      8.2
  * Author:            Stefan Fambach (SteFam), Claude (Anthropic AI)
@@ -18,13 +18,17 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
-define('TAXMOD_MANUFACTURING_VERSION', '0.0.216');
+// F20 (D-1500): the source texts are English; the German comes from languages/. The path is known from the start, so a
+// text asked for early is German too; WordPress loads the file on first use.
+add_action('plugins_loaded', static fn () => load_plugin_textdomain('taxmod-manufacturing', false, dirname(plugin_basename(__FILE__)) . '/languages'), 0);
+
+define('TAXMOD_MANUFACTURING_VERSION', '0.0.242');
 
 $taxmodManufacturingAutoloader = __DIR__ . '/vendor/autoload.php';
 
 if (! is_readable($taxmodManufacturingAutoloader)) {
     add_action('admin_notices', static function (): void {
-        echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Fertigung: vendor/autoload.php fehlt — bitte das Release-Paket installieren.', 'taxmod-manufacturing') . '</p></div>';
+        echo '<div class="notice notice-error"><p>' . esc_html__('Taxmod Manufacturing: vendor/autoload.php is missing — please install the release package.', 'taxmod-manufacturing') . '</p></div>';
     });
 
     return;

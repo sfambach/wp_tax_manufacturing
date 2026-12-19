@@ -92,7 +92,7 @@ foreach ([$orig, $alt] as $thing) {
 $service = new ManufacturingService();
 $order   = $service->create($project, '1', $box, '__E43 Auftrag');
 
-if ($service->structure()->hasValue('order_staging')) {
+if ($service->structure()->hasValue('order_staging') && $service->order($order)->step === 'order_planned') {
     $service->setStep($order, 'order_staging', $today);
 }
 

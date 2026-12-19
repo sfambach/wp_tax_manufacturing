@@ -34,9 +34,9 @@ final class BareBoardPage
     public static function action(int $revision): array
     {
         return [
-            'label' => __('Platinenmaterial erzeugen', 'taxmod-manufacturing'),
+            'label' => __('Create board material', 'taxmod-manufacturing'),
             'url'   => self::pageUrl($revision),
-            'title' => __('Legt die nackte Platine als Material an, mit Verweis auf diese Revision', 'taxmod-manufacturing'),
+            'title' => __('Creates the bare board as material, referring to this revision', 'taxmod-manufacturing'),
         ];
     }
 
@@ -55,7 +55,7 @@ final class BareBoardPage
     /** @param array<int, array<string, mixed>> $pages */
     public static function logisticsPage(array $pages): array
     {
-        $pages[] = ['slug' => self::PAGE, 'label' => __('Platinenmaterial erzeugen', 'taxmod-manufacturing'), 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'hidden' => true, 'render' => static fn (): string => self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))))]; // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
+        $pages[] = ['slug' => self::PAGE, 'label' => __('Create board material', 'taxmod-manufacturing'), 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'hidden' => true, 'render' => static fn (): string => self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))))]; // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
 
         return $pages;
     }
@@ -63,7 +63,7 @@ final class BareBoardPage
     /** A page without a menu entry: it is reached from the buttons only (Fertigung › «Revisionen» and a revision's page). */
     public static function register(): void
     {
-        add_submenu_page('taxmod', __('Platinenmaterial erzeugen', 'taxmod-manufacturing'), '', \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, self::PAGE, static function (): void {
+        add_submenu_page('taxmod', __('Create board material', 'taxmod-manufacturing'), '', \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, self::PAGE, static function (): void {
             print self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0')))); // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
         });
         // Removed only when the menu is drawn: WordPress checks access to a page against the submenu, so removing the entry
@@ -86,18 +86,18 @@ final class BareBoardPage
         $have = $service->bareBoards()[$revision] ?? 0;
 
         if ($have > 0) {
-            return self::framed($name, ProjectPages::revisionUrl($revision), $html . '<p>' . esc_html__('Zu dieser Revision gibt es schon eine Platine.', 'taxmod-manufacturing') . '</p>'
-                . Bar::buttons([ListPage::button(__('Platine öffnen', 'taxmod-manufacturing'), $service->materialUrl($have) ?? self::recordUrl($service->structure()->node('bare_board'), $have))]));
+            return self::framed($revision, $name, ProjectPages::revisionUrl($revision), $html . '<p>' . esc_html__('There already is a board for this revision.', 'taxmod-manufacturing') . '</p>'
+                . Bar::buttons([ListPage::button(__('Open board', 'taxmod-manufacturing'), $service->materialUrl($have) ?? self::recordUrl($service->structure()->node('bare_board'), $have))]));
         }
 
-        return self::framed($name, ProjectPages::revisionUrl($revision), $html
+        return self::framed($revision, $name, ProjectPages::revisionUrl($revision), $html
             . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
-            . '<p>' . esc_html__('Legt unter «Platinen» ein Material an: gleicher Name, die Bilder der Revision, «für Revision» zeigt hierher. Zurücknehmen unter Taxonomy Modeller › Änderungen.', 'taxmod-manufacturing') . '</p>'
+            . '<p>' . esc_html__('Creates a material under «Boards»: same name, the revision\'s images, «for revision» points here. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing') . '</p>'
             . Bar::buttons([
                 // Nacht-Review 12.12. (D-1683): in a bar, so not filled blue.
-                ListPage::button(__('Platinenmaterial erzeugen', 'taxmod-manufacturing')),
-                ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), ProjectPages::revisionUrl($revision)),
+                ListPage::button(__('Create board material', 'taxmod-manufacturing')),
+                ListPage::button(__('Cancel', 'taxmod-manufacturing'), ProjectPages::revisionUrl($revision)),
             ])
             . '</form>');
     }
@@ -109,7 +109,7 @@ final class BareBoardPage
 
         // D-1254: a refusal is said on the page, never as a bare error page.
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE) || ! wp_verify_nonce(sanitize_text_field(wp_unslash((string) ($_POST['_wpnonce'] ?? ''))), self::NONCE)) {
-            self::back($revision, __('Keine Berechtigung oder die Seite ist abgelaufen, bitte neu laden.', 'taxmod-manufacturing'));
+            self::back($revision, __('No permission or the page has expired, please reload.', 'taxmod-manufacturing'));
         }
 
         $service = new ManufacturingService();
@@ -147,14 +147,16 @@ final class BareBoardPage
     }
 
     /** D-1665/D-1675: the modeller's record page of the revision, «← Zurück zur Revision» first in its bar. */
-    private static function framed(string $name, string $back, string $body): string
+    private static function framed(int $revision, string $name, string $back, string $body): string
     {
-        return Screen::record(__('Platinenmaterial erzeugen', 'taxmod-manufacturing'), [
+        return Screen::record(__('Create board material', 'taxmod-manufacturing'), [
             'kind'      => __('Revision', 'taxmod-manufacturing'),
             'name'      => $name,
             'back'      => $back,
-            'backLabel' => __('Zurück zur Revision', 'taxmod-manufacturing'),
+            'backLabel' => __('Back to the revision', 'taxmod-manufacturing'),
+            // Stefan 2026-12-18: the head every record page has — here the revision's: number, path, its fields and pictures.
+            'head'      => ['record' => $revision],
             'details'   => $body,
-        ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistik', 'taxmod-manufacturing'));
+        ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'));
     }
 }

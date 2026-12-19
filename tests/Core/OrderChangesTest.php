@@ -19,7 +19,7 @@ final class OrderChangesTest extends TestCase
             'label' => 10, 'project_boards' => 11, 'board_revisions' => 12, 'revision_positions' => 13, 'position_part' => 14, 'position_count' => 15,
             'order_project' => 20, 'order_count' => 21, 'order_status' => 22, 'order_assemblies' => 23, 'order_started' => 24, 'order_finished' => 25, 'order_shortage_reason' => 26,
             'assembly_revision' => 30, 'assembly_status' => 31, 'assembly_unused' => 32, 'assembly_note' => 33,
-            'assembly_fitted' => 34, 'fitting_position' => 35, 'fitting_boards' => 36, 'assembly_tested' => 37, 'assembly_done' => 38,
+            'assembly_fitted' => 34, 'fitting_position' => 35, 'fitting_pieces' => 36, 'assembly_tested' => 37, 'assembly_done' => 38,
         ],
         'values' => [
             'order_planned' => 40, 'order_staging' => 44, 'order_building' => 41, 'order_done' => 42, 'order_cancelled' => 43, 'order_test' => 45,
@@ -96,6 +96,17 @@ final class OrderChangesTest extends TestCase
         self::assertSame([[62, 310], [-1, 320]], array_map(static fn (Assembly $a): array => [$a->id, $a->revision], $preview->assemblies));
     }
 
+    /** Stefan 13.12.2026 «Planung überspringen»: the new order starts in «Bereitstellung»; a model without it keeps «Planung». */
+    public function testSkipPlanningStartsInStaging(): void
+    {
+        self::assertSame('44', (new OrderChanges($this->s()))->create(100, [305], '1', null, 'x', false, true)[1]['values']['22']);
+        self::assertSame('40', (new OrderChanges($this->s()))->create(100, [305], '1', null, 'x')[1]['values']['22']);
+
+        $raw = self::S;
+        unset($raw['values']['order_staging']);
+        self::assertSame('40', (new OrderChanges(Structure::fromArray($raw)))->create(100, [305], '1', null, 'x', false, true)[1]['values']['22']);
+    }
+
     public function testProjectWithoutBoardsIsRefused(): void
     {
         $this->expectException(ManufacturingError::class);
@@ -132,6 +143,25 @@ final class OrderChangesTest extends TestCase
         $changes = (new OrderChanges($this->s()))->updateAssembly($this->order('41', [[[], 0]]), 600, [], [], [700, 701], [], null, null, null, '2026-11-04');
 
         self::assertSame([], $changes);
+    }
+
+    /** D-1763: parts one by one — 2 of 3 per board is stored as 2, the bound is parts per board × boards. */
+    public function testPartsAreStoredOneByOne(): void
+    {
+        $changes = (new OrderChanges($this->s()))->updateAssembly($this->order('41', [[[700 => 2], 0]]), 600, [700 => 5.0], [], [700], [], null, null, null, '2026-11-04', [700 => 3.0]);
+
+        self::assertSame([['op' => 'set_values', 'record' => '800', 'values' => ['36' => '5']]], $changes);
+        $this->expectException(ManufacturingError::class);
+        (new OrderChanges($this->s()))->updateAssembly($this->order('41', [[[], 0]]), 600, [700 => 31.0], [], [700], [], null, null, null, '2026-11-04', [700 => 3.0]);
+    }
+
+    /** D-1763, once: 2 boards of a position with 3 per board become 6 parts; 1 per board and unknown counts stay. */
+    public function testStoredBoardsBecomeParts(): void
+    {
+        $order   = $this->order('41', [[[700 => 2, 701 => 2, 702 => 1], 0]]);
+        $changes = (new OrderChanges($this->s()))->piecesFromBoards($order, [305 => [['id' => 700, 'count' => 3.0], ['id' => 701, 'count' => 1.0]]]);
+
+        self::assertSame([['op' => 'set_values', 'record' => '800', 'values' => ['36' => '6']]], $changes);
     }
 
     public function testCountsStayWithinThePieces(): void

@@ -41,7 +41,7 @@
     "position_fitting": 149000104344,
     "position_ref": 3633,
     "fitting_position": 149000110337,
-    "fitting_boards": 149000110338,
+    "fitting_pieces": 149000110338,
     "assembly_fitted": 149000110339,
     "assembly_tested": 149000110340,
     "assembly_done": 149000110341,
@@ -84,7 +84,9 @@
     "demand_field": 149000110710,
     "demand_rule": 149000110711,
     "demand_value": 149000110712,
-    "position_alternatives": 149000111846
+    "position_alternatives": 149000111846,
+    "assembly_later": 149000110720,
+    "assembly_not_supplied": 149000110721
   },
   "values": {
     "order_planned": 149000110324,

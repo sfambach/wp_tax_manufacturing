@@ -71,7 +71,7 @@ final class OrderActions
     private function act(string $action): void
     {
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE)) {
-            $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+            $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
         }
 
         ListPage::nonce(OrdersPage::NONCE);
@@ -83,7 +83,7 @@ final class OrderActions
         try {
             if ($action === OrdersPage::BULK_DELETE) {
                 if (! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany()) {
-                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                    $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
                 }
 
                 $back['msg'] = $this->deleteBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $back);
@@ -121,14 +121,14 @@ final class OrderActions
             } elseif ($action === OrdersPage::CANCEL_SCRAP) {
                 // D-1693: the row's own Storno asks the right to cancel; the ticked ones at once the right to change many too.
                 if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (absint($_GET['row'] ?? 0) === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
-                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                    $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
                 }
 
                 $back['msg'] = $this->cancelScrap(absint($_POST['order'] ?? 0), $back);
             } elseif ($action === StagingSection::CANCEL_PICK) {
                 // D-1611, D-1693: a pick's Storno asks the right to cancel; the ticked ones at once the right to change many too.
                 if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (absint($_GET['row'] ?? 0) === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
-                    $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                    $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
                 }
 
                 $back['msg'] = $this->cancelPicks(absint($_POST['order'] ?? 0), $back);
@@ -150,8 +150,12 @@ final class OrderActions
                 $back['auftrag'] = absint($_POST['order'] ?? 0);
                 $things          = StagingSection::withdrawThings(sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? ''))), (array) wp_unslash($_POST['selected'] ?? []));
 
+                // F56, Stefan 19.12. «das Lager hat die Buchung abgelehnt»: a ticked material without registered demand is no refusal.
+                $supply = $this->service->supplyOf($back['auftrag']);
+                $things = array_values(array_filter($things, static fn (int $thing): bool => ($supply[$thing]['announced'] ?? 0.0) + ($supply[$thing]['drafted'] ?? 0.0) > 1e-9));
+
                 if ($things === []) {
-                    $back['msg'] = 'nothing_selected';
+                    $back['msg'] = 'nothing_to_withdraw';
                 } else {
                     $this->service->withdraw($back['auftrag'], $things);
                     $back['msg'] = 'withdrawn';
@@ -196,6 +200,24 @@ final class OrderActions
             unset($back['msg']);
         }
 
+        // Stefan 19.12. «automatisch»: a fitting stand-in that lies free in the order's own box is reserved for its position
+        // after every act in «Bereitstellung», without a click (D-1302: the box comes first).
+        if (isset($back['auftrag']) && ! isset($back['err'])) {
+            try {
+                $this->reserveStandIns((int) $back['auftrag'], $today);
+            } catch (ManufacturingError $refused) {
+                $back['err'] = rawurlencode($this->page->message($refused));
+            }
+        }
+
+        // Stefan 2026-12-18 «Zeit je Prozessschritt»: an act may have moved the order into another step (set, built, tested) — its
+        // running clocks go on in the step it stands in now.
+        try {
+            $this->service->followTimes(array_map('absint', [$_POST['order'] ?? 0, $back['auftrag'] ?? 0, ...array_values((array) ($_POST['selected'] ?? []))]));
+        } catch (\Taxmod\Core\Exception\DomainError $refused) {
+            $back['err'] = rawurlencode($refused->getMessage());
+        }
+
         // An order's page marks the menu point of its step, not of the list it was opened from (his report 16.11.).
         if (isset($back['auftrag'])) {
             try {
@@ -206,8 +228,123 @@ final class OrderActions
             }
         }
 
+        // Stefan 13.12. «nach jeder Position nach oben scrollen und speichern»: the fitting in «Bau» saves itself — the renderer's
+        // autosave (D-854/D-1089) sends the head form in the background and the page stays; it goes elsewhere only when the step moved.
+        if (! empty($_POST['taxmod_quiet']) && ($_POST['do'] ?? '') === 'head') {
+            $failed = isset($back['err']);
+
+            wp_send_json([
+                'ok'      => ! $failed,
+                'message' => $failed ? rawurldecode((string) $back['err']) : __('Saved.', 'taxmod-manufacturing'),
+                'goto'    => ! $failed && ($back['tab'] ?? '') === 'order_building' ? null : $this->page->url($back),
+            ]);
+        }
+
         wp_safe_redirect($this->page->url($back));
         exit;
+    }
+
+    /**
+     * The moved lines whose material is not the parts list's material of the position they were taken for, as lines to
+     * reserve in the box for that position.
+     *
+     * @param list<array{thing: int, from: int, qty: float}> $lines
+     * @param array<string, mixed>                          $positions key «thing:place» → position, as the form sent it
+     * @return list<array{thing: int, from: int, qty: float, position: int}>
+     */
+    private function standInsMoved(int $order, array $lines, array $positions): array
+    {
+        $built   = $this->service->order($order);
+        [$plain] = $this->page->context([$built]);
+        $base    = [];
+
+        foreach ($plain as $list) {
+            foreach ($list as $position) {
+                $base[(int) $position['id']] = (int) $position['thing'];
+            }
+        }
+
+        $out = [];
+
+        foreach ($lines as $line) {
+            $position = absint($positions[$line['thing'] . ':' . $line['from']] ?? 0);
+
+            if ($position > 0 && isset($base[$position]) && $base[$position] !== $line['thing'] && ! isset($line['cuts'])) {
+                $out[] = ['thing' => $line['thing'], 'from' => (int) $built->box, 'qty' => $line['qty'], 'position' => $position];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 19.12.: the stand-ins of the box the page offers as «Als Ersatz zuweisen» — the named alternatives and those
+     * without a deviation — are reserved for the first missing position of their material. A near stand-in (D-1619 F2) stays
+     * the user's choice.
+     */
+    private function reserveStandIns(int $order, string $today): void
+    {
+        if (! $this->service->canReserve()) {
+            return;
+        }
+
+        $built = $this->service->order($order);
+
+        if ($built->box === null || $this->service->derived([$built])[0]->step !== 'order_staging') {
+            return;
+        }
+
+        [$plain] = $this->page->context([$built]);
+        $lists   = $this->service->assignedLists($built, $plain, $this->service->assignments([$built->id])[$built->id] ?? []);
+        $share   = $this->page->boxShare($this->service->orders(), $built) ?? $this->service->presentIn($built->box);
+        $held    = $this->service->reservationRows($built->id);
+        $demand  = Demand::of($built->assemblies, $lists, $built->count, Staging::available($share, $held, $built->box));
+        $short   = Demand::shortRows($demand);
+        $needed  = array_values(array_unique(array_map('intval', array_merge([], ...array_map(static fn (array $rows): array => array_column($rows, 'thing'), $demand)))));
+        $missing = [];
+        $first   = [];
+
+        foreach ($short as $row) {
+            $missing[$row['thing']] = ($missing[$row['thing']] ?? 0.0) + $row['missing'];
+            $first[$row['thing']] ??= $row['position'];
+        }
+
+        if ($missing === []) {
+            return;
+        }
+
+        $allowed = Staging::allowed($plain);
+        $lines   = [];
+        $used    = [];
+
+        // Only the order's share of the box, less what it already holds there for a position.
+        foreach ($held as $reservation) {
+            $used[$reservation['thing']] = ($used[$reservation['thing']] ?? 0.0) + (float) ($reservation['places'][(int) $built->box] ?? 0.0);
+        }
+
+        foreach ($this->service->substitutesInBox($missing, $needed, $built->box, $allowed) as $thing => $others) {
+            $left = $missing[$thing];
+
+            foreach ($others as $other => $there) {
+                $deviation = $this->service->deviationOf($thing, $other);
+
+                if ($left <= 1e-9 || (! in_array($other, $allowed[$thing] ?? [], true) && $deviation !== null && $deviation['have'] !== '')) {
+                    continue;
+                }
+
+                $qty = min($left, min($there, $share[$other] ?? 0.0) - ($used[$other] ?? 0.0));
+
+                if ($qty > 1e-9) {
+                    $lines[]      = ['thing' => (int) $other, 'from' => (int) $built->box, 'qty' => $qty] + ($first[$thing] > 0 ? ['position' => (int) $first[$thing]] : []);
+                    $used[$other] = ($used[$other] ?? 0.0) + $qty;
+                    $left        -= $qty;
+                }
+            }
+        }
+
+        if ($lines !== []) {
+            $this->service->reserve($order, $lines, $today);
+        }
     }
 
     /** @param array<string, string|int> $back */
@@ -230,9 +367,10 @@ final class OrderActions
 
         $chosen = array_values(array_filter(array_map('absint', (array) wp_unslash($_POST['boards'] ?? []))));
         $label  = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
-        $box    = absint($_POST['box'] ?? 0);
+        // e2e 14.12. (D-1766): the dialog names the box per project; «box» stays for older forms.
+        $box    = absint($_POST[OrdersPage::boxField($project)] ?? $_POST['box'] ?? 0);
         $kit    = sanitize_key(wp_unslash((string) ($_POST['art'] ?? ''))) === 'kit';
-        $title  = $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d')) : sprintf(__('Fertigung %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d'));
+        $title  = $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d')) : sprintf(__('Manufacturing %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d'));
         $id     = $this->service->create($project, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, $title, $chosen, $kit);
 
         $back['auftrag'] = $id;
@@ -365,7 +503,7 @@ final class OrderActions
         $row = absint($_GET['row'] ?? 0);
 
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || ($row === 0 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
-            $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+            $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
         }
 
         $deals = $row > 0 ? [$row] : array_values(array_filter(array_map('absint', (array) ($_POST['refill_deal'] ?? []))));
@@ -484,7 +622,7 @@ final class OrderActions
         // D-1611, D-1701, D-1693: «Verschrotten» taken back by its Storno; the right to cancel, for several boards also the bulk right.
         if ($action === TestSection::UNSCRAP) {
             if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL) || (count($lots) > 1 && ! \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany())) {
-                $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+                $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
             }
 
             $back['act'] = $this->service->unscrapBoards($order, $lots);
@@ -824,11 +962,28 @@ final class OrderActions
             return 'reserved';
         }
 
-        if ($lines !== []) {
-            $this->service->bookPick($order, $lines, $today);
+        // Stefan 19.12.: what already lies in the order's box is not moved into it again; it is reserved there for its position.
+        $box    = (int) $this->service->order($order)->box;
+        $inBox  = array_values(array_filter($lines, static fn (array $line): bool => $line['from'] === $box));
+        $lines  = array_values(array_filter($lines, static fn (array $line): bool => $line['from'] !== $box));
+        $inBox  = array_map(static fn (array $line): array => $line + (absint($positions[$line['thing'] . ':' . $line['from']] ?? 0) > 0 ? ['position' => absint($positions[$line['thing'] . ':' . $line['from']])] : []), $inBox);
+
+        if ($inBox !== []) {
+            $this->service->reserve($order, $inBox, $today);
         }
 
-        return 'picked';
+        if ($lines !== []) {
+            $this->service->bookPick($order, $lines, $today);
+            // Stefan 19.12. «bucht es zwar um, aber reserviert es nicht»: another material moved in for a position (a stand-in
+            // or alternative) is not counted by the box for that position — it is reserved there for it, in the same request.
+            $standIns = $this->standInsMoved($order, $lines, $positions);
+
+            if ($standIns !== []) {
+                $this->service->reserve($order, $standIns, $today);
+            }
+        }
+
+        return $lines === [] && $inBox !== [] ? 'reserved' : 'picked';
     }
 
     /**
@@ -848,7 +1003,8 @@ final class OrderActions
         $row = sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? '')));
 
         // A row's own button acts on that row alone (D-1601), like «Umbuchen».
-        foreach ($row !== '' ? [$row] : (array) ($_POST['selected'] ?? []) as $key) {
+        // F56: the material row's button names all reservations of its material, comma separated.
+        foreach ($row !== '' ? explode(',', $row) : (array) ($_POST['selected'] ?? []) as $key) {
             $key = sanitize_text_field(wp_unslash((string) $key));
 
             if (preg_match('/^res:(\d+):(\d+):(\d+)$/', $key, $match) !== 1) {
@@ -1063,7 +1219,7 @@ final class OrderActions
         $part            = $this->service->order($order)->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
         $back['auftrag'] = $order;
 
-        if (array_filter(array_column($part->fitted, 'boards')) !== []) {
+        if (array_filter(array_column($part->fitted, 'pieces')) !== []) {
             throw ManufacturingError::readdAfterUse($assembly);
         }
 
@@ -1333,7 +1489,7 @@ final class OrderActions
     private function delete(int $order, array &$back): string
     {
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL)) {
-            $this->page->refuse(__('Keine Berechtigung.', 'taxmod-manufacturing'));
+            $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
         }
 
         $act = $this->service->delete($order);

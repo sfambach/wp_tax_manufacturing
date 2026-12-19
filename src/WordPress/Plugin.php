@@ -35,7 +35,7 @@ final class Plugin
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    public const MIN_MODELLER = '0.2.382'; // ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
+    public const MIN_MODELLER = '0.2.414'; // TimeEntries::follow + info per entry since 0.2.414 (#832). ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
@@ -43,13 +43,16 @@ final class Plugin
     /** D-1653: material → what its boards are delivered without, read by the Verkauf. */
     public const NOT_SUPPLIED_FILTER = 'taxmod_manufacturing_not_supplied';
 
+    /** Stock questions: `apply_filters(USAGE_FILTER, null, ['things' => [ids]])` → material → where the projects' parts lists use it. */
+    public const USAGE_FILTER = 'taxmod_manufacturing_usage_of';
+
     public function bootWhenModellerIsThere(): void
     {
         // The one door into the model (D-1186), its bracket for one act over several bookings (D-1419) and the shared page blocks button/iconButton/money (D-1500, 0.2.172). D-1501: fields through ListPage::field, 0.2.175.
         // Asked by version, not by loading the classes (D-1422).
         if (! class_exists(\Taxmod\WordPress\Plugin::class, false) || version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER, '<')) {
             add_action('admin_notices', static function (): void {
-                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(/* translators: %s: oldest supported Taxonomy Modeller version */ __('Taxmod Fertigung braucht den aktiven Taxonomy Modeller ab %s.', 'taxmod-manufacturing'), self::MIN_MODELLER)) . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(/* translators: %s: oldest supported Taxonomy Modeller version */ __('Taxmod Manufacturing needs the active Taxonomy Modeller %s or newer.', 'taxmod-manufacturing'), self::MIN_MODELLER)) . '</p></div>';
             });
 
             return;
@@ -93,10 +96,10 @@ final class Plugin
         add_filter('taxmod_stock_reference_box', static fn (mixed $box, mixed $reference): int => (int) $box > 0 ? (int) $box : (new ManufacturingService())->boxOf((int) $reference), 10, 2);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
         // D-1705: the list «Nummernkreise» names the module of this letter.
-        add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::ORDER_KIND => ['module' => __('Fertigung', 'taxmod-manufacturing'), 'printed' => false]]);
-        add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::ORDER_KIND => __('Fertigungsauftrag', 'taxmod-manufacturing')]);
+        add_filter('taxmod_label_kind_details', static fn (mixed $details): array => (is_array($details) ? $details : []) + [self::ORDER_KIND => ['module' => __('Manufacturing', 'taxmod-manufacturing'), 'printed' => false]]);
+        add_filter('taxmod_label_kinds', static fn (mixed $kinds): array => (is_array($kinds) ? $kinds : []) + [self::ORDER_KIND => __('Manufacturing order', 'taxmod-manufacturing')]);
         add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
-            + ($kind === self::ORDER_KIND && (int) $record > 0 ? [__('Auftrag öffnen', 'taxmod-manufacturing') => (new OrdersPage())->url(['auftrag' => (int) $record])] : []), 10, 3);
+            + ($kind === self::ORDER_KIND && (int) $record > 0 ? [__('Open order', 'taxmod-manufacturing') => (new OrdersPage())->url(['auftrag' => (int) $record])] : []), 10, 3);
 
         // D-1572, D-1600: the pages behind «Platinenmaterial / Fertigmaterial / Kit-Material erzeugen» on a revision's page.
         Admin\BareBoardPage::boot();
@@ -107,7 +110,14 @@ final class Plugin
         // a user (Prüftor 01.12.).*
         add_action('admin_init', static function (): void {
             if (current_user_can(ManufacturingRights::MANUFACTURE) && get_option(ManufacturingService::TIMES_MOVED_OPTION, '') === '' && class_exists(\Taxmod\WordPress\TimeEntries::class) && \Taxmod\WordPress\TimeEntries::exists()) {
-                (new ManufacturingService())->moveTimesToEntries();
+                self::unlessModelNotReady(static fn () => (new ManufacturingService())->moveTimesToEntries());
+            }
+        });
+
+        // D-1763: the fitted counts stored as boards become parts once, on the first admin page of someone who may manufacture (CD-5).
+        add_action('admin_init', static function (): void {
+            if (current_user_can(ManufacturingRights::MANUFACTURE) && get_option(ManufacturingService::PIECES_OPTION, '') === '') {
+                self::unlessModelNotReady(static fn () => (new ManufacturingService())->migrateFittedToPieces());
             }
         });
 
@@ -125,6 +135,10 @@ final class Plugin
         add_filter(self::NOT_SUPPLIED_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
             : (new ManufacturingService())->notSuppliedOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['materials'] ?? []) : []))))), 10, 2);
 
+        // Stefan 19.12.2026 (stock questions): the stock asks where the projects' parts lists use a material.
+        add_filter(self::USAGE_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
+            : (new ManufacturingService())->usageOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['things'] ?? []) : []))))), 10, 2);
+
         // ⚠️ *Only where admin-post.php answers: `OrdersPage::ACTIONS` alone compiled the orders page on every page view (D-1187).*
         if (self::handlesAdminActions()) {
             foreach (OrdersPage::ACTIONS as $action) {
@@ -139,7 +153,26 @@ final class Plugin
         if (! defined('TAXMOD_STOCK_VERSION') || version_compare((string) TAXMOD_STOCK_VERSION, self::STOCK_VERSION, '<')) {
             add_action('admin_notices', static function (): void {
                 /* translators: %s: the stock module's least version */
-                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Fertigung braucht das aktive Taxmod Lager ab %s.', 'taxmod-manufacturing'), self::STOCK_VERSION)) . '</p></div>';
+                echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('Taxmod Manufacturing needs the active Taxmod Stock %s or newer.', 'taxmod-manufacturing'), self::STOCK_VERSION)) . '</p></div>';
+            });
+        }
+    }
+
+    /**
+     * Earth-e2e 18.12. (update to Modeller 0.2.414): while the model answered «not ready», a migration on `admin_init` threw and every
+     * admin page was a fatal error. Now a refusal of the model is a notice; the migration has written nothing and runs again on the next
+     * admin page, once the model is ready.
+     *
+     * @param callable(): mixed $migration
+     */
+    private static function unlessModelNotReady(callable $migration): void
+    {
+        try {
+            $migration();
+        } catch (\TaxmodManufacturing\Core\ManufacturingError $refused) {
+            add_action('admin_notices', static function () use ($refused): void {
+                /* translators: %s: the model's answer */
+                echo '<div class="notice notice-warning"><p>' . esc_html(sprintf(__('Taxmod Manufacturing: the model is not ready, the update of the orders waits until it is. %s', 'taxmod-manufacturing'), $refused->getMessage())) . '</p></div>';
             });
         }
     }

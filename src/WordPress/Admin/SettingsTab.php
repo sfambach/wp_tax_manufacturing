@@ -33,7 +33,7 @@ final class SettingsTab
         $tab = new self();
 
         return $tabs + [self::SLUG => [
-            'title'   => __('Produktion', 'taxmod-manufacturing'),
+            'title'   => __('Production', 'taxmod-manufacturing'),
             'render'  => $tab->render(...),
             'save'    => $tab->save(...),
             'version' => defined('TAXMOD_MANUFACTURING_VERSION') ? (string) TAXMOD_MANUFACTURING_VERSION : '',
@@ -86,11 +86,11 @@ final class SettingsTab
         foreach ($entries as $i => [$channel, $days]) {
             $id     = 'taxmod-production-channel-' . $i;
             $rows[] = [
-                'label'   => $channel === null ? __('Neuer Kanal', 'taxmod-manufacturing') : (string) $channel,
+                'label'   => $channel === null ? __('New channel', 'taxmod-manufacturing') : (string) $channel,
                 'for'     => $id,
-                'control' => ListPage::field(InputKind::Line, 'taxmod_production_channel[]', (string) $channel, ['id' => $id, 'size' => 30, 'placeholder' => __('Verkaufskanal', 'taxmod-manufacturing')]) . ' '
-                    . ListPage::field(InputKind::Number, 'taxmod_production_days[]', (string) $days, ['label' => __('Tage', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1']) . ' ' . esc_html__('Tage', 'taxmod-manufacturing'),
-                'hint'    => __('Frist der Kundenfertigung: Termin = Verkaufsdatum + diese Tage. Eine Bearbeitungszeit am Verkauf selbst geht vor. Kanal leeren löscht die Zeile.', 'taxmod-manufacturing'),
+                'control' => ListPage::field(InputKind::Line, 'taxmod_production_channel[]', (string) $channel, ['id' => $id, 'size' => 30, 'placeholder' => __('Sales channel', 'taxmod-manufacturing')]) . ' '
+                    . ListPage::field(InputKind::Number, 'taxmod_production_days[]', (string) $days, ['label' => __('Days', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1']) . ' ' . esc_html__('Days', 'taxmod-manufacturing'),
+                'hint'    => __('Deadline of build-to-order: date = sale date + these days. A handling time on the sale itself takes precedence. Clearing the channel deletes the row.', 'taxmod-manufacturing'),
             ];
         }
 
@@ -98,41 +98,45 @@ final class SettingsTab
 
         if ($templates !== []) {
             $current = self::settings()->label;
-            $options = [0 => __('— keins —', 'taxmod-manufacturing')] + $templates;
+            $options = [0 => __('— none —', 'taxmod-manufacturing')] + $templates;
 
-            $rows[] = ['label' => __('Standard-Produktionsetikett', 'taxmod-manufacturing'), 'for' => 'taxmod-production-label',
+            $rows[] = ['label' => __('Default production label', 'taxmod-manufacturing'), 'for' => 'taxmod-production-label',
                 'control' => SelectMarkup::of('taxmod_production_label', $options, (string) $current, false, '', ['id' => 'taxmod-production-label']),
-                'hint' => __('Gilt für fertige Stücke, wenn weder Material noch Sparte ein Etikett nennen.', 'taxmod-manufacturing')];
+                'hint' => __('Applies to finished pieces when neither material nor division names a label.', 'taxmod-manufacturing')];
         }
 
         // Nacht-Review 12.12. (fertigung-a 24, D-1715): an amount of money stands with two decimals («38,50», not «38,5»).
         $money  = static fn (float $amount): string => DecimalText::padded(DecimalText::stored($amount, 2), 2);
         // D-1425: the price of a completed board.
-        $rows[] = ['label' => __('Stundenlohn', 'taxmod-manufacturing'), 'for' => 'taxmod-production-wage',
-            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_wage', $money(self::settings()->wage), ['id' => 'taxmod-production-wage', 'size' => 6]) . ' ' . esc_html__('€ je Stunde', 'taxmod-manufacturing'),
-            'hint' => __('Arbeitslohn für den Fertigungspreis: Produktionszeit je Stück und Bereitstellung mal diesen Lohn. Gilt ab dem nächsten Abschluss; abgeschlossene Stücke behalten ihren Preis.', 'taxmod-manufacturing')];
-        $rows[] = ['label' => __('Bereitstellung', 'taxmod-manufacturing'), 'for' => 'taxmod-production-setup',
-            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_setup', (string) round(self::settings()->setupHours, 2), ['id' => 'taxmod-production-setup', 'size' => 6]) . ' ' . esc_html__('Stunden je Auftrag', 'taxmod-manufacturing'),
-            'hint' => __('Wird auf die Stücke des Auftrags verteilt und als eigene Zeile im Preis ausgewiesen.', 'taxmod-manufacturing')];
+        $rows[] = ['label' => __('Hourly wage', 'taxmod-manufacturing'), 'for' => 'taxmod-production-wage',
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_wage', $money(self::settings()->wage), ['id' => 'taxmod-production-wage', 'size' => 6]) . ' ' . esc_html__('€ per hour', 'taxmod-manufacturing'),
+            'hint' => __('Labour cost for the manufacturing price: production time per piece and staging times this wage. Applies from the next completion; completed pieces keep their price.', 'taxmod-manufacturing')];
+        $rows[] = ['label' => __('Staging', 'taxmod-manufacturing'), 'for' => 'taxmod-production-setup',
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_setup', (string) round(self::settings()->setupHours, 2), ['id' => 'taxmod-production-setup', 'size' => 6]) . ' ' . esc_html__('Hours per order', 'taxmod-manufacturing'),
+            'hint' => __('Spread over the order\'s pieces and shown as its own row in the price.', 'taxmod-manufacturing')];
         // Stefan 06.12.2026: solder, flux, power, tip wear — flat per solder joint, with a minimum per board.
-        $rows[] = ['label' => __('Verbrauch je Lötstelle', 'taxmod-manufacturing'), 'for' => 'taxmod-production-joint-rate',
-            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_rate', (string) round(self::settings()->jointRate, 4), ['id' => 'taxmod-production-joint-rate', 'size' => 6]) . ' ' . esc_html__('€ je Lötstelle', 'taxmod-manufacturing'),
-            'hint' => __('Lötstellen je Stück = Pins der Stücklistenpositionen (sonst Polzahl des Teils, sonst 2 je Teil). Kits haben keinen Verbrauch. Gilt ab dem nächsten Abschluss.', 'taxmod-manufacturing')];
-        $rows[] = ['label' => __('Mindestverbrauch', 'taxmod-manufacturing'), 'for' => 'taxmod-production-joint-minimum',
-            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_minimum', $money(self::settings()->jointMinimum), ['id' => 'taxmod-production-joint-minimum', 'size' => 6]) . ' ' . esc_html__('€ je Stück', 'taxmod-manufacturing'),
-            'hint' => __('Mindestbetrag je bestücktem Stück, wenn die Lötstellen weniger ergeben.', 'taxmod-manufacturing')];
-        $rows[] = ['label' => __('Im Verbrauch enthalten', 'taxmod-manufacturing'), 'for' => 'taxmod-production-consumables',
+        $rows[] = ['label' => __('Consumables per solder joint', 'taxmod-manufacturing'), 'for' => 'taxmod-production-joint-rate',
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_rate', (string) round(self::settings()->jointRate, 4), ['id' => 'taxmod-production-joint-rate', 'size' => 6]) . ' ' . esc_html__('€ per solder joint', 'taxmod-manufacturing'),
+            'hint' => __('Solder joints per piece = pins of the parts list positions (otherwise the part\'s pin count, otherwise 2 per part). Kits have no consumables. Applies from the next completion.', 'taxmod-manufacturing')];
+        $rows[] = ['label' => __('Minimum consumables', 'taxmod-manufacturing'), 'for' => 'taxmod-production-joint-minimum',
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_minimum', $money(self::settings()->jointMinimum), ['id' => 'taxmod-production-joint-minimum', 'size' => 6]) . ' ' . esc_html__('€ per piece', 'taxmod-manufacturing'),
+            'hint' => __('Minimum amount per fitted piece when the solder joints give less.', 'taxmod-manufacturing')];
+        $rows[] = ['label' => __('Included in consumables', 'taxmod-manufacturing'), 'for' => 'taxmod-production-consumables',
             'control' => ListPage::field(InputKind::Line, 'taxmod_production_consumables', self::settings()->consumables, ['id' => 'taxmod-production-consumables', 'size' => 60]),
-            'hint' => __('Erscheint im Angebotstext beim Verbrauchsmaterial (Platzhalter {verbrauch_inhalt}).', 'taxmod-manufacturing')];
+            'hint' => __('Appears in the offer text with the consumables (placeholder {verbrauch_inhalt}).', 'taxmod-manufacturing')];
+
+        $rows[] = ['label' => __('Skip planning', 'taxmod-manufacturing'), 'for' => '',
+            'control' => ListPage::field(InputKind::Switch, 'taxmod_production_skip_planning', self::settings()->skipPlanning ? '1' : '0'),
+            'hint' => __('A new order starts directly in «In staging»; you choose pieces, container and build plans in the dialog «New order». For changes «← In planning» still works.', 'taxmod-manufacturing')];
 
         $stock = class_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class) && method_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class, 'url')
             // Nacht-Review 12.12. (fertigung-a 12): through the renderer, which decides the tab (D-1680).
-            ? ' ' . OrdersPage::linkTo(\TaxmodStock\WordPress\Admin\SettingsPage::url(), __('Zu den Grundeinstellungen des Lagers', 'taxmod-manufacturing'))
+            ? ' ' . OrdersPage::linkTo(\TaxmodStock\WordPress\Admin\SettingsPage::url(), __('To the stock\'s basic settings', 'taxmod-manufacturing'))
             : '';
 
-        return $html . '<h2>' . esc_html__('Produktion', 'taxmod-manufacturing') . '</h2>'
+        return $html . '<h2>' . esc_html__('Production', 'taxmod-manufacturing') . '</h2>'
             . ListPage::form($rows)
-            . '<p>' . esc_html__('Die Plätze «Wareneingang Produktion» und «Test» stellst du im Lager ein.', 'taxmod-manufacturing') . $stock . '</p>';
+            . '<p>' . esc_html__('You set the places «Production goods in» and «Test» in the stock.', 'taxmod-manufacturing') . $stock . '</p>';
     }
 
     /** @param array<string, mixed> $post already unslashed by the modeller */
@@ -157,13 +161,14 @@ final class SettingsTab
             update_option(self::OPTION, ProductionSettings::fromRows(array_values($channels), array_values($days), absint($post['taxmod_production_label'] ?? 0),
                 $amount((string) ($post['taxmod_production_wage'] ?? '')), $amount((string) ($post['taxmod_production_setup'] ?? '')),
                 $amount((string) ($post['taxmod_production_joint_rate'] ?? '')), $amount((string) ($post['taxmod_production_joint_minimum'] ?? '')),
-                isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null)->toArray(), false);
+                isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null,
+                isset($post['taxmod_production_skip_planning']) ? (string) $post['taxmod_production_skip_planning'] === '1' : self::settings()->skipPlanning)->toArray(), false);
         } catch (ManufacturingError $e) {
             $message = $e->reason === 'not_an_amount'
                 /* translators: %s: the setting and the value given */
-                ? __('Stundenlohn, Bereitstellung und Verbrauch sind Zahlen ab 0, z. B. 15, 0,5 oder 0,01 (%s).', 'taxmod-manufacturing')
+                ? __('Hourly wage, staging and consumables are numbers from 0, e.g. 15, 0,5 or 0,01 (%s).', 'taxmod-manufacturing')
                 /* translators: %s: the channel and the value given */
-                : __('Die Frist muss eine ganze Zahl von Tagen ab 0 sein (%s).', 'taxmod-manufacturing');
+                : __('The deadline must be a whole number of days from 0 (%s).', 'taxmod-manufacturing');
             set_transient(self::ERROR . get_current_user_id(), sprintf($message, $e->detail), 60);
         }
     }

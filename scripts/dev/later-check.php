@@ -69,7 +69,7 @@ if ($order === 0) {
     exit(0);
 }
 
-if ($service->structure()->hasValue('order_staging')) {
+if ($service->structure()->hasValue('order_staging') && $service->order($order)->step === 'order_planned') {
     $service->setStep($order, 'order_staging', $today);
 }
 
@@ -98,6 +98,18 @@ $html = (new OrdersPage($service))->render();
 $pruefe(str_contains($html, 'später bestücken'), 'the fitting marks the position «später bestücken»');
 $pruefe(str_contains($html, 'value="' . OrdersPage::BULK_LATER . '"') && str_contains($html, 'value="' . OrdersPage::BULK_NOW . '"'), 'the bulk choice offers «Später bestücken» and «Doch jetzt bestücken»');
 $pruefe(str_contains($html, 'Nachbestückung'), 'the head shows «Nachbestückung»');
+
+// E23: «Bestanden»/«Fertigstellen» with a position still open answered nothing — the radio was `required`, the browser
+// blocked the submit without a word. The question is never required now; the service refuses and names the positions.
+$choices = (new \TaxmodManufacturing\WordPress\Admin\LaterSection($service, 'taxmod_mf', 'auftraege'))->choices($built, 'f');
+$pruefe($choices !== '' && ! str_contains($choices, 'required'), 'the open-position question blocks no submit (E23)');
+
+try {
+    (fn () => $this->settleLater($order, [], $today))->call($service);
+    $pruefe(false, 'an unanswered open position is refused');
+} catch (\TaxmodManufacturing\Core\ManufacturingError $e) {
+    $pruefe($e->reason === 'deferred_undecided' && $e->detail !== '', 'an unanswered open position is refused with its positions named (E23)');
+}
 
 $service->refill($order, [[$part->id, $position]], $today);
 $pruefe($service->order($order)->assemblies[0]->later === [], '«Doch jetzt bestücken» before any finished board takes it back');

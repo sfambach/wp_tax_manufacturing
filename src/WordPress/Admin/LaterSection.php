@@ -63,12 +63,12 @@ final class LaterSection
 
         if ($later !== []) {
             /* translators: %s: reference designators */
-            $parts[] = sprintf(__('Nachbestückung offen: %s', 'taxmod-manufacturing'), implode(', ', $later));
+            $parts[] = sprintf(__('Later fitting open: %s', 'taxmod-manufacturing'), implode(', ', $later));
         }
 
         if ($omitted !== []) {
             /* translators: %s: reference designators */
-            $parts[] = sprintf(__('Nicht im Lieferumfang: %s', 'taxmod-manufacturing'), implode(', ', $omitted));
+            $parts[] = sprintf(__('Not included: %s', 'taxmod-manufacturing'), implode(', ', $omitted));
         }
 
         return implode(' · ', $parts);
@@ -108,7 +108,7 @@ final class LaterSection
         $form  = 'taxmod-mf-later-' . $order->id;
         $live  = ! in_array($order->step, ['order_cancelled', 'order_failed'], true);
         $names = $labels + $this->service->labelsOf(array_values(array_unique([...array_column($open, 3), ...array_merge([], ...array_map(static fn (array $r): array => array_keys($r['lines']), $refills))])));
-        $tick  = static fn (string $name, string $value): string => ListPage::field(InputKind::Tick, $name . '[]', $value, ['form' => $form, 'label' => __('Auswählen', 'taxmod-manufacturing')]) . ' ';
+        $tick  = static fn (string $name, string $value): string => ListPage::field(InputKind::Tick, $name . '[]', $value, ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) . ' ';
         $items = '';
         // D-1693: the refills are taken back as the ticked ones — a Storno of many, both rights; without them no tick, no button.
         $cancelMany = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
@@ -119,7 +119,7 @@ final class LaterSection
         foreach ($open as [$part, $position, $ref, $thing, $omitted]) {
             $items .= '<li>' . ($live ? $tick('pick', $part->id . ':' . $position) : '')
                 . '<strong>' . esc_html($ref === '' ? '#' . $position : $ref) . '</strong> ' . esc_html($names[$thing] ?? '#' . $thing) . ' '
-                . '<span class="taxmod-mf-status taxmod-mf-status-' . ($omitted ? 'info' : 'warn') . '">' . esc_html($omitted ? __('nicht im Lieferumfang', 'taxmod-manufacturing') : __('später bestücken', 'taxmod-manufacturing')) . '</span></li>';
+                . '<span class="taxmod-mf-status taxmod-mf-status-' . ($omitted ? 'info' : 'warn') . '">' . esc_html($omitted ? __('not included', 'taxmod-manufacturing') : __('fit later', 'taxmod-manufacturing')) . '</span></li>';
         }
 
         $refRows = [];
@@ -135,31 +135,31 @@ final class LaterSection
             $items .= '<li>' . ($live && $cancelMany ? $tick('refill_deal', (string) $refill['deal']) : '')
                 . '<strong>' . esc_html(($refRows[$refill['position']] ?? '') ?: '#' . $refill['position']) . '</strong> '
                 // Nacht-Review 12.12. (fertigung-a 20): the day as the site writes it.
-                . esc_html(sprintf(__('nachbestückt am %1$s: %2$s', 'taxmod-manufacturing'), ListPage::date((string) $refill['date']) ?: (string) $refill['date'], $parts))
-                . ($live && $cancelOne ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Stornieren: Nachbestückung zurückbuchen, die Position ist wieder «später bestücken»', 'taxmod-manufacturing'), '', 'action', self::CANCEL_REFILL, $form, '',
+                . esc_html(sprintf(__('fitted later on %1$s: %2$s', 'taxmod-manufacturing'), ListPage::date((string) $refill['date']) ?: (string) $refill['date'], $parts))
+                . ($live && $cancelOne ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: book the later fitting back, the position is «fit later» again', 'taxmod-manufacturing'), '', 'action', self::CANCEL_REFILL, $form, '',
                     add_query_arg('row', (string) $refill['deal'], admin_url('admin-post.php')),
-                    attributes: OrdersPage::asks(__('Nachbestückung stornieren? Der Verbrauch wird zurückgebucht, die Position ist wieder «später bestücken».', 'taxmod-manufacturing'))) : '')
+                    attributes: OrdersPage::asks(__('Cancel the later fitting? The consumption is booked back, the position is «fit later» again.', 'taxmod-manufacturing'))) : '')
                 . '</li>';
         }
 
         $buttons = ! $live ? '' : '<p>'
-            . ($open !== [] ? ListPage::button(__('Nachbestücken', 'taxmod-manufacturing'), '', false, 'action', self::REFILL, $form, ['title' => __('Die angehakten offenen Positionen jetzt bestücken: ihr Verbrauch für die fertigen Stücke wird gebucht, der Vermerk fällt weg.', 'taxmod-manufacturing')]) . ' ' : '')
-            . ($refills !== [] && $cancelMany ? ListPage::button(__('Nachbestückung stornieren', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_REFILL, $form, ['title' => __('Die angehakten Nachbestückungen zurückbuchen; die Positionen sind wieder «später bestücken».', 'taxmod-manufacturing')]) : '')
+            . ($open !== [] ? ListPage::button(__('Fit later now', 'taxmod-manufacturing'), '', false, 'action', self::REFILL, $form, ['title' => __('Fit the ticked open positions now: their consumption for the finished pieces is booked, the note is dropped.', 'taxmod-manufacturing')]) . ' ' : '')
+            . ($refills !== [] && $cancelMany ? ListPage::button(__('Cancel later fitting', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_REFILL, $form, ['title' => __('Book the ticked later fittings back; the positions are «fit later» again.', 'taxmod-manufacturing')]) : '')
             . '</p>';
 
         $formHtml = ! $live ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order->id) . '"><input type="hidden" name="tab" value="' . esc_attr($this->tab) . '"></form>';
 
-        return [['label' => __('Nachbestückung', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . $items . '</ul>' . $buttons,
-            'hint' => __('«Später bestücken» blockiert Fertig und Test nicht. Beim Fertigstellen wird jede offene Position nachbestückt oder als «nicht im Lieferumfang» vermerkt.', 'taxmod-manufacturing')], $formHtml];
+        return [['label' => __('Later fitting', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . $items . '</ul>' . $buttons,
+            'hint' => __('«Fit later» does not block Done and Test. On finishing, every open position is fitted later or noted as «not included».', 'taxmod-manufacturing')], $formHtml];
     }
 
     /**
      * D-1653: the question of «Fertiggestellt» — for each position still «später», «Nachbestücken» or «Nicht im Lieferumfang».
-     * Empty when nothing is open. `$required` stays off in a form several actions share: an unanswered required radio there
-     * would block all of them without a word (his report 17.11. 21:56); the service refuses an unanswered one instead.
+     * Empty when nothing is open. Never `required`: an unanswered required radio in a dialog blocks the submit without a word
+     * (his report 17.11. 21:56, E23 at «Bestanden» of a row); the service refuses an unanswered one and names its positions.
      */
-    public function choices(BuildOrder $order, string $form, bool $required = true): string
+    public function choices(BuildOrder $order, string $form): string
     {
         // One read per order, however many dialogs ask (CD-7: the test list draws one per board).
         $this->open[$order->id] ??= $this->service->openLater($order);
@@ -177,14 +177,14 @@ final class LaterSection
             // Inside the dialog's own form no `form` attribute: an empty one would tie the radio to no form at all (the drawer
             // leaves an empty attribute out).
             $rows[] = ['<strong>' . esc_html($o['ref'] === '' ? '#' . $o['position'] : $o['ref']) . '</strong> ' . esc_html($names[$o['thing']] ?? '#' . $o['thing']),
-                ListPage::field(InputKind::Choice, $name, '', ['form' => $form, 'required' => $required, 'choices' => [
-                    'refill' => __('Nachbestücken', 'taxmod-manufacturing'),
-                    'omit'   => __('Nicht im Lieferumfang', 'taxmod-manufacturing'),
+                ListPage::field(InputKind::Choice, $name, '', ['form' => $form, 'choices' => [
+                    'refill' => __('Fit later now', 'taxmod-manufacturing'),
+                    'omit'   => __('Not included', 'taxmod-manufacturing'),
                 ]])];
         }
 
-        return '<p><strong>' . esc_html__('Offene Positionen', 'taxmod-manufacturing') . '</strong></p>' . Table::plain([], $rows, '', 'taxmod-mf-later-choices')
-            . '<p class="description">' . esc_html__('«Nachbestücken» bucht das Teil für die fertigen Stücke. «Nicht im Lieferumfang» kommt als Vermerk an den Auftrag und in den Verkaufstext; «← Zurück in Test» nimmt ihn zurück.', 'taxmod-manufacturing') . '</p>';
+        return '<p><strong>' . esc_html__('Open positions', 'taxmod-manufacturing') . '</strong></p>' . Table::plain([], $rows, '', 'taxmod-mf-later-choices')
+            . '<p class="description">' . esc_html__('«Fit later now» books the part for the finished pieces. «Not included» goes as a note onto the order and into the sales text; «← Back to test» takes it back.', 'taxmod-manufacturing') . '</p>';
     }
 
     /**

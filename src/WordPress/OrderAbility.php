@@ -31,7 +31,7 @@ final class OrderAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Build order (Fertigung)', 'taxmod-manufacturing'),
-            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box, title, optional revisions, kit), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
+            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box — left out: the only box of the project —, title, optional revisions, kit; starts in Bereitstellung while the setting «Planung überspringen» is on), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'       => 'object',
@@ -79,7 +79,13 @@ final class OrderAbility
             return $this->guarded(fn (): array => $this->read(absint($input['order'] ?? 0)));
         }
 
-        $work = fn (): mixed => $this->guarded(fn (): array => $this->step($action, $input));
+        $work = fn (): mixed => $this->guarded(function () use ($action, $input): array {
+            $answer = $this->step($action, $input);
+            // Stefan 2026-12-18: a step set here takes the order's running clocks along, as on the page.
+            (new ManufacturingService())->followTimes([absint($input['order'] ?? 0)]);
+
+            return $answer;
+        });
         $work = static fn (): mixed => class_exists(\TaxmodStock\WordPress\Plugin::class) && method_exists(\TaxmodStock\WordPress\Plugin::class, 'booking')
             ? \TaxmodStock\WordPress\Plugin::booking($work)
             : $work();
@@ -121,14 +127,22 @@ final class OrderAbility
         }
 
         if ($action !== 'create' && $order <= 0) {
-            throw new \InvalidArgumentException(__('order fehlt.', 'taxmod-manufacturing'));
+            throw new \InvalidArgumentException(__('order missing.', 'taxmod-manufacturing'));
         }
 
         switch ($action) {
             case 'create':
-                $box   = absint($input['box'] ?? 0);
+                $project = absint($input['project'] ?? 0);
+                $box     = absint($input['box'] ?? 0);
+
+                // e2e 14.12. (D-1766): without a box named, the project's only box, as the dialog fills it in.
+                if ($box === 0 && ! array_key_exists('box', $input)) {
+                    $boxes = $service->boxesOf($project);
+                    $box   = count($boxes) === 1 ? (int) array_key_first($boxes) : 0;
+                }
+
                 $order = $service->create(
-                    absint($input['project'] ?? 0),
+                    $project,
                     trim((string) ($input['count'] ?? '1')),
                     $box > 0 ? $box : null,
                     trim((string) ($input['title'] ?? '')),
@@ -184,7 +198,7 @@ final class OrderAbility
                 $service->reserve($order, self::reserveLines((array) ($input['lines'] ?? [])), $today);
                 break;
             default:
-                throw new \InvalidArgumentException(sprintf(/* translators: %s: action */ __('Unbekannte Aktion %s.', 'taxmod-manufacturing'), $action));
+                throw new \InvalidArgumentException(sprintf(/* translators: %s: action */ __('Unknown action %s.', 'taxmod-manufacturing'), $action));
         }
 
         return ['action' => $action, 'act' => $act ?: null] + $this->read($order);
@@ -197,7 +211,7 @@ final class OrderAbility
     private static function reserveLines(array $lines): array
     {
         return \TaxmodManufacturing\Core\ReserveLines::of($lines)
-            ?? throw new \InvalidArgumentException(__('lines: jede Zeile braucht thing, place und quantity > 0.', 'taxmod-manufacturing'));
+            ?? throw new \InvalidArgumentException(__('lines: each line needs thing, place and quantity > 0.', 'taxmod-manufacturing'));
     }
 
     /** D-1301: the parts still missing, counted as the page counts them before «In Fertigung». */

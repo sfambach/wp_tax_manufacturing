@@ -79,11 +79,17 @@ final class StagingSection
         // D-1652: a material only open positions need is «später», not «nicht mehr nötig» or «fehlt».
         $this->later  = [];
         $this->picks  = [];
+        $this->boards = [];
 
         foreach ($demand as $assembly => $rows) {
             foreach ($rows as $row) {
                 if ($row['later'] ?? false) {
                     $this->later[$row['thing']] = true;
+                }
+
+                // e2e 13.12.: the bare board (position 0) stays the first line.
+                if ($row['position'] === 0) {
+                    $this->boards[] = $row['thing'];
                 }
 
                 // D-1652 (Live-Check 100, 87247): «Später bestücken» is marked in «Bereitstellung» too, per material row.
@@ -137,6 +143,7 @@ final class StagingSection
             $away[$thing] = $others + ($away[$thing] ?? []);
         }
         $taken   = $this->taken($order, $demand, $lines, $take);
+        $lines   = Staging::coverByTaken($lines, $taken);
         $cutList = array_merge([], ...array_values($cuts));
         $ids     = [];
 
@@ -188,9 +195,13 @@ final class StagingSection
         $this->units = $this->service->unitsOf(array_values(array_unique(array_filter($ids))));
         $rows      = [];
 
+        // D-1762: in the order parts are fitted (Bestückregeln); a strip piece counts as the parts list's material it is cut for.
+        $lines = \TaxmodManufacturing\Core\AssemblyOrder::sort($lines, fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'],
+            ...[...$this->service->assemblyOrder(array_map(fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'], $lines)), $this->boards]);
+
         foreach ($lines as $band => $line) {
             $from   = count($rows);
-            $rows[] = $this->materialRow($order, $line, $labels, $refs[$line['thing']] ?? [], $first[$line['thing']] ?? 0, $base);
+            $rows[] = $this->materialRow($order, $line, $labels, $first[$line['thing']] ?? 0, $base);
 
             foreach ([...$line['sources'], ...($taken[$line['thing']] ?? [])] as $source) {
                 $rows[] = $this->sourceRow($order, $source, $labels, $piece[$line['thing']] ?? 0, $line['thing'], $pieces[$line['thing']] ?? []);
@@ -201,14 +212,14 @@ final class StagingSection
                 $key    = $line['thing'] . ':' . $source['lot'];
                 $rows[] = [
                     ListPage::field(InputKind::Tick, 'selected[]', 'cut:' . $key, ['form' => self::FORM]),
-                    '<span class="taxmod-mf-source">' . esc_html($this->cutText($source, $labels[$source['thing']] ?? '#' . $source['thing'])) . '</span>',
+                    '<span class="taxmod-mf-source">' . $this->cutText($source, $this->part((int) $source['thing'], $labels, $order, true), $this->lot((int) $source['thing'], (int) $source['lot'])) . '</span>',
                     $this->where((int) $source['place'], $labels),
                     '', '', '', '',
                     esc_html($this->count($source['left'])),
                     $this->quantity('cutqty[' . $key . ']', $this->stored(\TaxmodManufacturing\Core\Staging::cutDefault((float) ($needs[$line['thing']] ?? 0.0), (int) ($source['gives'] ?? 0))),
                         ($piece[$line['thing']] ?? 0) > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$line['thing']] ?? '')),
-                    $this->status('free', ($source['whole'] ?? false) ? __('Einzelleisten', 'taxmod-manufacturing') : __('ablängen', 'taxmod-manufacturing')),
-                    $this->rowAction(self::PICK, 'cut:' . $key, ListPage::ICON_TRANSFER, ($source['whole'] ?? false) ? __('Einzelleisten für die Position reservieren', 'taxmod-manufacturing') : __('Ablängen und ins Gebinde umbuchen', 'taxmod-manufacturing'))
+                    $this->status('free', ($source['whole'] ?? false) ? __('Single strips', 'taxmod-manufacturing') : __('cut to length', 'taxmod-manufacturing')),
+                    $this->rowAction(self::PICK, 'cut:' . $key, ListPage::ICON_TRANSFER, ($source['whole'] ?? false) ? __('Reserve single strips for the position', 'taxmod-manufacturing') : __('Cut to length and transfer into the container', 'taxmod-manufacturing'))
                         . $this->splitLink((int) $source['thing'], (int) $source['lot'], (int) $source['place']),
                 ];
             }
@@ -223,6 +234,12 @@ final class StagingSection
                 }
             }
 
+            // Stefan 13.12. «Spalte für die Bezeichnungen auf der Platine … ganz vorne»: R1, R2 … in their own first column,
+            // on the material's row only; its places below leave it empty.
+            for ($i = $from; $i < count($rows); $i++) {
+                array_splice($rows[$i], 1, 0, [$i === $from ? $this->designators($refs[$line['thing']] ?? []) : '']);
+            }
+
             // Stefan 20.11. 20:57 «die Bestandszeilen immer in der gleichen Farbe wie die Position»: the stripes go per material
             // with its places, not per row; every other group carries the band mark the stylesheet colours.
             for ($i = $from; $band % 2 === 1 && $i < count($rows); $i++) {
@@ -231,17 +248,20 @@ final class StagingSection
         }
 
         $num     = \Taxmod\WordPress\Draw\GridMarkup::NUMBER;
+        // e2e 13.12. (0.0.221, 1338 px: 672 px frame): the headers break at fixed syllables (soft hyphens in the text) — the test
+        // browser has no hyphenation dictionary, so `hyphens: auto` left whole words and the table kept 874 px.
         $columns = [
             [''],
+            [__("Fit\u{AD}ting", 'taxmod-manufacturing')],
             // Stefan 20.11. 23:29 «eine eigene Spalte für Platz»: the material and where it lies, each in its own column.
-            [__('Material', 'taxmod-manufacturing')],
-            [__('Lagerort', 'taxmod-manufacturing')],
-            [__('Bedarf', 'taxmod-manufacturing'), $num],
-            [__('Im Gebinde', 'taxmod-manufacturing'), $num],
-            [__('Reserviert', 'taxmod-manufacturing'), $num],
-            [__('Fehlt', 'taxmod-manufacturing'), $num],
-            [__('Bestand am Ort', 'taxmod-manufacturing'), $num],
-            [__('Menge', 'taxmod-manufacturing')],
+            [__("Mate\u{AD}rial", 'taxmod-manufacturing')],
+            [__("Storage\u{AD} place", 'taxmod-manufacturing')],
+            [__('Demand', 'taxmod-manufacturing'), $num],
+            [__("In con\u{AD}tainer", 'taxmod-manufacturing'), $num],
+            [__("Re\u{AD}served", 'taxmod-manufacturing'), $num],
+            [__('Missing', 'taxmod-manufacturing'), $num],
+            [__("Stock at\u{AD} place", 'taxmod-manufacturing'), $num],
+            [__('Quantity', 'taxmod-manufacturing')],
             [__('Status', 'taxmod-manufacturing')],
             [''],
         ];
@@ -251,14 +271,14 @@ final class StagingSection
         wp_enqueue_style('taxmod-mf-page', $this->asset('assets/manufacturing.css'), [], $this->version());
 
         return '<div class="taxmod-mf-pick">'
-            . '<h3 class="taxmod-mf-printonly">' . esc_html(sprintf(__('Pickliste · %s', 'taxmod-manufacturing'), $order->label)) . '</h3>'
+            . '<h3 class="taxmod-mf-printonly">' . esc_html(sprintf(__('Pick list · %s', 'taxmod-manufacturing'), $order->label)) . '</h3>'
             . '<div class="taxmod-mf-noprint">' . $this->bar($order, $lines, $labels, $canPick, $canPick ? $this->round($order, $demand, $labels) : '') . '</div>'
-            . ($canPick ? '' : '<p class="description">' . esc_html__('Das Lager liefert die Lagerorte und das Umbuchen noch nicht; die Liste zeigt nur, was fehlt.', 'taxmod-manufacturing') . '</p>')
+            . ($canPick ? '' : '<p class="description">' . esc_html__('The stock does not deliver the storage places and transfers yet; the list only shows what is missing.', 'taxmod-manufacturing') . '</p>')
             // Live-Check 38 (1137 px, 85724): the table was 1058 px wide in 701 px; it scrolls in its own frame and the row
             // buttons stay pinned at the right edge, so «Zuweisen» and «Umbuchen» are always in sight.
             . '<div class="taxmod-mf-staging-frame">' . Table::plain($columns, $rows, '', 'taxmod-mf-staging') . '</div>'
             . ($canPick ? $this->cutting($lines, $pieces, $labels) : '')
-            . '<p class="description taxmod-mf-noprint">' . esc_html__('Je Material: Bedarf = Stück × Menge je Stück, noch nicht verbaut. Fehlt = Bedarf − im Gebinde − reserviert. Darunter die Lagerorte: Zeilen anhaken, Aktion wählen, ausführen. «Menge» ist, was die Aktion nimmt; reservierte Mengen ändert man über «Reservierung aufheben» und neu reservieren.', 'taxmod-manufacturing') . '</p>'
+            . '<p class="description taxmod-mf-noprint">' . esc_html__('Per material: demand = pieces × quantity per piece, not yet built in. Missing = demand − in container − reserved. Below, the storage places: tick rows, choose an action, run it. «Quantity» is what the action takes; reserved quantities are changed via «Lift reservation» and reserving again.', 'taxmod-manufacturing') . '</p>'
             . '</div>';
     }
 
@@ -272,7 +292,7 @@ final class StagingSection
     private function bar(BuildOrder $order, array $lines, array $labels, bool $canPick, string $round = ''): string
     {
         // Nacht-Review 12.12. (fertigung-b 34): the printer icon of the building blocks beside the word.
-        $print = ListPage::button(__('Drucken', 'taxmod-manufacturing'), attributes: ['type' => 'button', 'data-taxmod-mf-print' => '', 'title' => __('Pickliste drucken', 'taxmod-manufacturing')], icon: ListPage::ICON_PRINT);
+        $print = ListPage::button(__('Print', 'taxmod-manufacturing'), attributes: ['type' => 'button', 'data-taxmod-mf-print' => '', 'title' => __('Print pick list', 'taxmod-manufacturing')], icon: ListPage::ICON_PRINT);
 
         if (! $canPick) {
             return Bar::buttons([$print]);
@@ -294,9 +314,9 @@ final class StagingSection
         $reorder = $list !== '' && $this->service->canReorder()
             ? '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
                 . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'tab' => $this->tab])
-                . ListPage::dialogAction('taxmod-mf-reorder-' . $order->id, __('Fehlendes nachbestellen', 'taxmod-manufacturing'), sprintf(__('Fehlendes nachbestellen: %s', 'taxmod-manufacturing'), $order->label),
-                    '<p>' . esc_html__('Was an keinem Lagerort liegt, kommt als neuer Bedarf in den Einkauf. Packungsgröße und Händler wählst du dort.', 'taxmod-manufacturing') . '</p><ul>' . $list . '</ul>',
-                    'do', 'reorder', __('Bedarf anlegen', 'taxmod-manufacturing'))
+                . ListPage::dialogAction('taxmod-mf-reorder-' . $order->id, __('Reorder missing items', 'taxmod-manufacturing'), sprintf(__('Reorder missing items: %s', 'taxmod-manufacturing'), $order->label),
+                    '<p>' . esc_html__('Whatever lies at no storage place goes into purchasing as new demand. You choose pack size and supplier there.', 'taxmod-manufacturing') . '</p><ul>' . $list . '</ul>',
+                    'do', 'reorder', __('Create demand', 'taxmod-manufacturing'))
                 . '</form>'
             : '';
 
@@ -306,16 +326,16 @@ final class StagingSection
         $rows      = count($lines);
 
         return Bar::bulk(self::FORM, $this->nonce, array_filter([
-            self::PICK    => __('Ins Gebinde umbuchen', 'taxmod-manufacturing'),
-            self::RESERVE => $reserving ? __('Reservieren', 'taxmod-manufacturing') : '',
-            self::RELEASE => $releasing ? __('Reservierung aufheben', 'taxmod-manufacturing') : '',
-            LaterSection::DEFER  => $this->service->canDefer() ? __('Später bestücken', 'taxmod-manufacturing') : '',
-            LaterSection::REFILL => $this->service->canDefer() ? __('Doch jetzt bestücken', 'taxmod-manufacturing') : '',
+            self::PICK    => __('Transfer into the container', 'taxmod-manufacturing'),
+            self::RESERVE => $reserving ? __('Reserve', 'taxmod-manufacturing') : '',
+            self::RELEASE => $releasing ? __('Lift reservation', 'taxmod-manufacturing') : '',
+            LaterSection::DEFER  => $this->service->canDefer() ? __('Fit later', 'taxmod-manufacturing') : '',
+            LaterSection::REFILL => $this->service->canDefer() ? __('Fit now after all', 'taxmod-manufacturing') : '',
             // D-1737: the way back for the ticked rows of an alternative.
-            self::FORGET  => $this->service->canRemember() ? __('Nicht mehr als Alternative führen', 'taxmod-manufacturing') : '',
+            self::FORGET  => $this->service->canRemember() ? __('No longer keep as alternative', 'taxmod-manufacturing') : '',
             // Stefan 10.12.: «Bedarf anmelden» taken back for the ticked materials while nothing is ordered yet.
-            self::WITHDRAW => $this->service->canWithdraw() ? __('Bedarf zurücknehmen', 'taxmod-manufacturing') : '',
-        ]), sprintf(_n('%d Material', '%d Materialien', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
+            self::WITHDRAW => $this->service->canWithdraw() ? __('Withdraw demand', 'taxmod-manufacturing') : '',
+        ]), sprintf(_n('%d material', '%d materials', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], self::FORM);
     }
 
@@ -335,6 +355,9 @@ final class StagingSection
     /** @var array<int, array{now?: list<string>, later?: list<string>}> material → its positions as `assembly:position` */
     private array $picks = [];
 
+    /** @var list<int> e2e 13.12.: the bare boards' materials, always the first lines */
+    private array $boards = [];
+
     /** @var array<int, array{announced: float, drafted: float, ordered: float}> Stefan 07.12.: thing → what purchasing holds for the order */
     private array $supply = [];
 
@@ -350,29 +373,35 @@ final class StagingSection
             if ($pieces > 0.0) {
                 // Nacht-Review 12.12. (fertigung-b 15): the other order is a reference, so it opens its page.
                 /* translators: 1: pieces, 2: the order they are given to (a link) */
-                $parts[] = sprintf(esc_html__('%1$s für Auftrag %2$s', 'taxmod-manufacturing'), esc_html($this->count($pieces)), OrdersPage::linkTo((new OrdersPage($this->service))->url(['auftrag' => (int) $other]), (string) $other));
+                $parts[] = sprintf(esc_html__('%1$s for order %2$s', 'taxmod-manufacturing'), esc_html($this->count($pieces)), OrdersPage::linkTo((new OrdersPage($this->service))->url(['auftrag' => (int) $other]), (string) $other));
             }
         }
 
-        return $parts === [] ? '' : '<br><span class="description">' . sprintf(esc_html__('im Gebinde, aber zugewiesen: %s', 'taxmod-manufacturing'), implode(', ', $parts)) . '</span>';
+        return $parts === [] ? '' : '<br><span class="description">' . sprintf(esc_html__('in the container, but assigned: %s', 'taxmod-manufacturing'), implode(', ', $parts)) . '</span>';
     }
 
-    private function materialRow(BuildOrder $order, array $line, array $labels, array $refs, int $position, array $base): array
+    /** @param list<string> $refs the material's reference designators (R1, R2 …) */
+    private function designators(array $refs): string
+    {
+        return $refs === [] ? '' : '<span class="taxmod-mf-refs">' . esc_html(implode(', ', $refs)) . '</span>';
+    }
+
+    private function materialRow(BuildOrder $order, array $line, array $labels, int $position, array $base): array
     {
         $covered = $line['missing'] <= 1e-9;
         $status  = $line['needed'] <= 0.0
-            ? $this->status('info', isset($this->later[$line['thing']]) ? __('später bestücken', 'taxmod-manufacturing') : __('nicht mehr nötig', 'taxmod-manufacturing'))
-            : ($covered ? $this->status('ok', __('abgedeckt', 'taxmod-manufacturing')) : $this->supplyStatus($line['thing'], $line['missing']));
+            ? $this->status('info', isset($this->later[$line['thing']]) ? __('fit later', 'taxmod-manufacturing') : __('no longer needed', 'taxmod-manufacturing'))
+            : ($covered ? $this->status('ok', __('covered', 'taxmod-manufacturing')) : $this->supplyStatus($line['thing'], $line['missing']));
 
         return [
             $this->deferTick($line['thing']),
             // Live-Check 37 (1137 px): the note why the box lacks it stands under the material, where text wraps; in the number
             // column it widened the table past the screen and pushed the row buttons out of sight.
-            '<strong>' . $this->part($this->bomPieces[$line['thing']] ?? $line['thing'], $labels, $order) . '</strong>' . ($refs === [] ? '' : ' <span class="description">' . esc_html(implode(', ', $refs)) . '</span>')
+            '<strong>' . $this->part($this->bomPieces[$line['thing']] ?? $line['thing'], $labels, $order) . '</strong>'
                 . $this->fromStrip($line['thing'], $labels, $order)
                 . (isset($this->alternativeOf[$line['thing']]) ? '<br><span class="description">' . sprintf(
                     /* translators: %s: the parts list's material */
-                    esc_html__('Alternative zu %s', 'taxmod-manufacturing'),
+                    esc_html__('Alternative to %s', 'taxmod-manufacturing'),
                     $this->part($this->alternativeOf[$line['thing']], $labels, $order)
                 ) . '</span>' : '')
                 . ($line['missing'] > 1e-9 ? $this->takenBy($line['thing']) : ''),
@@ -385,10 +414,43 @@ final class StagingSection
             '',
             $status,
             $this->announce($order, $line['thing'], $line['missing'], $labels) . $this->chooser($order, $line['thing'], $position, $labels, $line['missing'], $base) . $this->deferForm($order, $line['thing'])
+                . $this->waysBack($line)
                 . (isset($this->alternativeOf[$line['thing']]) && $this->service->canRemember()
-                    ? ' ' . $this->rowAction(self::FORGET, $this->alternativeOf[$line['thing']] . ':' . $line['thing'], ListPage::ICON_UNDO, __('Nicht mehr als Alternative führen', 'taxmod-manufacturing'))
+                    ? ' ' . $this->rowAction(self::FORGET, $this->alternativeOf[$line['thing']] . ':' . $line['thing'], ListPage::ICON_UNDO, __('No longer keep as alternative', 'taxmod-manufacturing'))
                     : ''),
         ];
+    }
+
+    /**
+     * F56, Stefan 19.12. «ein Button in der Fertigung, hinter jeder Position, die schon abgedeckt ist; vorher braucht es den Button
+     * nicht»: the material row's ways back once something covers it — «Bedarf zurücknehmen» while registered or in a supplier's
+     * draft (D-1611), «Reservierung aufheben» for every reservation of the material (in the container or at its place).
+     *
+     * @param array{thing: int, sources: list<array{kind: string, thing: int, place: ?int, line: int}>} $line
+     */
+    private function waysBack(array $line): string
+    {
+        $stages = $this->supply[$line['thing']] ?? ['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 0.0];
+        $out    = '';
+
+        if ($stages['announced'] + $stages['drafted'] > 1e-9 && $this->service->canWithdraw()) {
+            $out .= ' ' . $this->rowAction(self::WITHDRAW, (string) $line['thing'], ListPage::ICON_UNDO, __('Withdraw demand: registered and in order, as long as not ordered', 'taxmod-manufacturing'),
+                __('Withdraw demand? The position is removed from the demand and from supplier drafts, together with the item no. and quantity entered there. «Register demand» creates it again.', 'taxmod-manufacturing'));
+        }
+
+        $keys = [];
+
+        foreach ($line['sources'] as $source) {
+            if (($source['kind'] === 'reserved' || $source['kind'] === 'reserved_box') && $source['line'] > 0) {
+                $keys[] = 'res:' . $source['line'] . ':' . $source['thing'] . ':' . (int) $source['place'];
+            }
+        }
+
+        if ($keys !== [] && $this->service->canRelease()) {
+            $out .= ' ' . $this->rowAction(self::RELEASE, implode(',', array_unique($keys)), 'unlock', __('Lift every reservation of this material', 'taxmod-manufacturing'));
+        }
+
+        return $out;
     }
 
     /** Stefan 07.12.: what purchasing holds for the order of this material — announced, in a supplier's draft, ordered. */
@@ -417,21 +479,21 @@ final class StagingSection
         $out    = [];
 
         if ($stages['ordered'] > 1e-9) {
-            $out[] = $chip('info', sprintf(__('bestellt %s', 'taxmod-manufacturing'), $this->count($stages['ordered'])), 'bestellt');
+            $out[] = $chip('info', sprintf(__('ordered %s', 'taxmod-manufacturing'), $this->count($stages['ordered'])), 'bestellt');
         }
 
         if ($stages['drafted'] > 1e-9) {
-            $out[] = $chip('info', sprintf(__('in Bestellung %s', 'taxmod-manufacturing'), $this->count($stages['drafted'])), 'bestellen');
+            $out[] = $chip('info', sprintf(__('in order %s', 'taxmod-manufacturing'), $this->count($stages['drafted'])), 'bestellen');
         }
 
         if ($stages['announced'] > 1e-9) {
-            $out[] = $chip('info', sprintf(__('angemeldet %s', 'taxmod-manufacturing'), $this->count($stages['announced'])), 'bedarf');
+            $out[] = $chip('info', sprintf(__('registered %s', 'taxmod-manufacturing'), $this->count($stages['announced'])), 'bedarf');
         }
 
         $open = $missing - $this->held($thing);
 
         if ($open > 1e-9) {
-            $out[] = $this->status('warn', sprintf(__('fehlt %s', 'taxmod-manufacturing'), $this->count($open)));
+            $out[] = $this->status('warn', sprintf(__('missing %s', 'taxmod-manufacturing'), $this->count($open)));
         }
 
         return implode('<br>', $out);
@@ -454,7 +516,7 @@ final class StagingSection
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-inline">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
             . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'tab' => $this->tab, 'do' => 'reorder', 'thing' => (string) $thing])
             /* translators: 1: quantity, 2: material */
-            . ListPage::iconButton('cart', sprintf(__('Bedarf anmelden: %1$s × %2$s', 'taxmod-manufacturing'), $this->count($open), $labels[$thing] ?? '#' . $thing), '', '', '', '', primary: true)
+            . ListPage::iconButton('cart', sprintf(__('Register demand: %1$s × %2$s', 'taxmod-manufacturing'), $this->count($open), $labels[$thing] ?? '#' . $thing), '', '', '', '', primary: true)
             . '</form>';
     }
 
@@ -471,8 +533,8 @@ final class StagingSection
         $now   = $this->picks[$thing]['now'] ?? [];
         $later = $this->picks[$thing]['later'] ?? [];
         [$picks, $action, $icon, $label] = $now !== []
-            ? [$now, LaterSection::DEFER, 'clock', __('Später bestücken: blockiert Fertig und Test nicht, fehlt nicht mehr', 'taxmod-manufacturing')]
-            : [$later, LaterSection::REFILL, 'undo', __('Doch jetzt bestücken', 'taxmod-manufacturing')];
+            ? [$now, LaterSection::DEFER, 'clock', __('Fit later: does not block Done and Test, no longer missing', 'taxmod-manufacturing')]
+            : [$later, LaterSection::REFILL, 'undo', __('Fit now after all', 'taxmod-manufacturing')];
 
         if ($picks === []) {
             return '';
@@ -548,25 +610,25 @@ final class StagingSection
         // D-1737: a source of an alternative names the parts list's material it stands for; its way back is on the row and in the bulk choice.
         $altOf = $source['thing'] !== $material && in_array($source['thing'], $this->allowed[$material] ?? [], true) ? $material
             : ($source['thing'] === $material ? ($this->alternativeOf[$material] ?? 0) : 0);
-        $name  = $source['thing'] !== $material ? $this->part($source['thing'], $labels, $order) . ' ' . ($altOf > 0 ? esc_html__('(Alternative)', 'taxmod-manufacturing') : esc_html__('(Ersatz)', 'taxmod-manufacturing')) : '';
+        $name  = $source['thing'] !== $material ? $this->part($source['thing'], $labels, $order, true) . ' ' . ($altOf > 0 ? esc_html__('(alternative)', 'taxmod-manufacturing') : esc_html__('(replacement)', 'taxmod-manufacturing')) : '';
         $forget = $altOf > 0 && $this->service->canRemember() && $source['kind'] !== 'none'
-            ? ' ' . $this->rowAction(self::FORGET, $altOf . ':' . $source['thing'], ListPage::ICON_UNDO, __('Nicht mehr als Alternative führen', 'taxmod-manufacturing'))
+            ? ' ' . $this->rowAction(self::FORGET, $altOf . ':' . $source['thing'], ListPage::ICON_UNDO, __('No longer keep as alternative', 'taxmod-manufacturing'))
             : '';
 
         if ($source['kind'] === 'none') {
             $stages = $this->supply[$source['thing']] ?? ['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 0.0];
             // Stefan 10.12. «dann sollte das nicht zugewiesen verschwinden und ein wartet auf Lieferung bekommen».
             $status = $this->held($source['thing']) + 1e-9 >= $source['quantity']
-                ? $this->status('info', __('wartet auf Lieferung', 'taxmod-manufacturing'))
-                : $this->status('warn', __('nicht zugewiesen', 'taxmod-manufacturing'));
+                ? $this->status('info', __('awaiting delivery', 'taxmod-manufacturing'))
+                : $this->status('warn', __('not assigned', 'taxmod-manufacturing'));
             // Stefan 10.12.: the way back of «Bedarf anmelden» while it is only announced or in a draft (D-1611).
             $back   = $stages['announced'] + $stages['drafted'] > 1e-9 && $this->service->canWithdraw();
 
             return [$back ? ListPage::field(InputKind::Tick, 'selected[]', self::NEED . $source['thing'], ['form' => self::FORM]) : '', '',
-                '<span class="taxmod-mf-source">' . esc_html__('an keinem Lagerort', 'taxmod-manufacturing') . '</span>', '', '', '', '', '',
+                '<span class="taxmod-mf-source">' . esc_html__('at no storage place', 'taxmod-manufacturing') . '</span>', '', '', '', '', '',
                 esc_html($this->count($source['quantity'])), $status,
-                $back ? $this->rowAction(self::WITHDRAW, (string) $source['thing'], ListPage::ICON_UNDO, __('Bedarf zurücknehmen: angemeldet und in Bestellung, solange nicht bestellt', 'taxmod-manufacturing'),
-                    __('Bedarf zurücknehmen? Die Position wird aus dem Bedarf und aus Händler-Entwürfen entfernt, samt dort eingetragener Art.-Nr. und Menge. «Bedarf anmelden» legt sie neu an.', 'taxmod-manufacturing')) : ''];
+                $back ? $this->rowAction(self::WITHDRAW, (string) $source['thing'], ListPage::ICON_UNDO, __('Withdraw demand: registered and in order, as long as not ordered', 'taxmod-manufacturing'),
+                    __('Withdraw demand? The position is removed from the demand and from supplier drafts, together with the item no. and quantity entered there. «Register demand» creates it again.', 'taxmod-manufacturing')) : ''];
         }
 
         $held = $source['kind'] === 'reserved' || $source['kind'] === 'reserved_box';
@@ -591,21 +653,29 @@ final class StagingSection
                 . ($source['position'] > 0 ? '<input type="hidden" form="' . self::FORM . '" name="position[' . esc_attr($key) . ']" value="' . esc_attr((string) $source['position']) . '">' : '')
                 . ($forget !== '' ? '<input type="hidden" form="' . self::FORM . '" name="altof[' . esc_attr($key) . ']" value="' . esc_attr((string) $altOf) . '">' : ''),
             match ($source['kind']) {
-                'reserved'     => $this->status('ok', __('reserviert', 'taxmod-manufacturing')),
-                'reserved_box' => $this->status('ok', __('reserviert, im Gebinde', 'taxmod-manufacturing')),
+                'reserved'     => $this->status('ok', __('reserved', 'taxmod-manufacturing')),
+                'reserved_box' => $this->status('ok', __('reserved, in the container', 'taxmod-manufacturing')),
                 // D-1601: another project's box — it can be booked over, it is not reserved for this order.
-                'foreign'      => $this->status('info', __('anderes Projekt, nur umbuchen', 'taxmod-manufacturing')),
-                default        => $this->status('info', __('frei', 'taxmod-manufacturing')),
+                'foreign'      => $this->status('info', __('other project, transfer only', 'taxmod-manufacturing')),
+                default        => $this->status('info', (int) $source['place'] === (int) $order->box ? __('free, in the container', 'taxmod-manufacturing') : __('free', 'taxmod-manufacturing')),
             },
             // Stefan 20.11. 20:39: «da ist dann kein Button, was man machen könnte» — per found place: take it for the order
             // (a reservation, it stays where it lies) or take it and book it into the box; the bulk choice keeps doing both for many.
             match ($source['kind']) {
-                'free'     => ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reservieren (bleibt am Lagerort)', 'taxmod-manufacturing')) . ' ' : '')
-                    . $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Zuweisen und ins Gebinde umbuchen', 'taxmod-manufacturing')),
-                'foreign'  => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Aus dem anderen Projekt ins Gebinde umbuchen', 'taxmod-manufacturing')),
+                // Stefan 19.12. «taster ist im gebinde aber er will immer noch umbuchen?»: free stock in the order's own box is
+                // only reserved, never transferred into the box it already lies in.
+                'free'     => (int) $source['place'] === (int) $order->box
+                    ? ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reserve (already in the container)', 'taxmod-manufacturing')) : '')
+                    : ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reserve (stays at the storage place)', 'taxmod-manufacturing')) . ' ' : '')
+                    . $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Assign and transfer into the container', 'taxmod-manufacturing')),
+                'foreign'  => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Transfer from the other project into the container', 'taxmod-manufacturing')),
                 // Stefan 30.11. 19:29 «reservierung entfernen für positionen die nicht im gebinde sind fehlt».
-                'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Ins Gebinde umbuchen', 'taxmod-manufacturing'))
-                    . ($this->service->canRelease() ? ' ' . $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Reservierung aufheben', 'taxmod-manufacturing')) : ''),
+                'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Transfer into the container', 'taxmod-manufacturing'))
+                    . ($this->service->canRelease() ? ' ' . $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Lift reservation', 'taxmod-manufacturing')) : ''),
+                // F56: a reservation in the container has its way back on the row as well.
+                // Stefan 19.12. «dann sollte der Umbuchen-Button zu sehen sein»: out of the container again, in the stock.
+                'reserved_box' => ($this->service->canRelease() ? $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Lift reservation', 'taxmod-manufacturing')) : '')
+                    . (($move = $this->service->transferUrl($source['thing'])) === null ? '' : ' ' . ListPage::iconLink(ListPage::ICON_TRANSFER, __('Transfer out of the container (in the stock)', 'taxmod-manufacturing'), $move)),
                 default    => '',
             } . $forget,
         ];
@@ -681,29 +751,29 @@ final class StagingSection
     private function substituteRow(BuildOrder $order, int $thing, int $place, float $there, float $missing, int $position, array $labels, ?array $deviation = null, int $for = 0): array
     {
         $key   = $thing . ':' . $place;
-        $where = $place === (int) $order->box ? esc_html__('im Gebinde', 'taxmod-manufacturing') : $this->where($place, $labels);
+        $where = $place === (int) $order->box ? esc_html__('in the container', 'taxmod-manufacturing') : $this->where($place, $labels);
         // D-1737: an alternative the parts list names is no stand-in; it says so and can be forgotten, a stand-in remembered.
         $named = $for > 0 && in_array($thing, $this->allowed[$for] ?? [], true);
         // D-1619 F2, Stefan 01.12. «Vorschlag ja … muss am Ende der Benutzer entscheiden»: a near stand-in says how it differs.
-        $mark  = $named ? esc_html__('(Alternative)', 'taxmod-manufacturing') : ($deviation === null || $deviation['have'] === '' ? esc_html__('(Ersatz)', 'taxmod-manufacturing')
+        $mark  = $named ? esc_html__('(alternative)', 'taxmod-manufacturing') : ($deviation === null || $deviation['have'] === '' ? esc_html__('(replacement)', 'taxmod-manufacturing')
             /* translators: 1: the stand-in's value, 2: the missing material's value, e.g. «250 mA statt 200 mA» */
-            : esc_html(sprintf(__('(Ersatz: %1$s statt %2$s)', 'taxmod-manufacturing'), $deviation['have'], $deviation['want'])));
+            : esc_html(sprintf(__('(replacement: %1$s instead of %2$s)', 'taxmod-manufacturing'), $deviation['have'], $deviation['want'])));
         $alt   = $for > 0 && $this->service->canRemember()
             ? ($named
-                ? $this->rowAction(self::FORGET, $for . ':' . $thing, ListPage::ICON_UNDO, __('Nicht mehr als Alternative führen', 'taxmod-manufacturing'))
-                : $this->rowAction(self::REMEMBER, $for . ':' . $thing, 'star-empty', __('Als Alternative merken: an allen Positionen mit diesem Material erlaubt', 'taxmod-manufacturing')))
+                ? $this->rowAction(self::FORGET, $for . ':' . $thing, ListPage::ICON_UNDO, __('No longer keep as alternative', 'taxmod-manufacturing'))
+                : $this->rowAction(self::REMEMBER, $for . ':' . $thing, 'star-empty', __('Note as alternative: allowed at all positions with this material', 'taxmod-manufacturing')))
             : '';
 
         return [
             '',
-            '<span class="taxmod-mf-source">' . $this->part($thing, $labels, $order) . ' ' . $mark . '</span>',
+            '<span class="taxmod-mf-source">' . $this->part($thing, $labels, $order, true) . ' ' . $mark . '</span>',
             $where,
             '', '', '', '',
             esc_html($this->count($there)),
             $this->quantity('qty[' . $key . ']', $this->stored(min($missing, $there)), $this->units[$thing] ?? '')
                 . ($position > 0 ? '<input type="hidden" form="' . self::FORM . '" name="position[' . esc_attr($key) . ']" value="' . esc_attr((string) $position) . '">' : ''),
-            $this->status('info', $named ? __('Alternative', 'taxmod-manufacturing') : __('Ersatz möglich', 'taxmod-manufacturing')),
-            $this->rowAction(self::RESERVE, $key, 'paperclip', $named ? __('Alternative zuweisen', 'taxmod-manufacturing') : __('Als Ersatz zuweisen', 'taxmod-manufacturing')) . $alt,
+            $this->status('info', $named ? __('Alternative', 'taxmod-manufacturing') : __('Replacement possible', 'taxmod-manufacturing')),
+            $this->rowAction(self::RESERVE, $key, 'paperclip', $named ? __('Assign alternative', 'taxmod-manufacturing') : __('Assign as replacement', 'taxmod-manufacturing')) . $alt,
         ];
     }
 
@@ -748,9 +818,9 @@ final class StagingSection
             'except'    => $project > 0 ? 0 : (int) $order->box,
             'within'    => $project,
             'quantity'  => max($missing, 0.0),
-            'label'     => __('Bestand hinzufügen', 'taxmod-manufacturing'),
+            'label'     => __('Add stock', 'taxmod-manufacturing'),
             /* translators: %s: the position's material */
-            'title'     => sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$wanted] ?? '#' . $wanted),
+            'title'     => sprintf(__('Add stock: %s', 'taxmod-manufacturing'), $labels[$wanted] ?? '#' . $wanted),
         ]);
 
         $form = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-assign">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
@@ -763,7 +833,7 @@ final class StagingSection
         }
 
         return $form
-            . ListPage::dialogAction($key . '-dialog', __('Bestand hinzufügen', 'taxmod-manufacturing'), sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$wanted] ?? '#' . $wanted), $picker, 'do', 'assign', __('Übernehmen', 'taxmod-manufacturing'),
+            . ListPage::dialogAction($key . '-dialog', __('Add stock', 'taxmod-manufacturing'), sprintf(__('Add stock: %s', 'taxmod-manufacturing'), $labels[$wanted] ?? '#' . $wanted), $picker, 'do', 'assign', __('Apply', 'taxmod-manufacturing'),
                 // D-1539, Stefan 20.11. 21:23 «der Dialog ist zu klein»: the modeller's wide dialog, from 0.2.192 on.
                 ...(version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.192', '>=') ? ['wide' => true] : []))
             . '</form>';
@@ -791,11 +861,11 @@ final class StagingSection
             'except'    => (int) $order->box,
             'within'    => $project,
             'quantity'  => max($missing, 1.0),
-            'label'     => __('Bestand hinzufügen …', 'taxmod-manufacturing'),
+            'label'     => __('Add stock …', 'taxmod-manufacturing'),
             /* translators: %s: the position's material */
-            'title'     => sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$thing] ?? '#' . $thing),
+            'title'     => sprintf(__('Add stock: %s', 'taxmod-manufacturing'), $labels[$thing] ?? '#' . $thing),
             // D-1615: this one books, so the tree dialog asks with its own button before the form goes.
-            'ok'        => __('Ins Gebinde umbuchen', 'taxmod-manufacturing'),
+            'ok'        => __('Transfer into the container', 'taxmod-manufacturing'),
         ]);
         $form    = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-addstock">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
             . $this->hidden(['action' => $this->action, 'do' => 'add_stock', 'order' => (string) $order->id, 'position' => (string) $position, 'tab' => $this->tab]);
@@ -806,10 +876,10 @@ final class StagingSection
         }
 
         return $form
-            . ListPage::dialogAction($key . '-dialog', __('Bestand hinzufügen …', 'taxmod-manufacturing'), sprintf(__('Bestand hinzufügen: %s', 'taxmod-manufacturing'), $labels[$thing] ?? '#' . $thing),
-                $picker . '<p class="description">' . esc_html__('Der gewählte Bestand wird sofort ins Gebinde umgebucht, mit diesem Auftrag als Bezug.', 'taxmod-manufacturing') . '</p>',
-                'do', 'add_stock', __('Ins Gebinde umbuchen', 'taxmod-manufacturing'), '', ListPage::ICON_NEW,
-                version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.192', '>='), tooltip: __('Bestand hinzufügen: Material am Lager suchen und ins Gebinde umbuchen', 'taxmod-manufacturing'))
+            . ListPage::dialogAction($key . '-dialog', __('Add stock …', 'taxmod-manufacturing'), sprintf(__('Add stock: %s', 'taxmod-manufacturing'), $labels[$thing] ?? '#' . $thing),
+                $picker . '<p class="description">' . esc_html__('The chosen stock is transferred into the container at once, with this order as reference.', 'taxmod-manufacturing') . '</p>',
+                'do', 'add_stock', __('Transfer into the container', 'taxmod-manufacturing'), '', ListPage::ICON_NEW,
+                version_compare(\Taxmod\WordPress\Plugin::VERSION, '0.2.192', '>='), tooltip: __('Add stock: find material in stock and transfer it into the container', 'taxmod-manufacturing'))
             . '</form>';
     }
 
@@ -904,9 +974,9 @@ final class StagingSection
 
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
             . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'tab' => $this->tab] + $fields)
-            . ListPage::dialogAction('taxmod-mf-round-' . $order->id, __('Rundkontakt statt eckig', 'taxmod-manufacturing'), sprintf(__('Rundkontakt statt eckig: %s', 'taxmod-manufacturing'), $order->label),
-                '<p>' . esc_html__('Was an diesen Leisten noch fehlt, wird als Rundkontakt-Leiste derselben Art reserviert. Die Stückliste bleibt; zurück über «Reservierung aufheben».', 'taxmod-manufacturing') . '</p><ul>' . $list . '</ul>',
-                'do', 'round', __('Reservieren', 'taxmod-manufacturing'))
+            . ListPage::dialogAction('taxmod-mf-round-' . $order->id, __('Round pins instead of square', 'taxmod-manufacturing'), sprintf(__('Round pins instead of square: %s', 'taxmod-manufacturing'), $order->label),
+                '<p>' . esc_html__('Whatever is still missing of these strips is reserved as a round-pin strip of the same kind. The parts list stays; back via «Lift reservation».', 'taxmod-manufacturing') . '</p><ul>' . $list . '</ul>',
+                'do', 'round', __('Reserve', 'taxmod-manufacturing'))
             . '</form>';
     }
 
@@ -946,8 +1016,8 @@ final class StagingSection
                 // D-1596: without a plan in pins a strip that can be split by hand still opens the stock's «Zerlegen».
                 $url = isset($split[$line['thing']]) && $places !== [] ? $this->service->splitUrl($line['thing'], 0, $places[0]) : null;
 
-                $items[] = '<li>' . $want . ' · ' . $this->status('warn', __('an keinem Lagerort genug am Stück', 'taxmod-manufacturing'))
-                    . ($url === null ? '' : ' ' . ListPage::iconLink('image-crop', __('Im Lager von Hand zerlegen', 'taxmod-manufacturing'), $url)) . '</li>';
+                $items[] = '<li>' . $want . ' · ' . $this->status('warn', __('not enough in one piece at any storage place', 'taxmod-manufacturing'))
+                    . ($url === null ? '' : ' ' . ListPage::iconLink('image-crop', __('Split by hand in the stock', 'taxmod-manufacturing'), $url)) . '</li>';
                 continue;
             }
 
@@ -957,16 +1027,16 @@ final class StagingSection
 
             foreach ($plan['strips'] as $strip) {
                 $steps[] = '<li>' . esc_html(sprintf(
-                    $strip['whole'] ? __('ganze Leiste %1$d polig → %2$s', 'taxmod-manufacturing') : __('Rest %1$d polig → %2$s', 'taxmod-manufacturing'),
+                    $strip['whole'] ? __('whole strip %1$d-pin → %2$s', 'taxmod-manufacturing') : __('rest %1$d-pin → %2$s', 'taxmod-manufacturing'),
                     $strip['pins'],
                     self::shapes($strip['cuts']),
                 ))
-                    . ($strip['rest'] > 0 ? ' · ' . esc_html(sprintf(__('Rest %d polig zurück', 'taxmod-manufacturing'), $strip['rest'])) : '')
-                    . ($strip['scrap'] > 0 ? ' · ' . $this->status('warn', sprintf(__('%d Pin Ausschuss', 'taxmod-manufacturing'), $strip['scrap'])) : '')
+                    . ($strip['rest'] > 0 ? ' · ' . esc_html(sprintf(__('rest %d-pin back', 'taxmod-manufacturing'), $strip['rest'])) : '')
+                    . ($strip['scrap'] > 0 ? ' · ' . $this->status('warn', sprintf(__('%d pin scrap', 'taxmod-manufacturing'), $strip['scrap'])) : '')
                     . '</li>';
             }
 
-            $items[] = '<li>' . $want . ' · ' . esc_html(sprintf(__('aus %1$s, %2$d ganze Leiste(n) öffnen', 'taxmod-manufacturing'), $labels[$place] ?? '#' . $place, $plan['opened'])) . '<ul>' . implode('', $steps) . '</ul></li>';
+            $items[] = '<li>' . $want . ' · ' . esc_html(sprintf(__('from %1$s, open %2$d whole strip(s)', 'taxmod-manufacturing'), $labels[$place] ?? '#' . $place, $plan['opened'])) . '<ul>' . implode('', $steps) . '</ul></li>';
         }
 
         if ($items === []) {
@@ -974,8 +1044,8 @@ final class StagingSection
         }
 
         return '<div class="taxmod-mf-cutting">'
-            . '<h3>' . esc_html__('Leisten zuschneiden', 'taxmod-manufacturing') . '</h3>'
-            . '<p class="description">' . esc_html__('Erst in der Schachtel mit Resten nach passenden Stücken sehen. Sonst so schneiden: längste Stücke zuerst, Reste vor ganzen Leisten, kein Rest unter 2 Pins. Gebucht wird beim Umbuchen der Zeile ins Gebinde.', 'taxmod-manufacturing') . '</p>'
+            . '<h3>' . esc_html__('Cut strips', 'taxmod-manufacturing') . '</h3>'
+            . '<p class="description">' . esc_html__('First look for fitting pieces in the box of leftovers. Otherwise cut like this: longest pieces first, leftovers before whole strips, no leftover below 2 pins. Booking happens when the row is transferred into the container.', 'taxmod-manufacturing') . '</p>'
             . '<ul>' . implode('', $items) . '</ul>'
             . '</div>';
     }
@@ -999,7 +1069,7 @@ final class StagingSection
     {
         $url = $this->service->splitUrl($thing, $lot, $place);
 
-        return $url === null ? '' : ' ' . ListPage::iconLink('image-crop', __('Im Lager von Hand zerlegen', 'taxmod-manufacturing'), $url);
+        return $url === null ? '' : ' ' . ListPage::iconLink('image-crop', __('Split by hand in the stock', 'taxmod-manufacturing'), $url);
     }
 
     /** @param array<int, int> $cuts pins per piece → pieces, shown «2 × 5 polig, 3 × 2 polig» */
@@ -1008,7 +1078,7 @@ final class StagingSection
         $out = [];
 
         foreach ($cuts as $pins => $count) {
-            $out[] = sprintf(__('%1$d × %2$d polig', 'taxmod-manufacturing'), $count, $pins);
+            $out[] = sprintf(__('%1$d × %2$d-pin', 'taxmod-manufacturing'), $count, $pins);
         }
 
         return implode(', ', $out);
@@ -1046,7 +1116,7 @@ final class StagingSection
 
         return '<br><span class="description">' . sprintf(
             /* translators: %s: the strip the piece is taken from */
-            esc_html__('aus %s (Mengen in diesen Leisten)', 'taxmod-manufacturing'),
+            esc_html__('from %s (quantities in these strips)', 'taxmod-manufacturing'),
             $this->part($thing, $labels, $order)
         ) . '</span>';
     }
@@ -1064,10 +1134,12 @@ final class StagingSection
         return $url === null ? esc_html($name) : OrdersPage::linkTo($url, $name);
     }
 
-    private function part(int $thing, array $labels, BuildOrder $order): string
+    private function part(int $thing, array $labels, BuildOrder $order, bool $withId = false): string
     {
         // Review 10.12.: a material without a name still shows a link with text (live: 58979).
         $name = trim((string) ($labels[$thing] ?? '')) ?: '#' . $thing;
+        // Stefan 19.12.: stand-ins of the same name differ only by their place — their number tells them apart.
+        $name = $withId && ! str_starts_with($name, '#') ? $name . ' · #' . $thing : $name;
         $url  = $this->service->stockUrl($thing);
 
         if ($url === null) {
@@ -1138,16 +1210,34 @@ final class StagingSection
      *
      * @param array{single?: int, whole?: bool} $source
      */
-    private function cutText(array $source, string $label): string
+    /** @param string $label the strip as HTML (a link), $lot its lot as HTML; the sentence around them is escaped here */
+    private function cutText(array $source, string $label, string $lot = ''): string
     {
         $single = (int) ($source['single'] ?? 0);
+        $text   = static fn (string $format, string ...$args): string => vsprintf(esc_html($format), $args);
 
         if ($single < 1) {
-            return sprintf(/* translators: %s: the longer strip */ __('ablängen aus %s', 'taxmod-manufacturing'), $label);
+            $out = $text(/* translators: %s: the longer strip */ __('cut to length from %s', 'taxmod-manufacturing'), $label);
+        } else {
+            $out = ($source['whole'] ?? false)
+                ? $text(/* translators: 1: strips per piece, 2: the single strip */ __('per piece %1$d × %2$s', 'taxmod-manufacturing'), (string) $single, $label)
+                : $text(/* translators: 1: the single strip, 2: single pieces per piece */ __('cut to length from %1$s, per piece %2$d single strips', 'taxmod-manufacturing'), $label, (string) $single);
         }
 
-        return ($source['whole'] ?? false)
-            ? sprintf(/* translators: 1: strips per piece, 2: the single strip */ __('je Stück %1$d × %2$s', 'taxmod-manufacturing'), $single, $label)
-            : sprintf(/* translators: 1: the single strip, 2: single pieces per piece */ __('ablängen aus %1$s, je Stück %2$d Einzelleisten', 'taxmod-manufacturing'), $label, $single);
+        return $lot === '' ? $out : $out . ' · ' . $lot;
+    }
+
+    /** Stefan 19.12.: the lot a strip is cut from, as «Posten #…» linked to its row in the material's stock. */
+    private function lot(int $thing, int $lot): string
+    {
+        if ($lot < 1) {
+            return '';
+        }
+
+        /* translators: %d: the lot's number */
+        $name = sprintf(__('Lot #%d', 'taxmod-manufacturing'), $lot);
+        $url  = $this->service->stockUrl($thing);
+
+        return $url === null ? esc_html($name) : OrdersPage::linkTo(add_query_arg('leere', '1', $url) . '#taxmod-stock-lot-' . $lot, $name);
     }
 }

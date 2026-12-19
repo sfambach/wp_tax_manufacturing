@@ -43,14 +43,14 @@ final class MadeMaterialPage
         $actions = [[
             'label' => self::title(false),
             'url'   => self::pageUrl($revision, false),
-            'title' => __('Legt die bestückte Platine als Material an, mit Verweis auf diese Revision — ohne Bestand', 'taxmod-manufacturing'),
+            'title' => __('Creates the fitted board as material, referring to this revision — without stock', 'taxmod-manufacturing'),
         ]];
 
         if ($service->canKit()) {
             $actions[] = [
                 'label' => self::title(true),
                 'url'   => self::pageUrl($revision, true),
-                'title' => __('Legt das Kit als Material an, mit Verweis auf diese Revision — ohne Bestand', 'taxmod-manufacturing'),
+                'title' => __('Creates the kit as material, referring to this revision — without stock', 'taxmod-manufacturing'),
             ];
         }
 
@@ -102,9 +102,9 @@ final class MadeMaterialPage
         if ($have !== null) {
             $open = $service->materialUrl($have);
 
-            return self::framed($kit, $name, $back, $html . '<p>' . esc_html($kit ? __('Zu dieser Revision gibt es schon ein Kit-Material.', 'taxmod-manufacturing') : __('Zu dieser Revision gibt es schon ein Fertigmaterial.', 'taxmod-manufacturing')) . '</p>'
+            return self::framed($kit, $revision, $name, $back, $html . '<p>' . esc_html($kit ? __('There already is a kit material for this revision.', 'taxmod-manufacturing') : __('There already is a finished material for this revision.', 'taxmod-manufacturing')) . '</p>'
                 // Nacht-Review 12.12. (D-1683): in a bar, so not filled blue.
-                . ($open === null ? '' : Bar::buttons([ListPage::button(__('Material öffnen', 'taxmod-manufacturing'), $open)])));
+                . ($open === null ? '' : Bar::buttons([ListPage::button(__('Open material', 'taxmod-manufacturing'), $open)])));
         }
 
         $form    = 'taxmod-mf-made-material';
@@ -115,19 +115,19 @@ final class MadeMaterialPage
             'form'        => $form,
         ]);
 
-        return self::framed($kit, $name, $back, $html
+        return self::framed($kit, $revision, $name, $back, $html
             . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
             . '<input type="hidden" name="kit" value="' . ($kit ? '1' : '0') . '">'
             . '<p>' . esc_html($kit
                 // Nacht-Review 12.12. (Abschnitt 3, englische Texte): «Undo» said in German, with where it is found. Nothing is booked.
-                ? sprintf(__('Legt das Material «%s, Kit» an, mit Verweis auf diese Revision, ohne Bestand. Zurücknehmen unter Taxonomy Modeller › Änderungen.', 'taxmod-manufacturing'), $name)
-                : sprintf(__('Legt das Material «%s, bestückt» an, mit Verweis auf diese Revision, ohne Bestand. Zurücknehmen unter Taxonomy Modeller › Änderungen.', 'taxmod-manufacturing'), $name)) . '</p>'
+                ? sprintf(__('Creates the material «%s, kit», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name)
+                : sprintf(__('Creates the material «%s, fitted», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name)) . '</p>'
             . '</form>'
-            . '<p>' . esc_html__('Material-Kategorie:', 'taxmod-manufacturing') . ' ' . (is_string($chooser) ? $chooser : '') . '</p>'
+            . '<p>' . esc_html__('Material category:', 'taxmod-manufacturing') . ' ' . (is_string($chooser) ? $chooser : '') . '</p>'
             . Bar::buttons([
                 ListPage::button(self::title($kit), form: $form),
-                ListPage::button(__('Abbrechen', 'taxmod-manufacturing'), $back),
+                ListPage::button(__('Cancel', 'taxmod-manufacturing'), $back),
             ]));
     }
 
@@ -139,7 +139,7 @@ final class MadeMaterialPage
 
         // D-1254: a refusal is said on the page, never as a bare error page.
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE) || ! wp_verify_nonce(sanitize_text_field(wp_unslash((string) ($_POST['_wpnonce'] ?? ''))), self::NONCE)) {
-            self::back($revision, $kit, __('Keine Berechtigung oder die Seite ist abgelaufen, bitte neu laden.', 'taxmod-manufacturing'));
+            self::back($revision, $kit, __('No permission or the page has expired, please reload.', 'taxmod-manufacturing'));
         }
 
         $sparte  = absint(wp_unslash((string) ($_POST['sparte'] ?? '0')));
@@ -165,18 +165,20 @@ final class MadeMaterialPage
 
     private static function title(bool $kit): string
     {
-        return $kit ? __('Kit-Material erzeugen', 'taxmod-manufacturing') : __('Fertigmaterial erzeugen', 'taxmod-manufacturing');
+        return $kit ? __('Create kit material', 'taxmod-manufacturing') : __('Create finished material', 'taxmod-manufacturing');
     }
 
     /** D-1665/D-1675: the modeller's record page of the revision, «← Zurück zur Revision» first in its bar. */
-    private static function framed(bool $kit, string $name, string $back, string $body): string
+    private static function framed(bool $kit, int $revision, string $name, string $back, string $body): string
     {
         return Screen::record(self::title($kit), [
             'kind'      => __('Revision', 'taxmod-manufacturing'),
             'name'      => $name,
             'back'      => $back,
-            'backLabel' => __('Zurück zur Revision', 'taxmod-manufacturing'),
+            'backLabel' => __('Back to the revision', 'taxmod-manufacturing'),
+            // Stefan 2026-12-18: the head every record page has — here the revision's: number, path, its fields and pictures.
+            'head'      => ['record' => $revision],
             'details'   => $body,
-        ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistik', 'taxmod-manufacturing'));
+        ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'));
     }
 }

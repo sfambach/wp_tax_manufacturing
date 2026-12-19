@@ -78,3 +78,52 @@
         loaded = Date.now();
     });
 })();
+
+// F54 (Stefan 19.12. «die oberste … entfernt, das Feld sollte auch weg sein»): a build plan dropped with its trash leaves the
+// list; only the one empty chooser at the end stays to add a plan. The row stays in the form (hidden) and sends nothing.
+(function () {
+    'use strict';
+
+    // e2e 19.12.: an order keeps at least one plan — the server refuses none («Kein Bauplan gewählt.»), so the last plan shows no trash.
+    function lastPlanKeepsItsTrashHidden(list) {
+        var rows = Array.prototype.filter.call(list.children, function (row) {
+            return row.classList.contains('taxmod-mf-plan') && ! row.hidden && row !== list.lastElementChild;
+        });
+
+        rows.forEach(function (row) {
+            Array.prototype.forEach.call(row.querySelectorAll('.taxmod-record-clear'), function (trash) {
+                trash.hidden = rows.length <= 1;
+            });
+        });
+    }
+
+    function allPlanLists() {
+        var lists = [];
+
+        Array.prototype.forEach.call(document.querySelectorAll('.taxmod-mf-plan'), function (row) {
+            if (row.parentNode && lists.indexOf(row.parentNode) === -1) {
+                lists.push(row.parentNode);
+            }
+        });
+
+        lists.forEach(lastPlanKeepsItsTrashHidden);
+    }
+
+    document.addEventListener('taxmod-record-picked', function (event) {
+        var row = event.target instanceof Element ? event.target.closest('.taxmod-mf-plan') : null;
+
+        if (row && event.detail && event.detail.cleared && row.parentNode && row.parentNode.lastElementChild !== row) {
+            row.hidden = true;
+        }
+
+        if (row && row.parentNode) {
+            lastPlanKeepsItsTrashHidden(row.parentNode);
+        }
+    });
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', allPlanLists);
+    } else {
+        allPlanLists();
+    }
+})();

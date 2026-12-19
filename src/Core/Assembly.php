@@ -3,13 +3,13 @@
 namespace TaxmodManufacturing\Core;
 
 /**
- * One board of a build order: the revision built, on how many boards each position is fitted, the options left out, and
+ * One board of a build order: the revision built, how many parts of each position are fitted (D-1763), the options left out, and
  * how many boards are tested and finished (D-1145, D-1146).
  */
 final class Assembly
 {
     /**
-     * @param array<int, array{part: int, boards: int}> $fitted position → the part record holding the count, and the count
+     * @param array<int, array{part: int, pieces: float}> $fitted position → the part record holding the count, and the fitted parts (D-1763)
      * @param list<int>                                  $unused optional positions this build leaves out
      * @param list<int>                                  $variantOut
      * @param list<int>                                  $later
@@ -64,8 +64,15 @@ final class Assembly
         return $this->bareBoard;
     }
 
-    public function fittedOn(int $position): int
+    /** D-1763: the parts of a position fitted so far, over all boards of the assembly — stored as entered, one by one. */
+    public function fittedPieces(int $position): float
     {
-        return $this->fitted[$position]['boards'] ?? 0;
+        return (float) ($this->fitted[$position]['pieces'] ?? 0.0);
+    }
+
+    /** D-1763: the boards on which a position is complete — derived from its parts, never stored (replaces D-1146's count). */
+    public function fittedOn(int $position, float $count): int
+    {
+        return Demand::boardsOf($this->fittedPieces($position), $count);
     }
 }
