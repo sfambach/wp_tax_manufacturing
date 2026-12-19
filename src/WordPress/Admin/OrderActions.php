@@ -849,11 +849,21 @@ final class OrderActions
             return 'reserved';
         }
 
+        // Stefan 19.12.: what already lies in the order's box is not moved into it again; it is reserved there for its position.
+        $box    = (int) $this->service->order($order)->box;
+        $inBox  = array_values(array_filter($lines, static fn (array $line): bool => $line['from'] === $box));
+        $lines  = array_values(array_filter($lines, static fn (array $line): bool => $line['from'] !== $box));
+        $inBox  = array_map(static fn (array $line): array => $line + (absint($positions[$line['thing'] . ':' . $line['from']] ?? 0) > 0 ? ['position' => absint($positions[$line['thing'] . ':' . $line['from']])] : []), $inBox);
+
+        if ($inBox !== []) {
+            $this->service->reserve($order, $inBox, $today);
+        }
+
         if ($lines !== []) {
             $this->service->bookPick($order, $lines, $today);
         }
 
-        return 'picked';
+        return $lines === [] && $inBox !== [] ? 'reserved' : 'picked';
     }
 
     /**

@@ -657,12 +657,16 @@ final class StagingSection
                 'reserved_box' => $this->status('ok', __('reserved, in the container', 'taxmod-manufacturing')),
                 // D-1601: another project's box — it can be booked over, it is not reserved for this order.
                 'foreign'      => $this->status('info', __('other project, transfer only', 'taxmod-manufacturing')),
-                default        => $this->status('info', __('free', 'taxmod-manufacturing')),
+                default        => $this->status('info', (int) $source['place'] === (int) $order->box ? __('free, in the container', 'taxmod-manufacturing') : __('free', 'taxmod-manufacturing')),
             },
             // Stefan 20.11. 20:39: «da ist dann kein Button, was man machen könnte» — per found place: take it for the order
             // (a reservation, it stays where it lies) or take it and book it into the box; the bulk choice keeps doing both for many.
             match ($source['kind']) {
-                'free'     => ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reserve (stays at the storage place)', 'taxmod-manufacturing')) . ' ' : '')
+                // Stefan 19.12. «taster ist im gebinde aber er will immer noch umbuchen?»: free stock in the order's own box is
+                // only reserved, never transferred into the box it already lies in.
+                'free'     => (int) $source['place'] === (int) $order->box
+                    ? ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reserve (already in the container)', 'taxmod-manufacturing')) : '')
+                    : ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reserve (stays at the storage place)', 'taxmod-manufacturing')) . ' ' : '')
                     . $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Assign and transfer into the container', 'taxmod-manufacturing')),
                 'foreign'  => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Transfer from the other project into the container', 'taxmod-manufacturing')),
                 // Stefan 30.11. 19:29 «reservierung entfernen für positionen die nicht im gebinde sind fehlt».
