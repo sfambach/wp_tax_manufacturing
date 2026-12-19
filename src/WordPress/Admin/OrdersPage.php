@@ -140,8 +140,10 @@ final class OrdersPage
     public const BULK_SCRAP = 'taxmod_manufacturing_scrap_parts';
 
     public const CANCEL_SCRAP = 'taxmod_manufacturing_cancel_scrap';
+    /** Stefan 19.12.: the Storno of one «Ablängen» from the order's log. */
+    public const CANCEL_CUT = 'taxmod_manufacturing_cancel_cut';
 
-    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, StagingSection::WITHDRAW, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, StagingSection::WITHDRAW, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, self::CANCEL_CUT, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -575,7 +577,8 @@ final class OrdersPage
 
         // Stefan 30.11. 20:31 «es sollte hier ersichtlich sein»: what the stock booked for the order; D-1611: what «Ins Gebinde
         // umbuchen» brought into the box. Read once — the head takes the scraps, the tabs below the rest (Stefan 19.12.).
-        $showBookings = in_array($order->step, ['order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true);
+        // Stefan 19.12.: from «Bereitstellung» on — a cut is booked there.
+        $showBookings = in_array($order->step, ['order_staging', 'order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true);
         $showPicks    = in_array($order->step, ['order_staging', 'order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true) && has_filter(ManufacturingService::CANCEL_TRANSFER_FILTER);
         $bookings     = $showBookings ? $this->service->bookingsOf($order->id) : [];
         $transfers    = $showPicks ? $this->service->picksOf($order->id) : [];
@@ -772,10 +775,11 @@ final class OrdersPage
             \TaxmodManufacturing\Core\Booked::REMOVED  => __('Pieces taken back', 'taxmod-manufacturing'),
             \TaxmodManufacturing\Core\Booked::CUT      => __('Cut to length', 'taxmod-manufacturing'),
         ];
+        $loose   = in_array($order->step, ['order_planned', 'order_staging', 'order_building'], true);
         $entries = [];
 
         foreach ($picks as $pick) {
-            $entries[] = ['date' => $pick['date'], 'kind' => 'transfer', 'lines' => array_map(static fn (float $q): float => abs($q), $pick['lines']), 'cancelled' => $pick['cancelled'], 'deal' => $can && ! $pick['cancelled'] ? $pick['deal'] : 0];
+            $entries[] = ['date' => $pick['date'], 'kind' => 'transfer', 'lines' => array_map(static fn (float $q): float => abs($q), $pick['lines']), 'cancelled' => $pick['cancelled'], 'deal' => $can && $loose && ! $pick['cancelled'] ? $pick['deal'] : 0];
         }
 
         // Stefan 19.12. «warum werden die anderen Buchungen anders behandelt»: every booking as its own Vorgang, like the
@@ -794,13 +798,19 @@ final class OrdersPage
             };
 
             if ($lines !== []) {
-                $entries[] = ['date' => $b['date'], 'kind' => $kind, 'lines' => $lines, 'cancelled' => (bool) $b['cancelled'], 'deal' => 0];
+                $entries[] = ['date' => $b['date'], 'kind' => $kind, 'lines' => $lines, 'cancelled' => (bool) $b['cancelled'], 'deal' => 0, 'booking' => (int) $b['deal']];
             }
         }
 
         // By day; within a day the transfers first — they come before the cut and the consumption they feed.
         usort($entries, static fn (array $x, array $y): int => [$x['date'], $x['kind'] !== 'transfer'] <=> [$y['date'], $y['kind'] !== 'transfer']);
         $open = count(array_filter($entries, static fn (array $e): bool => $e['deal'] > 0));
+        // Stefan 19.12. 23:37: a cut goes back whole; what the step does not allow stays grey with its way back.
+        // Stefan 19.12. 23:39: what lies in the container is not built in before «Test» — a transfer or a cut goes back in
+        // «Bereitstellung» and «Bau» (the fitting's row then shows the part missing, «Bestand hinzufügen» assigns another); from
+        // «Test» on it is built in and only the step back changes it.
+        $cutHere = $loose && $can && has_filter(ManufacturingService::CANCEL_LOSS_FILTER);
+        $formOn  = $open > 0 || ($cutHere && array_filter($entries, static fn (array $e): bool => $e['kind'] === \TaxmodManufacturing\Core\Booked::CUT && ! $e['cancelled']) !== []);
         $rows = [];
 
         foreach ($entries as $e) {
@@ -816,8 +826,7 @@ final class OrdersPage
                     $e['cancelled'] ? '<del>' . $part . '</del>' : $part,
                     '<span class="taxmod-mf-signed ' . ($quantity < 0 ? 'is-out' : 'is-in') . '">' . esc_html(($quantity < 0 ? '−' : '+') . ListPage::number(abs((float) $quantity))) . '</span>',
                     $first ? self::bookedState($e['cancelled']) : '',
-                    $first && $e['deal'] > 0 ? ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: parts back to their place', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $e['deal'], admin_url('admin-post.php')),
-                        attributes: self::asks(__('Cancel the transfer? The parts go back to their place.', 'taxmod-manufacturing'))) : '',
+                    $first ? $this->logUndo($e, $form, $cutHere, $order->step) : '',
                 ];
                 $first  = false;
             }
@@ -825,12 +834,72 @@ final class OrdersPage
 
         $bulk = $open > 1 && $many ? '<div class="taxmod-mf-ledger-bar">' . ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', StagingSection::CANCEL_PICK, $form, ['title' => __('Cancel the ticked transfers in one step.', 'taxmod-manufacturing')], icon: 'undo') . '</div>' : '';
 
-        return ($open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        return (! $formOn ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => self::LEDGER_LOG]) . '</form>')
-            . '<p class="description">' . esc_html__('What moved for the order, each Vorgang on its own: «−» left the container, «+» came in. «Cancel» books a transfer back to its place; the stock refuses parts already built in.', 'taxmod-manufacturing') . '</p>'
+            . '<p class="description">' . esc_html__('What moved for the order, each Vorgang on its own: «−» left the container, «+» came in. «Cancel» takes a Vorgang back whole; what the order\'s step does not allow is grey and names the way back.', 'taxmod-manufacturing') . '</p>'
             . $bulk
             . Table::plain([[__('Select all', 'taxmod-manufacturing')], [__('Date', 'taxmod-manufacturing')], [__('Kind', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Quantity', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Status', 'taxmod-manufacturing')], [__('Functions', 'taxmod-manufacturing')]],
                 $rows, __('Nothing booked yet.', 'taxmod-manufacturing'), 'taxmod-mf-ledger' . ($open > 0 && $many ? ' taxmod-mf-ticks' : ''));
+    }
+
+    /**
+     * D-1611 for a row of the log (Stefan 19.12. 23:37): the Storno where the step allows it, else greyed with the way back — the
+     * user decides, nothing goes back two steps by itself.
+     *
+     * @param array{kind: string, cancelled: bool, deal: int, booking?: int} $entry
+     */
+    private function logUndo(array $entry, string $form, bool $cutHere, string $step): string
+    {
+        if ($entry['cancelled']) {
+            return '';
+        }
+
+        if ($entry['kind'] === 'transfer' && $entry['deal'] === 0) {
+            return in_array($step, ['order_planned', 'order_staging', 'order_building'], true) ? '' : ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel booking', 'taxmod-manufacturing'), disabled: self::builtInWayBack($step));
+        }
+
+        if ($entry['kind'] === 'transfer') {
+            return $entry['deal'] > 0 ? ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: parts back to their place', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $entry['deal'], admin_url('admin-post.php')),
+                attributes: self::asks(__('Cancel the transfer? The parts go back to their place.', 'taxmod-manufacturing'))) : '';
+        }
+
+        $label = __('Cancel booking', 'taxmod-manufacturing');
+
+        if ($entry['kind'] === \TaxmodManufacturing\Core\Booked::CUT) {
+            // Loose, but no right to cancel (or no Storno at the stock): no button, as for a transfer.
+            if (! $cutHere && in_array($step, ['order_planned', 'order_staging', 'order_building'], true)) {
+                return '';
+            }
+
+            return $cutHere
+                ? ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel the cut: strip back to its place, pieces out of the container', 'taxmod-manufacturing'), '', 'action', self::CANCEL_CUT, $form, '', add_query_arg('row', (string) ($entry['booking'] ?? 0), admin_url('admin-post.php')),
+                    attributes: self::asks(__('Cancel the cut? The strip comes back to its place, the pieces and rests leave the container, and the order\'s reservations of these lengths are released. Refused if a piece is no longer there.', 'taxmod-manufacturing')))
+                : ListPage::iconButton(ListPage::ICON_UNDO, $label, disabled: self::builtInWayBack($step));
+        }
+
+        // A consumption or receipt of the completion belongs to the step that booked it; its way back is the step back.
+        return ListPage::iconButton(ListPage::ICON_UNDO, $label, disabled: self::bookingWayBack($step));
+    }
+
+    /** From «Test» on the parts are built in: a transfer or cut changes only after the steps back to «Bau». */
+    private static function builtInWayBack(string $step): string
+    {
+        return match ($step) {
+            'order_test', 'order_rework' => __('Built in: first «← Back to build», then cancel.', 'taxmod-manufacturing'),
+            'order_done', 'order_failed' => __('Built in: first «← Back to test», then «← Back to build», then cancel.', 'taxmod-manufacturing'),
+            default                      => __('First «Resume» the order, then go back step by step.', 'taxmod-manufacturing'),
+        };
+    }
+
+    /** The way back of the completion's bookings, from where the order stands. */
+    private static function bookingWayBack(string $step): string
+    {
+        return match ($step) {
+            'order_test', 'order_rework'  => __('Taken back with the step: «← Back to build» takes consumption and goods in back together.', 'taxmod-manufacturing'),
+            'order_done', 'order_failed'  => __('Taken back with the steps: first «← Back to test», then «← Back to build».', 'taxmod-manufacturing'),
+            'order_cancelled'             => __('First «Resume» the order, then go back step by step.', 'taxmod-manufacturing'),
+            default                       => __('Taken back with the step that booked it: complete pieces go back with «← Back to test» and «← Back to build».', 'taxmod-manufacturing'),
+        };
     }
 
     /** A stored day as the site writes it (Nacht-Review 12.12., fertigung-a 20). */
@@ -2468,6 +2537,7 @@ final class OrdersPage
             'retested'      => __('Rework done: the piece is back in test, untested.', 'taxmod-manufacturing'),
             'unscrapped'    => __('Scrapping cancelled: the piece is back and stands in «Rework».', 'taxmod-manufacturing'),
             'pick_cancelled' => __('Transfer cancelled: the parts are back at their place.', 'taxmod-manufacturing'),
+            'cut_cancelled'  => __('Cut cancelled: the strip is back at its place, the pieces are out of the container.', 'taxmod-manufacturing'),
             'price_recalculated'     => __('Price recalculated: parts at today\'s values, times unchanged, nothing booked.', 'taxmod-manufacturing'),
             'price_still_incomplete' => __('Price recalculated, but still incomplete: at least one consumed lot still has no value per piece.', 'taxmod-manufacturing'),
             'finished_all'  => __('Done: all open pieces passed and transferred to «Production goods in». Back via «← Back to test».', 'taxmod-manufacturing'),

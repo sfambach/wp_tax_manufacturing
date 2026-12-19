@@ -132,6 +132,15 @@ final class OrderActions
                 }
 
                 $back['msg'] = $this->cancelPicks(absint($_POST['order'] ?? 0), $back);
+            } elseif ($action === OrdersPage::CANCEL_CUT) {
+                // Stefan 19.12.: one cut back as one Storno; the row's button asks the right to cancel.
+                if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL)) {
+                    $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
+                }
+
+                $back['auftrag'] = absint($_POST['order'] ?? 0);
+                $back['act']     = $this->service->cancelCut($back['auftrag'], absint($_GET['row'] ?? 0));
+                $back['msg']     = 'cut_cancelled';
             } elseif (in_array($action, LaterSection::ACTIONS, true)) {
                 $back['msg'] = $this->later(absint($_POST['order'] ?? 0), $action, $today, $back);
             } elseif (in_array($action, TestSection::ACTIONS, true)) {
