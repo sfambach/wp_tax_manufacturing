@@ -749,36 +749,59 @@ final class OrdersPage
     }
 
     /**
-     * D-1611, D-1701: the order's picks into the box — one row per material with date, quantity and status, each pick with its
-     * «Stornieren» and ticked ones together (Stefan 19.12.: a table in the tab «Lager-Umbuchungen» instead of a run-on list in the
-     * head; in the tab «Log»). The ticks and buttons belong to a form of their own (forms do not nest).
+     * Stefan 19.12. «alles Buchungen … einen Reiter … Log», «warum unterschiedliche Tabellen»: one table of what moved for the order,
+     * by date — the transfers into the container (D-1611, each with its Storno, ticked ones together, D-1693) and the stock's
+     * bookings (Live-Check 72: netted per day by {@see \TaxmodManufacturing\Core\Booked}; E47: a cut shows − and +). One row per
+     * material; «−» left the container, «+» came in. A Vorgang a Storno took back stays, struck through (D-1701). The ticks and
+     * buttons belong to a form of their own (forms do not nest).
      *
      * @param list<array{deal: int, date: string, lines: array<int, float>, cancelled: bool}> $picks
+     * @param list<array<string, mixed>>                                                      $bookings
      */
-    private function pickTable(BuildOrder $order, array $picks): string
+    private function logTable(BuildOrder $order, array $picks, array $bookings): string
     {
-        $form   = 'taxmod-mf-pickcancel-' . $order->id;
-        $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $picks)))));
-        // D-1693: the row's Storno asks the right to cancel, the ticks and «Ausgewählte stornieren» also the right to change many.
-        $can    = current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
-        $many   = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
-        $open   = 0;
-        $rows   = [];
+        $form    = 'taxmod-mf-pickcancel-' . $order->id;
+        $booked  = \TaxmodManufacturing\Core\Booked::summary(array_values(array_filter($bookings, static fn (array $b): bool => in_array($b['kind'], ['consumption', 'receipt'], true))));
+        $things  = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), [...$picks, ...$booked])))));
+        $can     = current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
+        $many    = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
+        $words   = [
+            'transfer'                                   => __('Transferred', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Booked::CONSUMED => __('Consumption', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Booked::RETURNED => __('Back into the container', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Booked::RECEIVED => __('Goods in', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Booked::REMOVED  => __('Pieces taken back', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Booked::CUT      => __('Cut to length', 'taxmod-manufacturing'),
+        ];
+        $entries = [];
 
         foreach ($picks as $pick) {
-            $live   = $can && ! $pick['cancelled'];
-            $open  += $live ? 1 : 0;
-            $first  = true;
+            $entries[] = ['date' => $pick['date'], 'kind' => 'transfer', 'lines' => array_map(static fn (float $q): float => abs($q), $pick['lines']), 'cancelled' => $pick['cancelled'], 'deal' => $can && ! $pick['cancelled'] ? $pick['deal'] : 0];
+        }
 
-            foreach ($pick['lines'] as $thing => $quantity) {
+        foreach ($booked as $b) {
+            $entries[] = $b + ['deal' => 0];
+        }
+
+        // By day; within a day the transfers first — they come before the cut and the consumption they feed.
+        usort($entries, static fn (array $x, array $y): int => [$x['date'], $x['kind'] !== 'transfer'] <=> [$y['date'], $y['kind'] !== 'transfer']);
+        $open = count(array_filter($entries, static fn (array $e): bool => $e['deal'] > 0));
+        $rows = [];
+
+        foreach ($entries as $e) {
+            $first = true;
+
+            foreach ($e['lines'] as $thing => $quantity) {
+                // Nacht-Review 12.12. (fertigung-b 14): each material opens its stock.
+                $part   = $this->part((int) $thing, $things, $order);
                 $rows[] = [
-                    $first && $live && $many ? ListPage::field(InputKind::Tick, 'pick_deal[]', (string) $pick['deal'], ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) : '',
-                    $first ? self::day($pick['date']) : '',
-                    // Nacht-Review 12.12. (fertigung-b 14): each material opens its stock.
-                    ($pick['cancelled'] ? '<del>' . $this->part((int) $thing, $things, $order) . '</del>' : $this->part((int) $thing, $things, $order)),
-                    esc_html(ListPage::number(abs((float) $quantity))),
-                    $first ? self::bookedState($pick['cancelled']) : '',
-                    $first && $live ? ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: parts back to their place', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $pick['deal'], admin_url('admin-post.php')),
+                    $first && $e['deal'] > 0 && $many ? ListPage::field(InputKind::Tick, 'pick_deal[]', (string) $e['deal'], ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) : '',
+                    $first ? self::day($e['date']) : '',
+                    $first ? '<strong>' . esc_html($words[$e['kind']]) . '</strong>' : '',
+                    $e['cancelled'] ? '<del>' . $part . '</del>' : $part,
+                    '<span class="taxmod-mf-signed ' . ($quantity < 0 ? 'is-out' : 'is-in') . '">' . esc_html(($quantity < 0 ? '−' : '+') . ListPage::number(abs((float) $quantity))) . '</span>',
+                    $first ? self::bookedState($e['cancelled']) : '',
+                    $first && $e['deal'] > 0 ? ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: parts back to their place', 'taxmod-manufacturing'), '', 'action', StagingSection::CANCEL_PICK, $form, '', add_query_arg('row', (string) $e['deal'], admin_url('admin-post.php')),
                         attributes: self::asks(__('Cancel the transfer? The parts go back to their place.', 'taxmod-manufacturing'))) : '',
                 ];
                 $first  = false;
@@ -789,51 +812,10 @@ final class OrdersPage
 
         return ($open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => self::LEDGER_LOG]) . '</form>')
-            . '<p class="description">' . esc_html__('«Cancel» books the parts back to their place. The stock refuses parts already built in.', 'taxmod-manufacturing') . '</p>'
+            . '<p class="description">' . esc_html__('What moved for the order, by day: «−» left the container, «+» came in. «Cancel» books a transfer back to its place; the stock refuses parts already built in.', 'taxmod-manufacturing') . '</p>'
             . $bulk
-            . Table::plain([[__('Select all', 'taxmod-manufacturing')], [__('Date', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Quantity', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Status', 'taxmod-manufacturing')], [__('Functions', 'taxmod-manufacturing')]],
-                $rows, __('Nothing transferred into the container yet.', 'taxmod-manufacturing'), 'taxmod-mf-ledger' . ($open > 0 && $many ? ' taxmod-mf-ticks' : ''));
-    }
-
-    /**
-     * What the stock booked for the order (Live-Check 72: netted per day, {@see \TaxmodManufacturing\Core\Booked}) — one row per
-     * material with date, kind and signed quantity: «−» left the container, «+» came in (E47: a cut shows both). Stefan 19.12.: a
-     * table in the tab «Buchungen» instead of a run-on list in the head; a Vorgang a Storno took back stays, struck through (D-1701).
-     *
-     * @param list<array<string, mixed>> $bookings
-     */
-    private function bookingTable(BuildOrder $order, array $bookings): string
-    {
-        $booked = \TaxmodManufacturing\Core\Booked::summary(array_values(array_filter($bookings, static fn (array $b): bool => in_array($b['kind'], ['consumption', 'receipt'], true))));
-        $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $booked)))));
-        $words  = [
-            \TaxmodManufacturing\Core\Booked::CONSUMED => __('Consumption', 'taxmod-manufacturing'),
-            \TaxmodManufacturing\Core\Booked::RETURNED => __('Back into the container', 'taxmod-manufacturing'),
-            \TaxmodManufacturing\Core\Booked::RECEIVED => __('Goods in', 'taxmod-manufacturing'),
-            \TaxmodManufacturing\Core\Booked::REMOVED  => __('Pieces taken back', 'taxmod-manufacturing'),
-            \TaxmodManufacturing\Core\Booked::CUT      => __('Cut to length', 'taxmod-manufacturing'),
-        ];
-        $rows   = [];
-
-        foreach ($booked as $b) {
-            $first = true;
-
-            foreach ($b['lines'] as $thing => $quantity) {
-                $part   = $this->part((int) $thing, $things, $order);
-                $rows[] = [
-                    $first ? self::day($b['date']) : '',
-                    $first ? '<strong>' . esc_html($words[$b['kind']]) . '</strong>' : '',
-                    $b['cancelled'] ? '<del>' . $part . '</del>' : $part,
-                    '<span class="taxmod-mf-signed ' . ($quantity < 0 ? 'is-out' : 'is-in') . '">' . esc_html(($quantity < 0 ? '−' : '+') . ListPage::number(abs((float) $quantity))) . '</span>',
-                    $first ? self::bookedState($b['cancelled']) : '',
-                ];
-                $first  = false;
-            }
-        }
-
-        return '<p class="description">' . esc_html__('What the stock booked for the order, netted per day: «−» left the container, «+» came in.', 'taxmod-manufacturing') . '</p>'
-            . Table::plain([[__('Date', 'taxmod-manufacturing')], [__('Kind', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Quantity', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Status', 'taxmod-manufacturing')]],
-                $rows, __('Nothing booked yet.', 'taxmod-manufacturing'), 'taxmod-mf-ledger');
+            . Table::plain([[__('Select all', 'taxmod-manufacturing')], [__('Date', 'taxmod-manufacturing')], [__('Kind', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Quantity', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Status', 'taxmod-manufacturing')], [__('Functions', 'taxmod-manufacturing')]],
+                $rows, __('Nothing booked yet.', 'taxmod-manufacturing'), 'taxmod-mf-ledger' . ($open > 0 && $many ? ' taxmod-mf-ticks' : ''));
     }
 
     /** A stored day as the site writes it (Nacht-Review 12.12., fertigung-a 20). */
@@ -853,8 +835,8 @@ final class OrdersPage
 
     /**
      * Stefan 19.12. «drei schöne Tabs in Verbindung unten mit der Liste … standardmäßig bei allen Schritten»: the order's lists
-     * as tabs of one card — the step's own lists (Bereitstellung, Bestückung, Positionen …), then «Log» with «Lager-Umbuchungen»
-     * and «Buchungen» one under the other. The open tab is the step's work list unless the address names another (`ansicht`).
+     * as tabs of one card — the step's own lists (Bereitstellung, Bestückung, Positionen …), then «Log», the one table of
+     * transfers and bookings. The open tab is the step's work list unless the address names another (`ansicht`).
      *
      * All panels are drawn, the closed ones hidden: the fitting's fields belong to the head's 💾 ({@see OrderActions::saveFittings()}
      * reads «unused» from them), so a panel left out would send its positions as used. Switching is the page script's; each tab
@@ -867,9 +849,8 @@ final class OrdersPage
     {
         $tabs = array_map(static fn (array $s): array => [$s['slug'] ?? sanitize_title($s['title']), $s['title'], $s['html']], $sections);
 
-        // Stefan 19.12. «alles Buchungen … einen Reiter … Log»: the transfers into the container and the stock's bookings, one under the other.
-        $log = ($showPicks ? '<h3>' . esc_html__('Stock transfers', 'taxmod-manufacturing') . '</h3>' . $this->pickTable($order, $picks) : '')
-            . ($showBookings ? '<h3>' . esc_html__('Bookings', 'taxmod-manufacturing') . '</h3>' . $this->bookingTable($order, $bookings) : '');
+        // Stefan 19.12. «alles Buchungen … einen Reiter … Log»: transfers and bookings in one table.
+        $log = $showPicks || $showBookings ? $this->logTable($order, $picks, $bookings) : '';
 
         if ($log !== '') {
             $tabs[] = [self::LEDGER_LOG, __('Log', 'taxmod-manufacturing'), $log];
