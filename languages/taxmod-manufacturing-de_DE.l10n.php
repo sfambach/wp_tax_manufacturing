@@ -646,7 +646,7 @@ return [
         'Test' => 'Test',
         '▶ starts and ⏸ stops the time of the current step; a time can also be added by hand (1:30:00, 90 min). Completing or «Passed» carries it over to the pieces.' => '▶ startet und ⏸ hält die Zeit des aktuellen Schritts an; eine Zeit lässt sich auch von Hand hinzufügen (1:30:00, 90 min). Abschließen bzw. «Bestanden» übernimmt sie auf die Stücke.',
         'Log' => 'Log',
-        'What moved for the order, by day: «−» left the container, «+» came in. «Cancel» books a transfer back to its place; the stock refuses parts already built in.' => 'Was für den Auftrag bewegt wurde, nach Tag: «−» aus dem Gebinde, «+» hinein. «Stornieren» bucht eine Umbuchung an ihren Platz zurück; bereits verbaute Teile lehnt das Lager ab.',
+        'What moved for the order, each Vorgang on its own: «−» left the container, «+» came in. «Cancel» books a transfer back to its place; the stock refuses parts already built in.' => 'Was für den Auftrag bewegt wurde, je Vorgang: «−» aus dem Gebinde, «+» hinein. «Stornieren» bucht eine Umbuchung an ihren Platz zurück; bereits verbaute Teile lehnt das Lager ab.',
         'Nothing booked yet.' => 'Noch nichts gebucht.',
         'booked' => 'gebucht',
         'Date' => 'Datum',

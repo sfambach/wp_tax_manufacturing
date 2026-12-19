@@ -751,7 +751,7 @@ final class OrdersPage
     /**
      * Stefan 19.12. «alles Buchungen … einen Reiter … Log», «warum unterschiedliche Tabellen»: one table of what moved for the order,
      * by date — the transfers into the container (D-1611, each with its Storno, ticked ones together, D-1693) and the stock's
-     * bookings (Live-Check 72: netted per day by {@see \TaxmodManufacturing\Core\Booked}; E47: a cut shows − and +). One row per
+     * bookings, each Vorgang on its own (E47: a cut shows − and +). One row per
      * material; «−» left the container, «+» came in. A Vorgang a Storno took back stays, struck through (D-1701). The ticks and
      * buttons belong to a form of their own (forms do not nest).
      *
@@ -761,8 +761,7 @@ final class OrdersPage
     private function logTable(BuildOrder $order, array $picks, array $bookings): string
     {
         $form    = 'taxmod-mf-pickcancel-' . $order->id;
-        $booked  = \TaxmodManufacturing\Core\Booked::summary(array_values(array_filter($bookings, static fn (array $b): bool => in_array($b['kind'], ['consumption', 'receipt'], true))));
-        $things  = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), [...$picks, ...$booked])))));
+        $things  = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), [...$picks, ...$bookings])))));
         $can     = current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
         $many    = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
         $words   = [
@@ -779,8 +778,24 @@ final class OrdersPage
             $entries[] = ['date' => $pick['date'], 'kind' => 'transfer', 'lines' => array_map(static fn (float $q): float => abs($q), $pick['lines']), 'cancelled' => $pick['cancelled'], 'deal' => $can && ! $pick['cancelled'] ? $pick['deal'] : 0];
         }
 
-        foreach ($booked as $b) {
-            $entries[] = $b + ['deal' => 0];
+        // Stefan 19.12. «warum werden die anderen Buchungen anders behandelt»: every booking as its own Vorgang, like the
+        // transfers — no netting per day any more (replaces D-1608's view); a pair −9/+9 reads as Verbrauch and Zurück ins Gebinde.
+        foreach ($bookings as $b) {
+            if (! in_array($b['kind'], ['consumption', 'receipt'], true)) {
+                continue;
+            }
+
+            $lines = array_filter(array_map('floatval', $b['lines']), static fn (float $q): bool => abs($q) >= 1e-9);
+            $signs = array_map(static fn (float $q): int => $q <=> 0.0, $lines);
+            $kind  = match (true) {
+                $b['kind'] === 'consumption' && in_array(-1, $signs, true) && in_array(1, $signs, true) => \TaxmodManufacturing\Core\Booked::CUT,
+                $b['kind'] === 'consumption' => array_sum($lines) < 0 ? \TaxmodManufacturing\Core\Booked::CONSUMED : \TaxmodManufacturing\Core\Booked::RETURNED,
+                default                      => array_sum($lines) > 0 ? \TaxmodManufacturing\Core\Booked::RECEIVED : \TaxmodManufacturing\Core\Booked::REMOVED,
+            };
+
+            if ($lines !== []) {
+                $entries[] = ['date' => $b['date'], 'kind' => $kind, 'lines' => $lines, 'cancelled' => (bool) $b['cancelled'], 'deal' => 0];
+            }
         }
 
         // By day; within a day the transfers first — they come before the cut and the consumption they feed.
@@ -812,7 +827,7 @@ final class OrdersPage
 
         return ($open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => self::LEDGER_LOG]) . '</form>')
-            . '<p class="description">' . esc_html__('What moved for the order, by day: «−» left the container, «+» came in. «Cancel» books a transfer back to its place; the stock refuses parts already built in.', 'taxmod-manufacturing') . '</p>'
+            . '<p class="description">' . esc_html__('What moved for the order, each Vorgang on its own: «−» left the container, «+» came in. «Cancel» books a transfer back to its place; the stock refuses parts already built in.', 'taxmod-manufacturing') . '</p>'
             . $bulk
             . Table::plain([[__('Select all', 'taxmod-manufacturing')], [__('Date', 'taxmod-manufacturing')], [__('Kind', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Quantity', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Status', 'taxmod-manufacturing')], [__('Functions', 'taxmod-manufacturing')]],
                 $rows, __('Nothing booked yet.', 'taxmod-manufacturing'), 'taxmod-mf-ledger' . ($open > 0 && $many ? ' taxmod-mf-ticks' : ''));
