@@ -37,7 +37,7 @@
 
         // Only the row ticks: a row's other boxes open dialogs (Live-Check 21.11.: 15 dialogs, «Etikett drucken» among them).
         // Each box announces its change, so the bulk bar counts at the first click.
-        all.closest('table').querySelectorAll('tbody input[type="checkbox"][name="selected[]"]').forEach(function (box) {
+        all.closest('table').querySelectorAll('tbody input[type="checkbox"]:is([name="selected[]"], [name="pick_deal[]"])').forEach(function (box) {
             if (box.disabled || box.checked === all.checked) {
                 return;
             }
@@ -126,4 +126,66 @@
     } else {
         allPlanLists();
     }
+})();
+
+/* Stefan 19.12. «drei schöne Tabs»: the order's lists as the modeller's record tabs (Bestückung, Lager-Umbuchungen, Buchungen …).
+   Every panel is on the page — the fitting's fields belong to the head's 💾 — so a click only shows another; the address and the
+   forms' `ansicht` follow, so a reload or an act comes back to the same tab. */
+(function () {
+    'use strict';
+
+    function slugOf(link) {
+        try {
+            return new URL(link.href, window.location.href).searchParams.get('ansicht') || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function show(link, box) {
+        var slug = slugOf(link);
+
+        if (slug === '' || !box.querySelector('[data-taxmod-mf-panel="' + slug + '"]')) {
+            return false;
+        }
+
+        box.querySelectorAll('.taxmod-record-view').forEach(function (tab) {
+            var on = tab === link;
+
+            tab.classList.toggle('is-active', on);
+
+            if (on) {
+                tab.setAttribute('aria-current', 'page');
+            } else {
+                tab.removeAttribute('aria-current');
+            }
+        });
+
+        box.querySelectorAll('[data-taxmod-mf-panel]').forEach(function (panel) {
+            panel.hidden = panel.getAttribute('data-taxmod-mf-panel') !== slug;
+        });
+
+        document.querySelectorAll('input[type="hidden"][name="ansicht"]').forEach(function (field) {
+            field.value = slug;
+        });
+
+        if (window.history && window.history.replaceState) {
+            window.history.replaceState(window.history.state, '', link.href);
+        }
+
+        return true;
+    }
+
+    document.addEventListener('click', function (event) {
+        var link = event.target.closest ? event.target.closest('.taxmod-record-view') : null;
+        var box  = link ? link.closest('[data-taxmod-mf-tabs]') : null;
+
+        if (!box || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) {
+            return;
+        }
+
+        if (show(link, box)) {
+            event.preventDefault();
+        }
+    });
 })();
