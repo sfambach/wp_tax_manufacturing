@@ -578,9 +578,12 @@ final class OrderActions
             return 'nothing_picked';
         }
 
+        // Earth-e2e 19.12.: the Storno of «Gebinde leer räumen» brings the parts back into the container, not to their place.
+        $emptied = ManufacturingService::emptiedTitle($this->service->order($order)->label);
+        $titles  = array_column(array_filter($this->service->picksOf($order), static fn (array $pick): bool => in_array($pick['deal'], $deals, true)), 'title');
         $back['act'] = $this->service->cancelPicks($order, $deals);
 
-        return 'pick_cancelled';
+        return $titles !== [] && array_diff($titles, [$emptied]) === [] ? 'emptied_cancelled' : 'pick_cancelled';
     }
 
     /**

@@ -30,6 +30,9 @@ foreach ([
     'what the step does not allow is greyed with its way back'              => str_contains($page, 'disabled: self::builtInWayBack($step)') && str_contains($page, 'disabled: self::bookingWayBack($step)'),
     'an act comes back to the tab it was sent from, unless the step moved'  => str_contains($actions, "\$back['ansicht'] = \$view;") && str_contains($actions, "unset(\$back['ansicht']);"),
     'the page script switches the panels and keeps the address'             => str_contains($script, '[data-taxmod-mf-panel]') && str_contains($script, "searchParams.get('ansicht')"),
+    // Earth-e2e 19.12.: «Gebinde leer räumen» takes the parts out of the container, and its Storno brings them back there.
+    'emptying the container shows as «−» in the log'                        => str_contains($page, '$out ? -abs($q) : abs($q)'),
+    'the Storno of the emptying says the parts are back in the container'  => str_contains($actions, "'emptied_cancelled' : 'pick_cancelled'") && str_contains($page, "'emptied_cancelled' => __("),
 ] as $what => $green) {
     if (! $green) {
         echo "FAIL {$what}\n";
