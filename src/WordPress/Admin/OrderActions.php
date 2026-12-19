@@ -150,8 +150,12 @@ final class OrderActions
                 $back['auftrag'] = absint($_POST['order'] ?? 0);
                 $things          = StagingSection::withdrawThings(sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? ''))), (array) wp_unslash($_POST['selected'] ?? []));
 
+                // F56, Stefan 19.12. «das Lager hat die Buchung abgelehnt»: a ticked material without registered demand is no refusal.
+                $supply = $this->service->supplyOf($back['auftrag']);
+                $things = array_values(array_filter($things, static fn (int $thing): bool => ($supply[$thing]['announced'] ?? 0.0) + ($supply[$thing]['drafted'] ?? 0.0) > 1e-9));
+
                 if ($things === []) {
-                    $back['msg'] = 'nothing_selected';
+                    $back['msg'] = 'nothing_to_withdraw';
                 } else {
                     $this->service->withdraw($back['auftrag'], $things);
                     $back['msg'] = 'withdrawn';
@@ -869,7 +873,8 @@ final class OrderActions
         $row = sanitize_text_field(wp_unslash((string) ($_GET['row'] ?? '')));
 
         // A row's own button acts on that row alone (D-1601), like «Umbuchen».
-        foreach ($row !== '' ? [$row] : (array) ($_POST['selected'] ?? []) as $key) {
+        // F56: the material row's button names all reservations of its material, comma separated.
+        foreach ($row !== '' ? explode(',', $row) : (array) ($_POST['selected'] ?? []) as $key) {
             $key = sanitize_text_field(wp_unslash((string) $key));
 
             if (preg_match('/^res:(\d+):(\d+):(\d+)$/', $key, $match) !== 1) {
