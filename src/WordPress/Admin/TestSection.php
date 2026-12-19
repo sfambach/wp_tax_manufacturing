@@ -138,7 +138,7 @@ final class TestSection
         // D-1624: «Bestanden» asks the test time of all ticked boards; the price becomes final with it.
         $open    = array_keys(array_filter($lots, static fn (array $row): bool => in_array(Positions::ofLot($row['state']), Positions::OPEN, true)));
         $dialogs = [$form . '-passed' => [__('Passed …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-passed', __('Passed …', 'taxmod-manufacturing'), __('Passed: selected pieces', 'taxmod-manufacturing'),
-            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form, false) . '<p class="description">' . esc_html__('The pieces are done and go to «Production goods in». Back via «← Back to test» at the piece.', 'taxmod-manufacturing') . '</p>',
+            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form) . '<p class="description">' . esc_html__('The pieces are done and go to «Production goods in». Back via «← Back to test» at the piece.', 'taxmod-manufacturing') . '</p>',
             'action', self::PASSED, __('Passed', 'taxmod-manufacturing'), $form)]] + $dialogs;
         // D-1611: the ways back in the bar too.
         if (array_filter($lots, static fn (array $row): bool => Positions::ofLot($row['state']) === Positions::DONE && $row['quantity'] > 0.0) !== []) {
