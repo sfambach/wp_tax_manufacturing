@@ -43,6 +43,9 @@ final class Plugin
     /** D-1653: material → what its boards are delivered without, read by the Verkauf. */
     public const NOT_SUPPLIED_FILTER = 'taxmod_manufacturing_not_supplied';
 
+    /** Stock questions: `apply_filters(USAGE_FILTER, null, ['things' => [ids]])` → material → where the projects' parts lists use it. */
+    public const USAGE_FILTER = 'taxmod_manufacturing_usage_of';
+
     public function bootWhenModellerIsThere(): void
     {
         // The one door into the model (D-1186), its bracket for one act over several bookings (D-1419) and the shared page blocks button/iconButton/money (D-1500, 0.2.172). D-1501: fields through ListPage::field, 0.2.175.
@@ -131,6 +134,10 @@ final class Plugin
         // D-1653: what boards of a material are delivered without, for the Verkauf — `apply_filters(NOT_SUPPLIED_FILTER, null, ['materials' => [ids]])`.
         add_filter(self::NOT_SUPPLIED_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
             : (new ManufacturingService())->notSuppliedOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['materials'] ?? []) : []))))), 10, 2);
+
+        // Stefan 19.12.2026 (stock questions): the stock asks where the projects' parts lists use a material.
+        add_filter(self::USAGE_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
+            : (new ManufacturingService())->usageOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['things'] ?? []) : []))))), 10, 2);
 
         // ⚠️ *Only where admin-post.php answers: `OrdersPage::ACTIONS` alone compiled the orders page on every page view (D-1187).*
         if (self::handlesAdminActions()) {

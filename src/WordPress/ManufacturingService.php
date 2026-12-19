@@ -14,6 +14,8 @@ use TaxmodManufacturing\Core\Demand;
 use TaxmodManufacturing\Core\Findings;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\OrderChanges;
+use TaxmodManufacturing\Core\Usage;
+use TaxmodManufacturing\WordPress\Admin\ProjectPages;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\PositionCounts;
 use TaxmodManufacturing\Core\ProjectLinks;
@@ -4710,6 +4712,27 @@ final class ManufacturingService
         asort($out, SORT_NATURAL | SORT_FLAG_CASE);
 
         return $out;
+    }
+
+    /**
+     * Stock questions (Stefan 19.12.2026): where the projects' parts lists use these materials ({@see Usage::of()}), each use
+     * with the address of its revision — the projects, their revisions and their parts lists read once for all.
+     *
+     * @param list<int> $things
+     * @return array<int, list<array{project: int, project_label: string, revision: int, revision_label: string, count: float, url: string}>>
+     */
+    public function usageOf(array $things): array
+    {
+        if ($things === []) {
+            return [];
+        }
+
+        $projects  = $this->projects();
+        $plans     = $this->revisionsOfProjects(array_keys($projects));
+        $revisions = array_values(array_unique(array_merge(...array_map(static fn (array $list): array => array_column($list, 'revision'), array_values($plans)) ?: [[]])));
+        $uses      = Usage::of($plans, $projects, $revisions === [] ? [] : $this->partsLists($revisions), $things);
+
+        return array_map(static fn (array $list): array => array_map(static fn (array $use): array => $use + ['url' => ProjectPages::revisionUrl($use['revision'])], $list), $uses);
     }
 
     /**
