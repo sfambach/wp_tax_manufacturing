@@ -645,5 +645,13 @@ return [
         'Build' => 'Bau',
         'Test' => 'Test',
         '▶ starts and ⏸ stops the time of the current step; a time can also be added by hand (1:30:00, 90 min). Completing or «Passed» carries it over to the pieces.' => '▶ startet und ⏸ hält die Zeit des aktuellen Schritts an; eine Zeit lässt sich auch von Hand hinzufügen (1:30:00, 90 min). Abschließen bzw. «Bestanden» übernimmt sie auf die Stücke.',
+        'Stock transfers' => 'Lager-Umbuchungen',
+        'Bookings' => 'Buchungen',
+        'Log' => 'Log',
+        'Nothing transferred into the container yet.' => 'Noch nichts ins Gebinde umgebucht.',
+        'Nothing booked yet.' => 'Noch nichts gebucht.',
+        'What the stock booked for the order, netted per day: «−» left the container, «+» came in.' => 'Was das Lager für den Auftrag gebucht hat, je Tag verrechnet: «−» aus dem Gebinde, «+» hinein.',
+        'booked' => 'gebucht',
+        'Date' => 'Datum',
     ],
 ];

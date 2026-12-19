@@ -218,6 +218,13 @@ final class OrderActions
             $back['err'] = rawurlencode($refused->getMessage());
         }
 
+        // Stefan 19.12.: back on the order's page, the tab it was sent from stays open (Lager-Umbuchungen after a Storno …).
+        $view = sanitize_key((string) ($_POST['ansicht'] ?? ''));
+
+        if ($view !== '' && isset($back['auftrag'])) {
+            $back['ansicht'] = $view;
+        }
+
         // An order's page marks the menu point of its step, not of the list it was opened from (his report 16.11.).
         if (isset($back['auftrag'])) {
             try {
@@ -226,6 +233,11 @@ final class OrderActions
             } catch (ManufacturingError) {
                 // The order is gone; the list it came from stays.
             }
+        }
+
+        // A step moved: the new step opens with its own work list, not the tab of the old one.
+        if (isset($back['ansicht']) && ($back['tab'] ?? '') !== $tab) {
+            unset($back['ansicht']);
         }
 
         // Stefan 13.12. «nach jeder Position nach oben scrollen und speichern»: the fitting in «Bau» saves itself — the renderer's
