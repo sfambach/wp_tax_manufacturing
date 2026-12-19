@@ -21,5 +21,10 @@ if (! str_contains($script, "closest('.taxmod-mf-plan')") || ! str_contains($scr
     $fail[] = 'F54: ein entfernter Bauplan verschwindet nicht aus der Liste';
 }
 
+// e2e 19.12.: the last plan cannot be dropped (the server refuses none), so its trash is hidden.
+if (! str_contains($script, 'trash.hidden = rows.length <= 1')) {
+    $fail[] = 'F54: der letzte Bauplan zeigt einen Mülleimer, den der Server ablehnt';
+}
+
 echo $fail === [] ? "ok\n" : implode("\n", $fail) . "\n";
 exit($fail === [] ? 0 : 1);
