@@ -414,10 +414,43 @@ final class StagingSection
             '',
             $status,
             $this->announce($order, $line['thing'], $line['missing'], $labels) . $this->chooser($order, $line['thing'], $position, $labels, $line['missing'], $base) . $this->deferForm($order, $line['thing'])
+                . $this->waysBack($line)
                 . (isset($this->alternativeOf[$line['thing']]) && $this->service->canRemember()
                     ? ' ' . $this->rowAction(self::FORGET, $this->alternativeOf[$line['thing']] . ':' . $line['thing'], ListPage::ICON_UNDO, __('No longer keep as alternative', 'taxmod-manufacturing'))
                     : ''),
         ];
+    }
+
+    /**
+     * F56, Stefan 19.12. «ein Button in der Fertigung, hinter jeder Position, die schon abgedeckt ist; vorher braucht es den Button
+     * nicht»: the material row's ways back once something covers it — «Bedarf zurücknehmen» while registered or in a supplier's
+     * draft (D-1611), «Reservierung aufheben» for every reservation of the material (in the container or at its place).
+     *
+     * @param array{thing: int, sources: list<array{kind: string, thing: int, place: ?int, line: int}>} $line
+     */
+    private function waysBack(array $line): string
+    {
+        $stages = $this->supply[$line['thing']] ?? ['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 0.0];
+        $out    = '';
+
+        if ($stages['announced'] + $stages['drafted'] > 1e-9 && $this->service->canWithdraw()) {
+            $out .= ' ' . $this->rowAction(self::WITHDRAW, (string) $line['thing'], ListPage::ICON_UNDO, __('Withdraw demand: registered and in order, as long as not ordered', 'taxmod-manufacturing'),
+                __('Withdraw demand? The position is removed from the demand and from supplier drafts, together with the item no. and quantity entered there. «Register demand» creates it again.', 'taxmod-manufacturing'));
+        }
+
+        $keys = [];
+
+        foreach ($line['sources'] as $source) {
+            if (($source['kind'] === 'reserved' || $source['kind'] === 'reserved_box') && $source['line'] > 0) {
+                $keys[] = 'res:' . $source['line'] . ':' . $source['thing'] . ':' . (int) $source['place'];
+            }
+        }
+
+        if ($keys !== [] && $this->service->canRelease()) {
+            $out .= ' ' . $this->rowAction(self::RELEASE, implode(',', array_unique($keys)), 'unlock', __('Lift every reservation of this material', 'taxmod-manufacturing'));
+        }
+
+        return $out;
     }
 
     /** Stefan 07.12.: what purchasing holds for the order of this material — announced, in a supplier's draft, ordered. */
@@ -635,6 +668,8 @@ final class StagingSection
                 // Stefan 30.11. 19:29 «reservierung entfernen für positionen die nicht im gebinde sind fehlt».
                 'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Transfer into the container', 'taxmod-manufacturing'))
                     . ($this->service->canRelease() ? ' ' . $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Lift reservation', 'taxmod-manufacturing')) : ''),
+                // F56: a reservation in the container has its way back on the row as well.
+                'reserved_box' => $this->service->canRelease() ? $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Lift reservation', 'taxmod-manufacturing')) : '',
                 default    => '',
             } . $forget,
         ];

@@ -270,6 +270,8 @@ return [
         'Later fitting'                                                                  => 'Nachbestückung',
         'Later fitting cancelled; the positions are «fit later» again.'                => 'Nachbestückung storniert; die Positionen sind wieder «später bestücken».',
         'Later fitting open: %s'                                                         => 'Nachbestückung offen: %s',
+        'Lift every reservation of this material'                                        => 'Alle Reservierungen dieses Materials aufheben',
+        'Nothing withdrawn: no ticked material has demand registered or in a supplier draft. A reserved part is freed with «Lift reservation».' => 'Nichts zurückgenommen: für kein angehaktes Material ist Bedarf angemeldet oder in einem Händler-Entwurf. Ein reserviertes Teil gibt «Reservierung aufheben» frei.',
         'Lift reservation'                                                               => 'Reservierung aufheben',
         'Links'                                                                          => 'Links',
         'Logistics'                                                                      => 'Logistik',

@@ -2339,6 +2339,7 @@ final class OrdersPage
             'stepped_short' => __('Not gone into build (missing parts or no container), please open one by one:', 'taxmod-manufacturing'),
             'reordered' => __('Missing items created as demand in purchasing.', 'taxmod-manufacturing'),
             'nothing_missing' => __('Nothing is missing that lies nowhere in stock.', 'taxmod-manufacturing'),
+            'nothing_to_withdraw' => __('Nothing withdrawn: no ticked material has demand registered or in a supplier draft. A reserved part is freed with «Lift reservation».', 'taxmod-manufacturing'),
             'withdrawn' => __('Demand withdrawn: registered positions and positions in supplier drafts are removed from purchasing. Ordered items stay.', 'taxmod-manufacturing'),
             'picked'    => __('Ticked parts transferred into the container.', 'taxmod-manufacturing'),
             'nothing_picked' => __('Nothing ticked, nothing booked.', 'taxmod-manufacturing'),
