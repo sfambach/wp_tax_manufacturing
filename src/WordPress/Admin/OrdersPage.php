@@ -1066,6 +1066,12 @@ final class OrdersPage
             $boxes[$box] = $label;
         }
 
+        // Stefan 20.12. (Auftrag 138338): «Ich kann das Gebinde in der Planung nicht zuweisen» — the project had no box, the choice
+        // only «— no container —». While the box may be chosen, the stock's «+ New project box» (F49) stands right here; it comes
+        // back to this order. Its form follows the head form, a form may not stand in another.
+        $boxForm = $boxOpen && count($boxes) === 1 ? (string) apply_filters('taxmod_stock_project_box_dialog', '', ['project' => $order->project,
+            'name' => $labels[$order->project] ?? '', 'origin' => $this->orderUrl($order)]) : '';
+
         $statuses = $this->service->revisionStatuses(array_column($order->assemblies, 'revision'));
         $rows     = [
             // Stefan 06.12. «mir fehlt der Absprungpunkt zum Beitrag … und auch zu GitHub»: the project opens its page (same area,
@@ -1085,7 +1091,8 @@ final class OrdersPage
                 ? ($order->box === null ? $text('—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
                 : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']),
                 'hint' => $boxOpen
-                    ? __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing')
+                    ? ($boxForm !== '' ? __('The project has no container yet: create one with «+ New project box» below the head.', 'taxmod-manufacturing')
+                        : __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing'))
                     : ($locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing'))],
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
             ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
@@ -1192,7 +1199,7 @@ final class OrdersPage
         return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))])
             . ListPage::form($rows)
-            . '</form>' . $scrapForm . $laterForm;
+            . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-space-above-half">' . $boxForm . '</div>') . $scrapForm . $laterForm;
     }
 
     /**
