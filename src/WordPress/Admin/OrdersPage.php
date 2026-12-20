@@ -540,6 +540,11 @@ final class OrdersPage
         $picking  = $order->step === 'order_staging' || ($order->step === 'order_planned' && ! $staging);
         $picks    = $picking ? (new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()))->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order), self::take()) : '';
 
+        // Live 20.12. (Auftrag 138338, «Planung überspringen»): in «Bereitstellung» without a box the list stayed away without a word.
+        if ($picks === '' && $order->step === 'order_staging' && $order->box === null) {
+            $picks = '<p class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('No container is assigned to the order: first choose a container in the header and save it (💾) — then the parts to stage show here.', 'taxmod-manufacturing') . '</p>';
+        }
+
         if ($picks !== '') {
             $sections[] = ['title' => __('Stage material', 'taxmod-manufacturing'), 'html' => $picks, 'open' => ! $started, 'slug' => 'stage'];
         }
@@ -1038,6 +1043,8 @@ final class OrdersPage
         // Stefan 30.11. 20:04 «Stück auch nicht eingebbar und Gebinde auch gesperrt … zurück in die Planung nehmen»: both are
         // set while planning only; afterwards the reservations rest on them.
         $fixed    = $locked || ! $planned;
+        // Live 20.12. (Auftrag 138338): an order that skipped planning without a box chooses it in «Bereitstellung» — nothing rests on it yet.
+        $boxOpen  = $planned || ($order->step === 'order_staging' && $order->box === null);
 
         // Stefan 21.11. 10:34 «Baupläne hinzufügen, entfernen»: while planned each plan is a standard chooser (D-1488) of the
         // project's revisions, its ✕ drops it, the empty one below adds one; the 💾 of the head saves them (Prüftor 21.11.).
@@ -1074,10 +1081,10 @@ final class OrdersPage
                 ? $text((string) $order->count)
                 : ListPage::field(InputKind::Number, 'count', (string) $order->count, ['id' => $id . '-count', 'min' => max([1, ...array_map(static fn ($a): int => $a->done, $order->assemblies)]), 'step' => 1]),
                 'hint' => $planned || $locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing')],
-            ['label' => __('Container', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-box', 'control' => $fixed
+            ['label' => __('Container', 'taxmod-manufacturing'), 'for' => $boxOpen ? $id . '-box' : '', 'control' => ! $boxOpen
                 ? ($order->box === null ? $text('—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
                 : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']),
-                'hint' => $planned
+                'hint' => $boxOpen
                     ? __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing')
                     : ($locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing'))],
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
