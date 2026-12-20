@@ -973,8 +973,9 @@ final class ManufacturingService
 
         $things     = Demand::ownOfAssigned($assigned, $guide);
         // E43 (e2e 12.12.): where a stand-in replaced the guide, the guide still in the box keeps the position (read only then).
+        // Live 20.12. (138338): the guide reserved where it lies names no position (D-1387) — it keeps the position like the box.
         if (array_diff_assoc(array_intersect_key($guide, $things), $things) !== []) {
-            $things = Demand::ownOfAssigned($assigned, $guide, $this->presentIn($order->box));
+            $things = Demand::ownOfAssigned($assigned, $guide, Demand::withLoose($this->presentIn($order->box), $this->looseReservations($order->id)));
         }
         $strips     = $this->assignedStrips($lists, $things);
         $lists      = Demand::withAssigned($lists, $things, $strips);

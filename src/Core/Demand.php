@@ -199,6 +199,25 @@ final class Demand
      * @param array<int, float>                   $present  thing → pieces in the order's box
      * @return array<int, int> position → material
      */
+    /**
+     * Live 20.12. (138338): what lies in the box plus the order's reservations that name no position — a guide material
+     * reserved where it lies counts as there for {@see ownOfAssigned()}, as in the box.
+     *
+     * @param array<int, float>                                  $present thing → pieces in the order's box
+     * @param array<int, list<array{thing: int, quantity: float}>> $loose   thing → its reservations without a position
+     * @return array<int, float> thing → pieces
+     */
+    public static function withLoose(array $present, array $loose): array
+    {
+        foreach ($loose as $thing => $lines) {
+            foreach ($lines as $line) {
+                $present[(int) $thing] = ($present[(int) $thing] ?? 0.0) + (float) ($line['quantity'] ?? 0.0);
+            }
+        }
+
+        return $present;
+    }
+
     public static function ownOfAssigned(array $assigned, array $guide, array $present = []): array
     {
         $out = [];
