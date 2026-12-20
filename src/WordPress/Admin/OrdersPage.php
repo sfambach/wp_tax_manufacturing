@@ -35,6 +35,9 @@ use TaxmodManufacturing\WordPress\ManufacturingService;
  */
 final class OrdersPage
 {
+    /** The switch of the stock's «Neue Projektbox» dialog, followed by the project's id (wp_tax_stock StockPage::projectBoxDialog). */
+    private const PROJECT_BOX_DIALOG = 'taxmod-stock-project-box-';
+
     public const SLUG = \TaxmodManufacturing\WordPress\Plugin::ORDERS_PAGE;
 
     /**
@@ -1066,11 +1069,14 @@ final class OrdersPage
             $boxes[$box] = $label;
         }
 
-        // Stefan 20.12. (Auftrag 138338): «Ich kann das Gebinde in der Planung nicht zuweisen» — the project had no box, the choice
-        // only «— no container —». While the box may be chosen, the stock's «+ New project box» (F49) stands right here; it comes
-        // back to this order. Its form follows the head form, a form may not stand in another.
-        $boxForm = $boxOpen && count($boxes) === 1 ? (string) apply_filters('taxmod_stock_project_box_dialog', '', ['project' => $order->project,
+        // Stefan 20.12. (Auftrag 138338): «Ich kann das Gebinde in der Planung nicht zuweisen» — the project had no box. While the
+        // box may be chosen, «+» right behind the choice opens the stock's «Neue Projektbox» (F49, as on the project page; Stefan
+        // 20.12. «ein Plus-Button hinter Gebinde zum Anlegen»); it comes back to this order. The dialog's form follows the head form
+        // (a form may not stand in another); the «+» is a label of its switch, so it opens it from inside the head.
+        $boxForm = $boxOpen ? (string) apply_filters('taxmod_stock_project_box_dialog', '', ['project' => $order->project,
             'name' => $labels[$order->project] ?? '', 'origin' => $this->orderUrl($order)]) : '';
+        $boxNew  = $boxForm === '' ? '' : ' <label class="button taxmod-square" for="' . esc_attr(self::PROJECT_BOX_DIALOG . $order->project) . '" title="'
+            . esc_attr__('New project box', 'taxmod-manufacturing') . '">' . ListPage::untitledIcon(ListPage::ICON_NEW, __('New project box', 'taxmod-manufacturing')) . '</label>';
 
         $statuses = $this->service->revisionStatuses(array_column($order->assemblies, 'revision'));
         $rows     = [
@@ -1089,9 +1095,9 @@ final class OrdersPage
                 'hint' => $planned || $locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing')],
             ['label' => __('Container', 'taxmod-manufacturing'), 'for' => $boxOpen ? $id . '-box' : '', 'control' => ! $boxOpen
                 ? ($order->box === null ? $text('—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
-                : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']),
+                : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']) . $boxNew,
                 'hint' => $boxOpen
-                    ? ($boxForm !== '' ? __('The project has no container yet: create one with «+ New project box» below the head.', 'taxmod-manufacturing')
+                    ? ($boxForm !== '' && count($boxes) === 1 ? __('The project has no container yet: create one with «+».', 'taxmod-manufacturing')
                         : __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing'))
                     : ($locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing'))],
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
@@ -1199,7 +1205,7 @@ final class OrdersPage
         return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))])
             . ListPage::form($rows)
-            . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-space-above-half">' . $boxForm . '</div>') . $scrapForm . $laterForm;
+            . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-mf-box-new">' . $boxForm . '</div>') . $scrapForm . $laterForm;
     }
 
     /**

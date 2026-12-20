@@ -1,8 +1,9 @@
 <?php declare(strict_types=1);
 /**
  * Stefan 20.12. (Auftrag 138338): «Ich kann das Gebinde in der Planung nicht zuweisen» — the project had no box, so the head's
- * choice held only «— no container —». While the container may be chosen and the project has none, the head now brings the
- * stock's «+ New project box» (F49), outside the head form, coming back to the order. With a box it stays the plain choice.
+ * choice held only «— no container —». While the container may be chosen, «+» right behind the choice (Stefan 20.12. «ein
+ * Plus-Button hinter Gebinde zum Anlegen») opens the stock's «Neue Projektbox» (F49); its form stands after the head form and
+ * comes back to the order. Once the container is fixed there is no «+».
  *
  *     php scripts/dev/planning-box-dialog-check.php [path/to/wordpress]
  *
@@ -62,17 +63,25 @@ $pruefe($built->step === 'order_planned', 'fixture: the order stands in «Planun
 $head = static fn (BuildOrder $o): string => (string) (new ReflectionMethod(OrdersPage::class, 'headForm'))->invoke(new OrdersPage(new ManufacturingService()), $o, [], 0);
 $dialog = 'taxmod-stock-project-box-';
 
+// A select with one answer only is followed by a hidden field that sends it (D-1504); the «+» comes after that.
+$plus   = static fn (string $html, int $project): bool => (bool) preg_match('#<select[^>]*name="box".*?</select>\s*(?:<input type="hidden"[^>]*>\s*)?<label class="button taxmod-square" for="' . preg_quote($dialog . $project, '#') . '"#s', $html);
+
 $with = $head($built);
-$pruefe(str_contains($with, 'name="box"') && ! str_contains($with, $dialog), 'a project with a box: the plain choice, no dialog');
+$pruefe($plus($with, $built->project), 'a project with a box: «+» right behind the container choice', strip_tags($with));
 
 // The same order of a project without any box (the order's own record is bound to no place).
-$bare = new BuildOrder($built->id, $built->label, $built->id, $built->count, $built->step, null, null, null, $built->assemblies);
+$bare    = new BuildOrder($built->id, $built->label, $built->id, $built->count, $built->step, null, null, null, $built->assemblies);
 $without = $head($bare);
 $headEnd = strpos($without, '</form>');
-$at      = strpos($without, $dialog . $built->id);
-$pruefe($at !== false, 'a project without a box: the head brings «+ New project box» for it', strip_tags($without));
-$pruefe($at !== false && $headEnd !== false && $at > $headEnd, 'the dialog stands after the head form, not inside it');
+$at      = strpos($without, 'id="' . $dialog . $built->id . '"');
+$pruefe($plus($without, $built->id), 'a project without a box: «+» right behind the container choice');
+$pruefe($at !== false && $headEnd !== false && $at > $headEnd, 'the dialog it opens stands after the head form, not inside it', strip_tags($without));
 $pruefe(str_contains($without, 'value="' . esc_attr((new ReflectionMethod(OrdersPage::class, 'orderUrl'))->invoke(new OrdersPage(new ManufacturingService()), $bare)) . '"'), 'the dialog comes back to the order');
+
+// Gegenprobe: from «Bau» on the container is fixed — no «+», no dialog.
+$fixed = new BuildOrder($built->id, $built->label, $built->id, $built->count, 'order_building', null, null, null, $built->assemblies);
+$html  = $head($fixed);
+$pruefe(! str_contains($html, $dialog), 'once the container is fixed: no «+», no dialog');
 
 echo $bad === 0 ? "planning-box-dialog-check: green\n" : "planning-box-dialog-check: {$bad} red\n";
 exit($bad === 0 ? 0 : 1);

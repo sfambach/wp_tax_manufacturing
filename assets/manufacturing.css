@@ -75,3 +75,8 @@
 .taxmod-mf-signed { font-variant-numeric: tabular-nums; font-weight: 600; }
 .taxmod-mf-signed.is-out { color: #b32d2e; }
 .taxmod-mf-signed.is-in { color: #008a20; }
+
+/* Stefan 20.12.: «Neue Projektbox» opens from the «+» behind the order's container; the dialog's own opener stays hidden. */
+.taxmod-mf-box-new .taxmod-chooser > .taxmod-dialog-open {
+	display: none;
+}
