@@ -311,6 +311,7 @@ return [
         'No build plan with a revision – first create one under «Revisions», then New order.' => 'Kein Bauplan mit Revision – erst unter «Revisionen» anlegen, dann Neuer Auftrag.',
         'No container is assigned to the order.'                                         => 'Dem Auftrag ist kein Gebinde zugeordnet.',
         'No container is assigned to the order: first choose a container in the header, then «In build».' => 'Dem Auftrag ist kein Gebinde zugeordnet: erst im Kopf ein Gebinde wählen, dann «In Bau».',
+        'No container is assigned to the order: first choose a container in the header and save it (💾) — then the parts to stage show here.' => 'Dem Auftrag ist kein Gebinde zugeordnet: erst im Kopf ein Gebinde wählen und speichern (💾) – dann steht hier, was bereitzustellen ist.',
         'No longer keep as alternative'                                                  => 'Nicht mehr als Alternative führen',
         'No longer kept as alternative.'                                                 => 'Nicht mehr als Alternative geführt.',
         'no longer needed'                                                               => 'nicht mehr nötig',

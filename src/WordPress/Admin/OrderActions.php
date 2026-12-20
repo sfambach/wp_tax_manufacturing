@@ -1184,7 +1184,10 @@ final class OrderActions
             }
         }
 
-        if ($planned && isset($_POST['box']) && absint($_POST['box']) !== (int) $built->box) {
+        // Live 20.12. (Auftrag 138338): in «Bereitstellung» a box is set once, where none was (planning skipped without one).
+        $boxOpen = $planned || ($built->step === 'order_staging' && $built->box === null);
+
+        if ($boxOpen && isset($_POST['box']) && absint($_POST['box']) !== (int) $built->box) {
             $this->service->setBox($order, absint($_POST['box']));
         }
 
