@@ -392,7 +392,8 @@ final class OrderActions
         $box    = absint($_POST[OrdersPage::boxField($project)] ?? $_POST['box'] ?? 0);
         $kit    = sanitize_key(wp_unslash((string) ($_POST['art'] ?? ''))) === 'kit';
         $title  = $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d')) : sprintf(__('Manufacturing %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d'));
-        $id     = $this->service->create($project, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, $title, $chosen, $kit);
+        $due    = sanitize_text_field(wp_unslash((string) ($_POST['due'] ?? '')));
+        $id     = $this->service->create($project, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, $title, $chosen, $kit, $due === '' ? null : $due);
 
         $back['auftrag'] = $id;
         $back['tab']     = 'open';

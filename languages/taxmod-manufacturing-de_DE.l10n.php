@@ -190,6 +190,8 @@ return [
         'Demand %s'                                                                      => 'Bedarf %s',
         'Demand (parts)'                                                                 => 'Bedarf (Teile)',
         'Demand withdrawn: registered positions and positions in supplier drafts are removed from purchasing. Ordered items stay.' => 'Bedarf zurückgenommen: angemeldete Positionen und Positionen in Händler-Entwürfen sind aus dem Einkauf entfernt. Bestelltes bleibt.',
+        '«Skip planning» is on: choose a container for the order, or the order has no step to get one in.' => '«Planung überspringen» ist an: bitte ein Gebinde für den Auftrag wählen, sonst gibt es keinen Schritt mehr, in dem es gesetzt werden kann.',
+        'Needed: «Skip planning» is on.' => 'Pflicht: «Planung überspringen» ist an.',
         'Desired date'                                                                   => 'Wunschtermin',
         'desoldered'                                                                     => 'ausgelötet',
         'Do not use'                                                                     => 'Nicht verwenden',

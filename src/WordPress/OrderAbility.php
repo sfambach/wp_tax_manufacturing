@@ -31,7 +31,7 @@ final class OrderAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Build order (Fertigung)', 'taxmod-manufacturing'),
-            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box — left out: the only box of the project —, title, optional revisions, kit; starts in Bereitstellung while the setting «Planung überspringen» is on), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
+            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box — left out: the only box of the project —, title, optional revisions, kit, due; starts in Bereitstellung while the setting «Planung überspringen» is on, then only with a box), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'       => 'object',
@@ -42,6 +42,7 @@ final class OrderAbility
                     'count'        => ['type' => 'string', 'description' => 'Boards to build, e.g. "10"'],
                     'box'          => $id,
                     'title'        => ['type' => 'string'],
+                    'due'          => ['type' => 'string', 'description' => 'create: desired date YYYY-MM-DD; later changed in Planung only'],
                     'revisions'    => ['type' => 'array', 'items' => $id, 'description' => 'Revisions to build; default every board of the project'],
                     'kit'          => ['type' => 'boolean'],
                     'reason'       => ['type' => 'string', 'description' => 'building: why it starts with parts missing (D-1301)'],
@@ -147,7 +148,8 @@ final class OrderAbility
                     $box > 0 ? $box : null,
                     trim((string) ($input['title'] ?? '')),
                     isset($input['revisions']) ? array_values(array_filter(array_map('absint', (array) $input['revisions']))) : null,
-                    (bool) ($input['kit'] ?? false)
+                    (bool) ($input['kit'] ?? false),
+                    isset($input['due']) ? trim((string) $input['due']) : null
                 );
                 break;
             case 'set_box':

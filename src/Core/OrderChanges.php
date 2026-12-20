@@ -52,11 +52,22 @@ final class OrderChanges
     /**
      * @param list<int> $revisions from {@see revisionsOf()}
      * @param bool $skipPlanning the order starts in «Bereitstellung» ({@see ProductionSettings::$skipPlanning})
+     * @param ?string $due the desired date (Y-m-d), given here or in «Planung» only (Stefan 20.12.)
      * @return list<array<string, mixed>>
      */
-    public function create(int $project, array $revisions, string $count, ?int $box, string $title, bool $kit = false, bool $skipPlanning = false): array
+    public function create(int $project, array $revisions, string $count, ?int $box, string $title, bool $kit = false, bool $skipPlanning = false, ?string $due = null): array
     {
         $s = $this->s;
+        $skipping = $skipPlanning && $s->hasValue('order_staging');
+
+        // Live 20.12. (Auftrag 138338): skipping planning leaves no step to choose the box in — the order is created with one.
+        if ($skipping && ($box === null || $box <= 0)) {
+            throw ManufacturingError::boxNeededToSkipPlanning();
+        }
+
+        if ($due !== null && trim($due) !== '' && \DateTimeImmutable::createFromFormat('!Y-m-d', trim($due)) === false) {
+            throw ManufacturingError::dueNotDate($due);
+        }
 
         if ($revisions === []) {
             throw ManufacturingError::projectWithoutBoards($project);
@@ -82,12 +93,16 @@ final class OrderChanges
             (string) $s->field('order_project')    => (string) $project,
             (string) $s->field('order_count')      => (string) (int) $count,
             // Stefan 13.12.2026 «Planung überspringen»: straight into «Bereitstellung» where the model has it.
-            (string) $s->field('order_status')     => (string) $s->value($skipPlanning && $s->hasValue('order_staging') ? 'order_staging' : 'order_planned'),
+            (string) $s->field('order_status')     => (string) $s->value($skipping ? 'order_staging' : 'order_planned'),
             (string) $s->field('order_assemblies') => $parts,
         ];
 
         if ($box !== null && $box > 0 && $s->hasField('order_box')) {
             $values[(string) $s->field('order_box')] = (string) $box;
+        }
+
+        if ($due !== null && trim($due) !== '' && $s->hasField('order_due')) {
+            $values[(string) $s->field('order_due')] = trim($due);
         }
 
         // D-1428: «Bestücken» is the default; an order is a kit only when the model knows the art.
@@ -398,8 +413,8 @@ final class OrderChanges
 
         $values = [(string) $this->s->field('order_count') => (string) (int) $count];
 
-        // D-1300: the wished date is optional; '' clears it, null leaves it as it is.
-        if ($due !== null && $this->s->hasField('order_due') && trim($due) !== (string) $order->due) {
+        // D-1300: the wished date is optional; '' clears it, null leaves it as it is. Stefan 20.12.: set in «Planung» only.
+        if ($due !== null && $order->step === 'order_planned' && $this->s->hasField('order_due') && trim($due) !== (string) $order->due) {
             if (trim($due) !== '' && \DateTimeImmutable::createFromFormat('!Y-m-d', trim($due)) === false) {
                 throw ManufacturingError::dueNotDate($due);
             }

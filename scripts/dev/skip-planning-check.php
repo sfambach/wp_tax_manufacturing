@@ -61,9 +61,19 @@ $on      = 0;
 $switch(true);
 $pruefe(SettingsTab::settings()->skipPlanning, 'the switch reads as on');
 
+$onBox = 0;
+
+// Live 20.12. (Auftrag 138338): skipping planning needs a box — the order has no step left to get one in.
 foreach ($projects as $candidate) {
+    $candidateBoxes = $service->boxesOf($candidate);
+
+    if ($candidateBoxes === []) {
+        continue;
+    }
+
     try {
-        $on      = $service->create($candidate, '1', null, '__skip-planning an');
+        $onBox   = (int) array_key_first($candidateBoxes);
+        $on      = $service->create($candidate, '1', $onBox, '__skip-planning an', null, false, '2027-01-15');
         $project = $candidate;
         break;
     } catch (\Throwable) {
@@ -72,9 +82,18 @@ foreach ($projects as $candidate) {
 }
 
 if ($on === 0) {
-    echo "skip-planning-check: übersprungen, kein Projekt mit Bauplan\n";
+    echo "skip-planning-check: übersprungen, kein Projekt mit Bauplan und Gebinde\n";
     exit(0);
 }
+
+try {
+    $service->create($project, '1', null, '__skip-planning ohne Gebinde');
+    $pruefe(false, 'switch on: an order without a box is refused');
+} catch (\Throwable $e) {
+    $pruefe(str_contains($e->getMessage(), 'box_needed_to_skip_planning'), 'switch on: an order without a box is refused');
+}
+
+$pruefe(! $service->structure()->hasField('order_due') || (string) (new ManufacturingService())->order($on)->due === '2027-01-15', 'the desired date given at create stands on the order');
 
 $fresh = static fn (): ManufacturingService => new ManufacturingService();
 $pruefe($fresh()->order($on)->step === 'order_staging', 'switch on: the dialog\'s order stands in «Bereitstellung»');
@@ -82,7 +101,7 @@ $pruefe($fresh()->order($on)->step === 'order_staging', 'switch on: the dialog\'
 $ability = function_exists('wp_get_ability') ? wp_get_ability(OrderAbility::NAME) : null;
 
 if ($ability !== null) {
-    $answer = $ability->execute(['action' => 'create', 'project' => $project, 'count' => '1', 'title' => '__skip-planning Ability an']);
+    $answer = $ability->execute(['action' => 'create', 'project' => $project, 'count' => '1', 'box' => $onBox, 'title' => '__skip-planning Ability an']);
     $pruefe(is_array($answer) && $fresh()->order((int) ($answer['order'] ?? $answer['id'] ?? 0))->step === 'order_staging', 'switch on: the ability\'s order stands in «Bereitstellung»');
 } else {
     $pruefe(false, 'the ability ' . OrderAbility::NAME . ' is registered');

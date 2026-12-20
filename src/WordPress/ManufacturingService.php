@@ -219,7 +219,7 @@ final class ManufacturingService
      * @param list<int>|null $chosen revisions to build; null builds every board of the project (D-1300)
      * @return int the new order's id
      */
-    public function create(int $project, string $count, ?int $box, string $title, ?array $chosen = null, bool $kit = false): int
+    public function create(int $project, string $count, ?int $box, string $title, ?array $chosen = null, bool $kit = false, ?string $due = null): int
     {
         $changes   = new OrderChanges($this->structure());
         $revisions = $changes->revisionsOf($project, $this->table('project'), $this->table('board'));
@@ -231,7 +231,7 @@ final class ManufacturingService
                 throw ManufacturingError::noBoardChosen($project);
             }
         }
-        $answer    = $this->modelWrite($changes->create($project, $revisions, $count, $box, $title, $kit, \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings()->skipPlanning));
+        $answer    = $this->modelWrite($changes->create($project, $revisions, $count, $box, $title, $kit, \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings()->skipPlanning, $due));
 
         return (int) ($answer['refs']['auftrag'] ?? 0);
     }

@@ -118,6 +118,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('due_not_date', $given);
     }
 
+    /** Live 20.12. (Auftrag 138338): with «Planung überspringen» an order is created with its box. */
+    public static function boxNeededToSkipPlanning(): self
+    {
+        return new self('box_needed_to_skip_planning', '');
+    }
+
     /** A finish would use up parts its box does not hold; the detail names them. */
     public static function shortAtFinish(string $parts): self
     {
