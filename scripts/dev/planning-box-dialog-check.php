@@ -63,7 +63,8 @@ $pruefe($built->step === 'order_planned', 'fixture: the order stands in «Planun
 $head = static fn (BuildOrder $o): string => (string) (new ReflectionMethod(OrdersPage::class, 'headForm'))->invoke(new OrdersPage(new ManufacturingService()), $o, [], 0);
 $dialog = 'taxmod-stock-project-box-';
 
-$plus   = static fn (string $html, int $project): bool => (bool) preg_match('#<select[^>]*name="box".*?</select>\s*<label class="button taxmod-square" for="' . preg_quote($dialog . $project, '#') . '"#s', $html);
+// A select with one answer only is followed by a hidden field that sends it (D-1504); the «+» comes after that.
+$plus   = static fn (string $html, int $project): bool => (bool) preg_match('#<select[^>]*name="box".*?</select>\s*(?:<input type="hidden"[^>]*>\s*)?<label class="button taxmod-square" for="' . preg_quote($dialog . $project, '#') . '"#s', $html);
 
 $with = $head($built);
 $pruefe($plus($with, $built->project), 'a project with a box: «+» right behind the container choice', strip_tags($with));
