@@ -3,7 +3,7 @@
 /**
  * Plugin Name:       Taxmod Manufacturing
  * Description:       Manufacturing for the Taxonomy Modeller: build orders with a build status per board and per parts-list position.
- * Version: 0.0.246
+ * Version: 0.0.247
  * Requires at least: 6.4
  * Requires PHP:      8.2
  * Author:            Stefan Fambach (SteFam), Claude (Anthropic AI)
@@ -22,7 +22,7 @@ if (! defined('ABSPATH')) {
 // text asked for early is German too; WordPress loads the file on first use.
 add_action('plugins_loaded', static fn () => load_plugin_textdomain('taxmod-manufacturing', false, dirname(plugin_basename(__FILE__)) . '/languages'), 0);
 
-define('TAXMOD_MANUFACTURING_VERSION', '0.0.246');
+define('TAXMOD_MANUFACTURING_VERSION', '0.0.247');
 
 $taxmodManufacturingAutoloader = __DIR__ . '/vendor/autoload.php';
 

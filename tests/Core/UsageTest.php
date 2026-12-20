@@ -19,4 +19,12 @@ final class UsageTest extends TestCase
         self::assertSame([5 => [['project' => 7, 'project_label' => 'GW4190', 'revision' => 71, 'revision_label' => 'SIMM Rev 1', 'count' => 9.0]]], Usage::of($plans, [7 => 'GW4190'], $lists, [5]));
         self::assertSame([], Usage::of($plans, [7 => 'GW4190'], $lists, [42]));
     }
+
+    /** Earth-e2e 20.12.: a revision whose word already names its board («Cart - Nano-Platine 1.2») does not get the board twice. */
+    public function testARevisionThatNamesItsBoardIsNotPrefixedAgain(): void
+    {
+        $plans = [7 => [['board' => 70, 'board_label' => 'Cart - Nano-Platine', 'revision' => 71, 'revision_label' => 'Cart - Nano-Platine 1.2']]];
+
+        self::assertSame('Cart - Nano-Platine 1.2', Usage::of($plans, [7 => 'Cart'], [71 => [['thing' => 5, 'count' => 1.0]]], [5])[5][0]['revision_label']);
+    }
 }

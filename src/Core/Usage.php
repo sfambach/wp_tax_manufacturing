@@ -36,7 +36,8 @@ final class Usage
                         'project'        => (int) $project,
                         'project_label'  => $projects[$project] ?? '#' . $project,
                         'revision'       => $revision['revision'],
-                        'revision_label' => $revision['board_label'] . ' ' . $revision['revision_label'],
+                        // Earth-e2e 20.12.: a revision's word often names its board already («… - Nano-Platine 1.2»); then not twice.
+                        'revision_label' => str_starts_with($revision['revision_label'], $revision['board_label']) ? $revision['revision_label'] : $revision['board_label'] . ' ' . $revision['revision_label'],
                         'count'          => $count,
                     ];
                 }
