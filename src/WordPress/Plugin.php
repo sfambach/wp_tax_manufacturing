@@ -121,6 +121,40 @@ final class Plugin
             }
         });
 
+        // e2e 20.12.: an order's page marks the menu point of its step (his report 16.11.) — also when opened by a link that names
+        // another view (an order that skipped planning showed «In Planung» marked). Only a plain GET of an order's page, one read.
+        add_action('admin_init', static function (): void {
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || ($_GET['page'] ?? '') !== 'taxmod-lager-modul' || absint($_GET['auftrag'] ?? 0) <= 0
+                || ! current_user_can(ManufacturingRights::MANUFACTURE)) {
+                return;
+            }
+
+            $module = sanitize_key((string) ($_GET['module'] ?? ''));
+
+            if (! in_array($module, OrdersPage::VIEWS, true)) {
+                return;
+            }
+
+            try {
+                $service = new ManufacturingService();
+                $step    = $service->derived([$service->order(absint($_GET['auftrag']))])[0]->step;
+            } catch (\Throwable) {
+                return;
+            }
+
+            $view = match ($step) {
+                'order_cancelled' => 'cancelled',
+                'order_rework'    => 'order_test',
+                default           => $step,
+            };
+            $want = OrdersPage::VIEWS[$view] ?? null;
+
+            if ($want !== null && $want !== $module) {
+                wp_safe_redirect(add_query_arg('module', $want));
+                exit;
+            }
+        });
+
         // D-1629: the modeller's time entries ask the module which kind of time an order takes now, and which rows its block shows.
         add_filter('taxmod_record_status', static fn (mixed $given, mixed $record): mixed => (new ManufacturingService())->recordStatus($given, (int) $record), 10, 2);
         add_filter('taxmod_time_kinds', static fn (mixed $given, mixed $record): mixed => (new ManufacturingService())->timeKinds($given, (int) $record), 10, 2);

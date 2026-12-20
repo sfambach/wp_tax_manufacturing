@@ -26,6 +26,9 @@ use TaxmodManufacturing\WordPress\ManufacturingService;
 
 wp_set_current_user(1);
 
+// Live 20.12.: with «Planung überspringen» an order needs a box at create; this check makes orders without one in «Planung».
+update_option(\TaxmodManufacturing\WordPress\Admin\SettingsTab::OPTION, ['skip_planning' => false] + (array) get_option(\TaxmodManufacturing\WordPress\Admin\SettingsTab::OPTION, []), false);
+
 $bad    = 0;
 $pruefe = static function (bool $ok, string $what) use (&$bad): void {
     echo ($ok ? '  OK   ' : '  FAIL ') . $what . "\n";

@@ -99,12 +99,26 @@ final class OrderChangesTest extends TestCase
     /** Stefan 13.12.2026 «Planung überspringen»: the new order starts in «Bereitstellung»; a model without it keeps «Planung». */
     public function testSkipPlanningStartsInStaging(): void
     {
-        self::assertSame('44', (new OrderChanges($this->s()))->create(100, [305], '1', null, 'x', false, true)[1]['values']['22']);
+        self::assertSame('44', (new OrderChanges($this->s()))->create(100, [305], '1', 7, 'x', false, true)[1]['values']['22']);
         self::assertSame('40', (new OrderChanges($this->s()))->create(100, [305], '1', null, 'x')[1]['values']['22']);
 
         $raw = self::S;
         unset($raw['values']['order_staging']);
         self::assertSame('40', (new OrderChanges(Structure::fromArray($raw)))->create(100, [305], '1', null, 'x', false, true)[1]['values']['22']);
+    }
+
+    /** Live 20.12. (Auftrag 138338): skipping planning without a box left the order no step to get one in. */
+    public function testSkipPlanningNeedsABox(): void
+    {
+        $this->expectException(ManufacturingError::class);
+        (new OrderChanges($this->s()))->create(100, [305], '1', null, 'x', false, true);
+    }
+
+    /** Stefan 20.12.: the desired date comes with «Neuer Auftrag». */
+    public function testDueGivenAtCreate(): void
+    {
+        $s = Structure::fromArray(['fields' => ['order_due' => 27] + self::S['fields']] + self::S);
+        self::assertSame('2027-01-15', (new OrderChanges($s))->create(100, [305], '1', null, 'x', false, false, '2027-01-15')[1]['values']['27']);
     }
 
     public function testProjectWithoutBoardsIsRefused(): void
@@ -397,12 +411,14 @@ final class OrderChangesTest extends TestCase
         $s       = Structure::fromArray(['fields' => ['order_due' => 27] + self::S['fields']] + self::S);
         $changes = new OrderChanges($s);
 
-        self::assertSame(['21' => '3', '27' => '2026-12-01'], $changes->setHead($this->order('41', [[[], 0]]), '3', null, '2026-12-01')[0]['values']);
-        self::assertSame(['21' => '3'], $changes->setHead($this->order('41', [[[], 0]]), '3', null, '')[0]['values']);
-        self::assertSame(['21' => '3'], (new OrderChanges($this->s()))->setHead($this->order('41', [[[], 0]]), '3', null, '2026-12-01')[0]['values']);
+        self::assertSame(['21' => '3', '27' => '2026-12-01'], $changes->setHead($this->order('40', [[[], 0]]), '3', null, '2026-12-01')[0]['values']);
+        self::assertSame(['21' => '3'], $changes->setHead($this->order('40', [[[], 0]]), '3', null, '')[0]['values']);
+        self::assertSame(['21' => '3'], (new OrderChanges($this->s()))->setHead($this->order('40', [[[], 0]]), '3', null, '2026-12-01')[0]['values']);
+        // Stefan 20.12.: after «Planung» the desired date stands.
+        self::assertSame(['21' => '3'], $changes->setHead($this->order('41', [[[], 0]]), '3', null, '2026-12-01')[0]['values']);
 
         $this->expectException(ManufacturingError::class);
-        $changes->setHead($this->order('41', [[[], 0]]), '3', null, '1.12.2026');
+        $changes->setHead($this->order('40', [[[], 0]]), '3', null, '1.12.2026');
     }
 
     public function testCountChangesInEveryOpenStepButNeverBelowTheFinishedBoards(): void

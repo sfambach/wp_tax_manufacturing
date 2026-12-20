@@ -1110,10 +1110,11 @@ final class OrdersPage
         }
 
         if ($this->service->structure()->hasField('order_due')) {
-            $rows[] = ['label' => __('Desired date', 'taxmod-manufacturing'), 'for' => $locked ? '' : $id . '-due', 'control' => $locked
+            // Stefan 20.12.: the desired date is given at «Neuer Auftrag» and changed in «Planung» only, later it stands.
+            $rows[] = ['label' => __('Desired date', 'taxmod-manufacturing'), 'for' => $planned ? $id . '-due' : '', 'control' => ! $planned
                 ? $text($day($order->due))
                 : ListPage::field(InputKind::Moment, 'due', (string) $order->due, ['id' => $id . '-due', 'note' => 'date']),
-                'hint' => __('Optional. Plans nothing, only stands on the order.', 'taxmod-manufacturing')];
+                'hint' => $planned ? __('Optional. Plans nothing, only stands on the order.', 'taxmod-manufacturing') : ''];
         }
 
         $rows = [...$rows,
@@ -2303,6 +2304,12 @@ final class OrdersPage
                 . $this->boxChoice($project, $boxesOf[$project] ?? [], $box));
         }
 
+        // Stefan 20.12.: the desired date comes with the order; afterwards only «Planung» changes it.
+        if ($this->service->structure()->hasField('order_due')) {
+            $body .= '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Desired date', 'taxmod-manufacturing') . '<br>'
+                . ListPage::field(InputKind::Moment, 'due', '', ['note' => 'date']) . '</label>';
+        }
+
         $body .= $this->hidden(['choosing' => '1']);
 
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
@@ -2321,8 +2328,12 @@ final class OrdersPage
     {
         $chosen = isset($boxes[$given]) ? $given : (count($boxes) === 1 ? (int) array_key_first($boxes) : 0);
 
+        // Live 20.12. (Auftrag 138338): with «Planung überspringen» the box is needed here — the order starts past planning.
+        $skip = SettingsTab::settings()->skipPlanning && $this->service->structure()->hasValue('order_staging');
+
         return '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Container', 'taxmod-manufacturing') . '<br>'
-            . SelectMarkup::of(self::boxField($project), [0 => __('— no container —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false) . '</label>';
+            . SelectMarkup::of(self::boxField($project), [0 => __('— no container —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false)
+            . ($skip ? '<br><span class="description">' . esc_html__('Needed: «Skip planning» is on.', 'taxmod-manufacturing') . '</span>' : '') . '</label>';
     }
 
     /** The name of a new order's box field for one project ({@see boxChoice()}). */
@@ -2622,6 +2633,7 @@ final class OrdersPage
             /* translators: %s: the parts the box lacks, «2 × name, …» */
             'short_at_finish'          => sprintf(__('The container lacks for «Done»: %s. First transfer or «Choose from stock», then report done.', 'taxmod-manufacturing'), $error->detail),
             'due_not_date'             => __('The desired date is not a valid date.', 'taxmod-manufacturing'),
+            'box_needed_to_skip_planning' => __('«Skip planning» is on: choose a container for the order, or the order has no step to get one in.', 'taxmod-manufacturing'),
             'count_below_done'         => __('The number of pieces must not fall below the finished pieces.', 'taxmod-manufacturing'),
             'unknown_order'            => __('This order does not exist.', 'taxmod-manufacturing'),
             'assembly_not_of_order'    => __('This assembly does not belong to the order.', 'taxmod-manufacturing'),
