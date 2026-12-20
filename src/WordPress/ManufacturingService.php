@@ -4357,7 +4357,7 @@ final class ManufacturingService
         $s = $this->structure();
 
         if ($things === [] || ! $s->hasNode('lager') || ! $s->hasField('lager_thing')) {
-            return [[], []];
+            return [$this->stockCutLosses($things) ?? [], []];
         }
 
         $wanted = array_flip($things);
