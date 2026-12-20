@@ -63,3 +63,15 @@
 .taxmod-mf-judge { display: flex; gap: 4px; flex-wrap: nowrap; }
 .taxmod-mf-judge > form { display: contents; }
 .taxmod-mf-positions { margin: .5em 0 1em; }
+/* Stefan 19.12.: the order's lists as tabs of one card (central look .taxmod-record-tabbed); the card has no heading of its own. */
+.taxmod-page h2:empty { display: none; }
+.taxmod-mf-tabbed { margin-top: 0; }
+.taxmod-mf-tabbed > .taxmod-record-panel[hidden] { display: none; }
+.taxmod-mf-ledger-bar { margin: 0 0 8px; }
+.taxmod-mf-ledger { width: 100%; }
+.taxmod-mf-ledger > tbody > tr > td { vertical-align: middle; }
+.taxmod-mf-ledger > thead > tr > th:first-child, .taxmod-mf-ledger > tbody > tr > td:first-child { white-space: nowrap; }
+.taxmod-mf-ledger del a { text-decoration: line-through; }
+.taxmod-mf-signed { font-variant-numeric: tabular-nums; font-weight: 600; }
+.taxmod-mf-signed.is-out { color: #b32d2e; }
+.taxmod-mf-signed.is-in { color: #008a20; }
