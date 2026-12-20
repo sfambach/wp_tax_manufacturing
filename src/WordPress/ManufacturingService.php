@@ -245,6 +245,9 @@ final class ManufacturingService
     public const PICK_FILTER   = 'taxmod_stock_book_pick';
     /** D9 (D-1320): longer strips of the same kind a missing strip can be cut from, and the booking of the cut. */
     public const CUT_SOURCES_FILTER = 'taxmod_stock_cut_sources';
+
+    /** Stefan 20.12.: the stock's answer thing → pieces lost per cut («Verlust je Schnitt» at the group, else the Lager record). */
+    public const CUT_LOSSES_FILTER = 'taxmod_stock_cut_losses';
     public const CUT_FILTER         = 'taxmod_stock_book_cut';
     /** D-1535 (P1): the stock's one cut plan of all pieces of a strip counted in pins, per place. */
     public const PIN_CUT_PLANS_FILTER = 'taxmod_stock_pin_cut_plans';
@@ -4354,7 +4357,7 @@ final class ManufacturingService
         $s = $this->structure();
 
         if ($things === [] || ! $s->hasNode('lager') || ! $s->hasField('lager_thing')) {
-            return [[], []];
+            return [$this->stockCutLosses($things) ?? [], []];
         }
 
         $wanted = array_flip($things);
@@ -4381,7 +4384,37 @@ final class ManufacturingService
             }
         }
 
-        return [$loss, $pins];
+        return [$this->stockCutLosses($things) ?? $loss, $pins];
+    }
+
+    /**
+     * Stefan 20.12.: the pieces lost per cut as the stock reckons them (the group's «Verlust je Schnitt» wins over the Lager
+     * record) — only above nothing; null from a stock without that answer, and the caller keeps its own read.
+     *
+     * @param list<int> $things
+     * @return array<int, int>|null
+     */
+    private function stockCutLosses(array $things): ?array
+    {
+        if ($things === [] || ! has_filter(self::CUT_LOSSES_FILTER)) {
+            return null;
+        }
+
+        $answer = apply_filters(self::CUT_LOSSES_FILTER, null, ['things' => $things]);
+
+        if (! is_array($answer)) {
+            return null;
+        }
+
+        $out = [];
+
+        foreach ($answer as $thing => $per) {
+            if ((int) $per > 0) {
+                $out[(int) $thing] = (int) $per;
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -4393,6 +4426,12 @@ final class ManufacturingService
     private function cutLoss(array $things): array
     {
         $s = $this->structure();
+
+        $stock = $this->stockCutLosses($things);
+
+        if ($stock !== null) {
+            return $stock;
+        }
 
         if ($things === [] || ! $s->hasNode('lager') || ! $s->hasField('lager_thing') || ! $s->hasField('lager_cut_loss')) {
             return [];
