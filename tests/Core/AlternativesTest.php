@@ -92,6 +92,23 @@ final class AlternativesTest extends TestCase
         self::assertSame([self::OTHER => 1.0], $rows[0]['mixed']);
     }
 
+    /** Live 20.12. (138338): 1 original reserved where it lies (no position) + 1 stand-in reserved for the position cover 2. */
+    public function testTheOriginalReservedWithoutPositionKeepsThePosition(): void
+    {
+        $assigned = [700 => [['thing' => self::OTHER, 'quantity' => 1.0]]];
+        $loose    = [self::GUIDE => [['thing' => self::GUIDE, 'quantity' => 1.0]]];
+        $there    = Demand::withLoose([], $loose);
+        $own      = Demand::ownOfAssigned($assigned, [700 => self::GUIDE], $there);
+        $lists    = Demand::withMixed(Demand::withAssigned(self::lists(), $own), $assigned);
+        $rows     = Demand::of([new Assembly(600, 305, [], [])], $lists, 2, [self::GUIDE => 1.0, self::OTHER => 1.0])[600];
+
+        self::assertSame([self::GUIDE => 1.0], $there);
+        self::assertSame([700 => self::GUIDE], $own);
+        self::assertSame(self::GUIDE, $rows[0]['thing']);
+        self::assertSame(0.0, $rows[0]['missing']);
+        self::assertSame([self::OTHER => 1.0], $rows[0]['mixed']);
+    }
+
     public function testFinishingTakesTheOwnMaterialFirstThenTheMix(): void
     {
         $box      = [self::GUIDE => 1.0, self::OTHER => 5.0];
