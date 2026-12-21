@@ -3,7 +3,7 @@
 (function () {
     function send(form) {
         if (!form.querySelector('input[name=do][type=hidden]')) {
-            var input = document.createElement('input');
+            var input = document.createElement('input'); // G20: hidden do=assign, no field value, Fertigung
             input.type = 'hidden';
             input.name = 'do';
             input.value = 'assign';

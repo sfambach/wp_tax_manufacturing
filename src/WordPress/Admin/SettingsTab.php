@@ -134,8 +134,8 @@ final class SettingsTab
             ? ' ' . OrdersPage::linkTo(\TaxmodStock\WordPress\Admin\SettingsPage::url(), __('To the stock\'s basic settings', 'taxmod-manufacturing'))
             : '';
 
-        return $html . '<h2>' . esc_html__('Production', 'taxmod-manufacturing') . '</h2>'
-            . ListPage::form($rows)
+        // G24 (Stefan 21.12.): no own heading — the tab «Production» names it already.
+        return $html . ListPage::form($rows)
             . '<p>' . esc_html__('You set the places «Production goods in» and «Test» in the stock.', 'taxmod-manufacturing') . $stock . '</p>';
     }
 

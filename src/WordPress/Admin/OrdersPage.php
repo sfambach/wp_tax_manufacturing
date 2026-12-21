@@ -209,7 +209,8 @@ final class OrdersPage
 
         // D-1675: the process bar stands in the first card, under the head with the log line.
         // D-1675 (1), final drawing: «Logistik › Fertigung – …» — the module is the logistics menu, Fertigung its area.
-        return ListPage::page(__('Manufacturing', 'taxmod-manufacturing') . ' – ' . $title, [], [['html' => $content]], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'), '', $this->processBar);
+        // Stefan 21.12. (G23): the page kind «list», not the old parts.
+        return Screen::list(__('Manufacturing', 'taxmod-manufacturing') . ' – ' . $title, [['html' => $content]], $this->processBar, (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'));
     }
 
     private function content(): string

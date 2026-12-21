@@ -19,7 +19,7 @@
                 return;
             }
 
-            var all = document.createElement('input');
+            var all = document.createElement('input'); // G20: «all» tick of the head, no field value, Fertigung
             all.type = 'checkbox';
             all.className = 'taxmod-mf-all';
             all.setAttribute('aria-label', head.textContent || 'Alle');
