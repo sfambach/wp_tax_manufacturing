@@ -2747,6 +2747,18 @@ final class OrdersPage
 
     public function url(array $args): string
     {
+        return add_query_arg(self::args($args), admin_url('admin.php'));
+    }
+
+    /**
+     * The query of an address of this page: the module page and the view's menu point (Earth 22.12.: a GET form that sent
+     * page=taxmod-fertigung met «nicht berechtigt»). {@see self::url()} and the forms that load this page ask it.
+     *
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    public static function args(array $args): array
+    {
         $view = (string) ($args['tab'] ?? '');
 
         if (isset(self::VIEWS[$view])) {
@@ -2758,6 +2770,6 @@ final class OrdersPage
         }
 
         // The arguments win: a view names its own menu point's slug.
-        return add_query_arg(array_filter($args + ['page' => 'taxmod-lager-modul', 'module' => self::SLUG], static fn ($v): bool => $v !== '' && $v !== 0), admin_url('admin.php'));
+        return array_filter($args + ['page' => 'taxmod-lager-modul', 'module' => self::SLUG], static fn ($v): bool => $v !== '' && $v !== 0);
     }
 }
