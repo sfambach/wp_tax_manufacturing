@@ -51,20 +51,21 @@ $pruefe($section->testTime('f-1', [4712], 4711, false) === '', 'without the stoc
 $calls = [];
 remove_all_filters(ManufacturingService::RECALCULATE_FILTER);
 remove_all_filters(ManufacturingService::COST_FILTER);
-add_filter(ManufacturingService::COST_FILTER, static fn (mixed $previous, array $args): array => [
+add_filter(ManufacturingService::COST_FILTER, static fn (mixed $previous, array $args): array => array_intersect_key([
     501 => ['order' => 900, 'deal' => 71, 'test' => ['minutes' => null]],
     502 => ['order' => 900, 'deal' => 71, 'test' => ['minutes' => null]],
     503 => ['order' => 900, 'deal' => 72, 'test' => ['minutes' => 4.0]],
     504 => ['order' => 901, 'deal' => 73, 'test' => ['minutes' => 4.0]],
-], 10, 2);
+    505 => ['order' => 900, 'deal' => 72, 'test' => ['minutes' => 4.0]],
+], array_flip($args['lots'])), 10, 2);
 add_filter(ManufacturingService::RECALCULATE_FILTER, static function (mixed $previous, array $args) use (&$calls): array {
     $calls[] = $args;
 
     return ['act' => 1];
 }, 10, 2);
-$price = static function (?float $minutes, bool $clear) use (&$calls): array {
+$price = static function (?float $minutes, bool $clear, array $kept = []) use (&$calls): array {
     $calls = [];
-    (new ReflectionMethod(ManufacturingService::class, 'priceTest'))->invoke(new ManufacturingService(), 900, [501, 502, 503, 504], $minutes, $clear);
+    (new ReflectionMethod(ManufacturingService::class, 'priceTest'))->invoke(new ManufacturingService(), 900, [501, 502, 503, 504], $minutes, $clear, $kept);
 
     return $calls;
 };
@@ -77,6 +78,13 @@ $pruefe(count($timed) === 2 && $timed[0]['test_minutes'] === 2.5 && $timed[1]['t
 $back = $price(null, true);
 $pruefe(count($back) === 1 && $back[0]['lot'] === 503 && $back[0]['test_minutes'] === null, 'back in test: only a completion with a test time, cleared (D-1611)');
 $pruefe(! in_array(504, array_column([...$plain, ...$timed, ...$back], 'lot'), true), 'another order\'s board is never priced');
+// E13b (e2e): board 505 shares the completion of 503 and stays passed — taking 503 back, or passing it again, leaves the shared
+// test time, and so the price of 505, as it is.
+$kept = $price(null, true, [505]);
+$pruefe($kept === [], 'E13b: back in test, a completion whose other board stays passed keeps its test time');
+$again = $price(2.5, false, [505]);
+$pruefe(count($again) === 2 && $again[0]['test_minutes'] === 2.5 && $again[1]['lot'] === 503 && ! array_key_exists('test_minutes', $again[1]),
+    'E13b: passed again, the completion of a board still passed is priced again with its own test time');
 
 echo $bad === 0 ? "test-time-check: green\n" : "test-time-check: {$bad} failed\n";
 exit($bad === 0 ? 0 : 1);
