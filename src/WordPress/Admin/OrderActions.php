@@ -1504,6 +1504,13 @@ final class OrderActions
             return 'nothing_picked';
         }
 
+        // Stage 1.2 (coordinator 22.12.): first a window shows each part with its target place; only its «Empty» books.
+        if (sanitize_key((string) ($_POST['confirmed'] ?? '')) !== '1') {
+            $back['leeren'] = implode(',', array_map(static fn (BuildOrder $o): int => $o->id, $ticked));
+
+            return 'empty_preview';
+        }
+
         // CD-7: what lies in every ticked container, one read for all.
         $present = $this->service->presentInEach(array_values(array_filter(array_map(static fn (BuildOrder $o): int => (int) $o->box, $ticked))));
         [$boxes, $refused] = \TaxmodManufacturing\Core\Emptying::sort($ticked, $present);

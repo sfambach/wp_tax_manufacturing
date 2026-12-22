@@ -682,5 +682,11 @@ return [
         'nothing left in the container' => 'nichts mehr im Gebinde',
         'the stock refused the booking: %s' => 'das Lager hat die Buchung abgelehnt: %s',
         'the stock refused the booking' => 'das Lager hat die Buchung abgelehnt',
+        'Everything left in the container goes back to the place it came from.' => 'Alles, was im Gebinde liegt, geht zurück an den Ort, von dem es kam.',
+        'Nothing to move back.' => 'Nichts zurückzubuchen.',
+        'Part' => 'Teil',
+        'From' => 'Von',
+        'Back to' => 'Zurück nach',
+        'Empty the containers? This is what goes back:' => 'Gebinde leer räumen? Das geht zurück:',
     ],
 ];

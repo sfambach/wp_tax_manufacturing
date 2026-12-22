@@ -2643,6 +2643,10 @@ final class OrdersPage
                 . ($url === null ? '' : ' ' . self::linkTo($url, __('Open new material', 'taxmod-manufacturing')));
         }
 
+        if ($key === 'empty_preview') {
+            return $this->emptyPreview(array_values(array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET['leeren'] ?? ''))))))));
+        }
+
         // Matrix 1.0 no. 9: the orders a bulk «Empty the container» left standing, each linked, each with its reason.
         $why = \TaxmodManufacturing\Core\Emptying::decode(sanitize_text_field(wp_unslash((string) ($_GET['why'] ?? ''))));
 
@@ -2661,6 +2665,61 @@ final class OrdersPage
         }
 
         return $text === '' ? '' : '<div class="notice notice-success"><p>' . esc_html($text) . $tail . '</p></div>';
+    }
+
+    /**
+     * Stage 1.2 (coordinator 22.12.): the window before a bulk «Empty the container» books — per order each part, how many, from
+     * where to where; «Empty» books, «Cancel» books nothing. Way back after it: the Storno in each order's log.
+     *
+     * @param list<int> $ids the ticked orders
+     */
+    private function emptyPreview(array $ids): string
+    {
+        $orders = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => in_array($o->id, $ids, true)));
+
+        if ($orders === []) {
+            return '';
+        }
+
+        $body = '';
+
+        foreach ($orders as $order) {
+            $plan  = $this->service->returnPlan($order->id);
+            $body .= '<h4>' . self::linkTo($this->orderUrl($order), $order->label) . '</h4>';
+
+            if ($plan === null) {
+                $body .= '<p>' . esc_html__('Everything left in the container goes back to the place it came from.', 'taxmod-manufacturing') . '</p>';
+
+                continue;
+            }
+
+            if ($plan === []) {
+                $body .= '<p>' . esc_html__('Nothing to move back.', 'taxmod-manufacturing') . '</p>';
+
+                continue;
+            }
+
+            $rows = '';
+
+            foreach ($plan as $row) {
+                $rows .= '<tr><td>' . esc_html((string) $row['name']) . '</td><td class="num">' . esc_html(ListPage::number((float) $row['quantity'])) . '</td><td>'
+                    . esc_html((string) $row['from']) . '</td><td>' . esc_html((string) $row['to']) . '</td></tr>';
+            }
+
+            $body .= '<table class="widefat striped"><thead><tr><th>' . esc_html__('Part', 'taxmod-manufacturing') . '</th><th class="num">' . esc_html__('Quantity', 'taxmod-manufacturing')
+                . '</th><th>' . esc_html__('From', 'taxmod-manufacturing') . '</th><th>' . esc_html__('Back to', 'taxmod-manufacturing') . '</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+        }
+
+        $selected = implode('', array_map(static fn (BuildOrder $o): string => '<input type="hidden" name="selected[]" value="' . esc_attr((string) $o->id) . '">', $orders));
+
+        return '<div class="notice notice-info"><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+            . $this->hidden(['action' => self::BULK_EMPTY, 'tab' => $this->tab(), 'confirmed' => '1']) . $selected
+            . '<p><strong>' . esc_html__('Empty the containers? This is what goes back:', 'taxmod-manufacturing') . '</strong></p>' . $body
+            . Bar::buttons([
+                ListPage::button(__('Empty the container', 'taxmod-manufacturing')),
+                ListPage::button(__('Cancel', 'taxmod-manufacturing'), $this->url(['tab' => $this->tab()])),
+            ])
+            . '</form></div>';
     }
 
     /**
