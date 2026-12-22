@@ -2702,12 +2702,11 @@ final class OrdersPage
             $rows = '';
 
             foreach ($plan as $row) {
-                $rows .= '<tr><td>' . esc_html((string) $row['name']) . '</td><td class="num">' . esc_html(ListPage::number((float) $row['quantity'])) . '</td><td>'
-                    . esc_html((string) $row['from']) . '</td><td>' . esc_html((string) $row['to']) . '</td></tr>';
+                /* translators: 1: part, 2: quantity, 3: place it lies at, 4: place it goes back to */
+                $rows .= '<li>' . esc_html(sprintf(__('%1$s: %2$s from %3$s back to %4$s', 'taxmod-manufacturing'), (string) $row['name'], ListPage::number((float) $row['quantity']), (string) $row['from'], (string) $row['to'])) . '</li>';
             }
 
-            $body .= '<table class="widefat striped"><thead><tr><th>' . esc_html__('Part', 'taxmod-manufacturing') . '</th><th class="num">' . esc_html__('Quantity', 'taxmod-manufacturing')
-                . '</th><th>' . esc_html__('From', 'taxmod-manufacturing') . '</th><th>' . esc_html__('Back to', 'taxmod-manufacturing') . '</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+            $body .= '<ul>' . $rows . '</ul>';
         }
 
         $selected = implode('', array_map(static fn (BuildOrder $o): string => '<input type="hidden" name="selected[]" value="' . esc_attr((string) $o->id) . '">', $orders));
