@@ -108,6 +108,8 @@ final class OrdersPage
     public const BULK_FIT_FINISH = 'taxmod_manufacturing_fit_finish';
     /** Stefan 08.12. «drüber gehen … ja, alles ist da»: «Fertigstellen» of many orders in «Test» at once (D-1433 D as a bulk action). */
     public const BULK_FINISH_ALL = 'taxmod_manufacturing_finish_all';
+    /** Matrix 1.0 no. 9: «Empty the container» of the ended orders at once; its way back is the Storno in each order's log. */
+    public const BULK_EMPTY = 'taxmod_manufacturing_empty';
 
     /**
      * The messages whose act holds no booking, so the change number takes it back (Nacht-Review 12.12., A7; D-1701: a booking
@@ -146,7 +148,7 @@ final class OrdersPage
     /** Stefan 19.12.: the Storno of one «Ablängen» from the order's log. */
     public const CANCEL_CUT = 'taxmod_manufacturing_cancel_cut';
 
-    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, StagingSection::WITHDRAW, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, self::CANCEL_CUT, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, self::BULK_EMPTY, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, StagingSection::WITHDRAW, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, self::CANCEL_CUT, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -1570,12 +1572,28 @@ final class OrdersPage
             // offers it as a plain choice; the step itself refuses an order with a piece in rework, naming why.
             'order_rework' => [self::BULK_BACK_BUILD => [$toBuild[self::BULK_BACK_BUILD][0], $right, '',
                 'disabled' => __('first «Rework done …» or scrap, then from «Test» back to build', 'taxmod-manufacturing')]],
-            'done', 'order_done' => $this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => ['← ' . __('Back to test', 'taxmod-manufacturing'), $right,
-                __('The orders\' finished pieces go back to «Test», untested.', 'taxmod-manufacturing')]] : [],
-            'cancelled' => [...$cancel, ...$reopen],
-            'order_failed' => $reopen,
+            'done', 'order_done' => [...($this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => ['← ' . __('Back to test', 'taxmod-manufacturing'), $right,
+                __('The orders\' finished pieces go back to «Test», untested.', 'taxmod-manufacturing')]] : []), ...$this->emptyChoice()],
+            'cancelled' => [...$cancel, ...$reopen, ...$this->emptyChoice()],
+            'order_failed' => [...$reopen, ...$this->emptyChoice()],
             default => [...$cancel, ...$reopen],
         };
+    }
+
+    /**
+     * Matrix 1.0 no. 9: the row's «Empty the container» as a bulk choice of the ended orders. Without the stock's booking back it
+     * stays in the choice, greyed with the reason (Stefan 19.12., wp-taxonomy-modeler#873).
+     *
+     * @return array<string, array<int|string, string>>
+     */
+    private function emptyChoice(): array
+    {
+        $choice = [__('Empty the container', 'taxmod-manufacturing'), \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE,
+            __('Everything left in the containers of the marked orders goes back to the place it came from, one transfer per container. Back via «Cancel: parts back into the container» in the order\'s log. Orders not ended, without a container or with an empty one stay and are named with their reason.', 'taxmod-manufacturing')];
+
+        return [self::BULK_EMPTY => has_filter(ManufacturingService::RETURN_FILTER)
+            ? $choice
+            : $choice + ['disabled' => __('the stock does not offer booking back yet', 'taxmod-manufacturing')]];
     }
 
     /**
@@ -2566,6 +2584,9 @@ final class OrdersPage
             'rounded'   => __('Round-pin strips reserved for the missing positions.', 'taxmod-manufacturing'),
             'no_round'  => __('No round-pin strip of the same kind in enough quantity in stock.', 'taxmod-manufacturing'),
             'cleared'   => __('Container emptied, everything back to its place.', 'taxmod-manufacturing'),
+            'emptied_bulk' => __('Containers of the marked orders emptied, everything back to its place. Back via «Cancel: parts back into the container» in each order\'s log.', 'taxmod-manufacturing'),
+            'emptied_some' => __('Containers emptied where possible, everything back to its place; back via the order\'s log. Not emptied:', 'taxmod-manufacturing'),
+            'emptied_none' => __('No container emptied. Not emptied:', 'taxmod-manufacturing'),
             'building'  => __('In build.', 'taxmod-manufacturing'),
             'kits_finished' => __('Kits completed: consumption of board and parts booked, kits unchecked on «Test». The order is now in test. Back via «← Back to build» while no kit is checked.', 'taxmod-manufacturing'),
             'finished'      => __('Manufacturing completed: consumption booked, pieces untested on «Test». The order is now in test. Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing'),
@@ -2622,6 +2643,13 @@ final class OrdersPage
                 . ($url === null ? '' : ' ' . self::linkTo($url, __('Open new material', 'taxmod-manufacturing')));
         }
 
+        // Matrix 1.0 no. 9: the orders a bulk «Empty the container» left standing, each linked, each with its reason.
+        $why = \TaxmodManufacturing\Core\Emptying::decode(sanitize_text_field(wp_unslash((string) ($_GET['why'] ?? ''))));
+
+        if ($text !== '' && $why !== []) {
+            return '<div class="notice notice-warning"><p>' . esc_html($text) . ' ' . $this->emptyRefusals($why) . '</p></div>';
+        }
+
         // Prüftor 21.11. (b): the orders a bulk «In Bau» left standing, each linked to its own page, where it is given its reason.
         $short = array_filter(array_map('absint', explode(',', (string) ($_GET['short'] ?? ''))));
 
@@ -2633,6 +2661,33 @@ final class OrdersPage
         }
 
         return $text === '' ? '' : '<div class="notice notice-success"><p>' . esc_html($text) . $tail . '</p></div>';
+    }
+
+    /**
+     * «A-12 (not ended yet)» for each order a bulk «Empty the container» left standing, linked to its page; the stock's own
+     * words where it refused the booking.
+     *
+     * @param array<int, string> $why order → reason
+     */
+    private function emptyRefusals(array $why): string
+    {
+        $stock   = sanitize_text_field(rawurldecode(wp_unslash((string) ($_GET['stock'] ?? ''))));
+        $reasons = [
+            \TaxmodManufacturing\Core\Emptying::NOT_ENDED    => __('not ended yet, the container still serves the order', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Emptying::NO_BOX       => __('no container assigned', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Emptying::NOTHING_LEFT => __('nothing left in the container', 'taxmod-manufacturing'),
+            /* translators: %s: the stock module's own message */
+            \TaxmodManufacturing\Core\Emptying::REFUSED      => $stock !== '' ? sprintf(__('the stock refused the booking: %s', 'taxmod-manufacturing'), $stock) : __('the stock refused the booking', 'taxmod-manufacturing'),
+        ];
+        $names = [];
+
+        foreach ($this->service->orders() as $order) {
+            if (isset($why[$order->id])) {
+                $names[] = self::linkTo($this->orderUrl($order), $order->label) . ' (' . esc_html($reasons[$why[$order->id]]) . ')';
+            }
+        }
+
+        return implode(', ', $names);
     }
 
     public function message(ManufacturingError $error): string
