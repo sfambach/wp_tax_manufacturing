@@ -860,6 +860,8 @@ final class StagingSection
             'preferred' => [$thing],
             'except'    => (int) $order->box,
             'within'    => $project,
+            // E45 (e2e): what this order reserved counts as free for it — a cut piece sent back by a Storno comes into the box again.
+            'for'       => $order->id,
             'quantity'  => max($missing, 1.0),
             'label'     => __('Add stock …', 'taxmod-manufacturing'),
             /* translators: %s: the position's material */
