@@ -203,7 +203,11 @@ final class StagingSection
             $from   = count($rows);
             $rows[] = $this->materialRow($order, $line, $labels, $first[$line['thing']] ?? 0, $base);
 
-            foreach ([...$line['sources'], ...($taken[$line['thing']] ?? [])] as $source) {
+            $sources = [...$line['sources'], ...($taken[$line['thing']] ?? [])];
+            // Stefan 22.12. «anderes Projekt maximal ganz unten»: another project's box after every other way (cut, stand-in).
+            $last    = array_filter($sources, static fn (array $source): bool => $source['kind'] === 'foreign');
+
+            foreach (array_diff_key($sources, $last) as $source) {
                 $rows[] = $this->sourceRow($order, $source, $labels, $piece[$line['thing']] ?? 0, $line['thing'], $pieces[$line['thing']] ?? []);
             }
 
@@ -232,6 +236,10 @@ final class StagingSection
                 foreach ($at as $place => $there) {
                     $rows[] = $this->substituteRow($order, $other, (int) $place, $there, $line['missing'], $first[$line['thing']] ?? 0, $labels, $this->service->deviationOf($line['thing'], $other), $line['thing']);
                 }
+            }
+
+            foreach ($last as $source) {
+                $rows[] = $this->sourceRow($order, $source, $labels, $piece[$line['thing']] ?? 0, $line['thing'], $pieces[$line['thing']] ?? []);
             }
 
             // Stefan 13.12. «Spalte für die Bezeichnungen auf der Platine … ganz vorne»: R1, R2 … in their own first column,

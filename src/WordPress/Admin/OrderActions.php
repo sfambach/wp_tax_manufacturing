@@ -842,7 +842,7 @@ final class OrderActions
         $quantities       = [];
         $back['auftrag']  = $order;
 
-        foreach (Staging::lines($demand, $share, $held, $this->service->placesOf($things, (int) $built->box), $built->box) as $line) {
+        foreach (Staging::lines($demand, $share, $held, $this->service->placesOf($things, (int) $built->box), $built->box, $this->service->foreignBoxes((int) $built->box)) as $line) {
             foreach ($line['sources'] as $source) {
                 if ($source['kind'] === 'none') {
                     $quantities[$line['thing']] = $source['quantity'];

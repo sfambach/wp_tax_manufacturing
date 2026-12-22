@@ -88,16 +88,28 @@ final class Staging
 
             // Stefan 20.11. 20:56 «du hast immer nur einen Bestand»: every place with free pieces is listed, so any of them can be
             // taken; each offers what is missing, as far as it holds. Nothing missing, nothing offered. What none of them covers stays «an keinem Lagerort».
+            // Stefan 22.12. «anderes Projekt maximal ganz unten»: another project's box covers nothing, so what the own stock lacks
+            // stays «an keinem Lagerort» (cut, stand-in, reorder are offered for it) and that box is listed after it.
             $offer = $left;
+            $last  = [];
 
             foreach ($offer > 1e-9 ? $at : [] as $place => $there) {
+                $source = ['kind' => 'free', 'thing' => $thing, 'place' => (int) $place, 'there' => $there, 'quantity' => min($offer, $there), 'line' => 0, 'position' => 0];
+
+                if (in_array((int) $place, $foreign, true)) {
+                    $last[] = ['kind' => 'foreign'] + $source;
+                    continue;
+                }
+
                 $left     -= min(max($left, 0.0), $there);
-                $sources[] = ['kind' => in_array((int) $place, $foreign, true) ? 'foreign' : 'free', 'thing' => $thing, 'place' => (int) $place, 'there' => $there, 'quantity' => min($offer, $there), 'line' => 0, 'position' => 0];
+                $sources[] = $source;
             }
 
             if ($left > 1e-9) {
                 $sources[] = ['kind' => 'none', 'thing' => $thing, 'place' => null, 'there' => 0.0, 'quantity' => $left, 'line' => 0, 'position' => 0];
             }
+
+            array_push($sources, ...$last);
 
             $out[] = [
                 'thing'    => $thing,
