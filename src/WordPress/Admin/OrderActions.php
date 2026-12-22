@@ -1499,6 +1499,11 @@ final class OrderActions
     private function emptyBulk(array $selected, string $today, array &$back): string
     {
         $ticked = array_values(array_filter($this->service->derived($this->service->orders()), static fn (BuildOrder $o): bool => in_array($o->id, $selected, true)));
+
+        if ($ticked === []) {
+            return 'nothing_picked';
+        }
+
         // CD-7: what lies in every ticked container, one read for all.
         $present = $this->service->presentInEach(array_values(array_filter(array_map(static fn (BuildOrder $o): int => (int) $o->box, $ticked))));
         [$boxes, $refused] = \TaxmodManufacturing\Core\Emptying::sort($ticked, $present);
