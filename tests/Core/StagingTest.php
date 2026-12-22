@@ -149,7 +149,17 @@ final class StagingTest extends TestCase
         $demand  = Demand::of([new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD)], [], 2, []);
         $lines   = Staging::lines($demand, [], [], [self::BOARD => [$foreign => 50.0, self::PLATINEN => 1.0]], self::BOX, [$foreign]);
 
-        self::assertSame([['free', self::PLATINEN, 1.0], ['foreign', $foreign, 2.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['quantity']], $lines[0]['sources']));
+        self::assertSame([['free', self::PLATINEN, 1.0], ['none', null, 1.0], ['foreign', $foreign, 2.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['quantity']], $lines[0]['sources']));
+    }
+
+    /** Stefan 22.12. «anderes Projekt maximal ganz unten»: another project's box covers nothing; it stands below «an keinem Lagerort». */
+    public function testAnotherProjectsBoxCoversNothingAndStandsLast(): void
+    {
+        $foreign = 48262;
+        $demand  = Demand::of([new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD)], [], 10, []);
+        $lines   = Staging::lines($demand, [], [], [self::BOARD => [$foreign => 50.0]], self::BOX, [$foreign]);
+
+        self::assertSame([['none', null, 10.0], ['foreign', $foreign, 10.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['quantity']], $lines[0]['sources']));
     }
 
     /** D-1601: a reservation whose lot partly lies in the box is laid on the box first. */
