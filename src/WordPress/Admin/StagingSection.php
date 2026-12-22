@@ -1204,7 +1204,6 @@ final class StagingSection
         return ListPage::number($n, 2);
     }
 
-    /** @param array<string, string> $fields */
     /** Stefan 22.12.: the switch «Andere Projekte erlauben» is asked for in the address of this call only, off by default. */
     private static function foreignAllowed(): bool
     {
@@ -1214,13 +1213,27 @@ final class StagingSection
     /** The switch at the top of the staging: a GET form that loads the order with or without other projects' boxes. */
     private function foreignSwitch(BuildOrder $order): string
     {
+        // Earth 22.12.: one value only — the switch's hidden «0» would go along with the ticked «1»; unticked, nothing goes.
         return '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" class="taxmod-mf-inline taxmod-mf-foreign">'
-            . $this->hidden(['page' => OrdersPage::SLUG, 'auftrag' => (string) $order->id, 'tab' => $this->tab])
-            . '<label>' . ListPage::field(InputKind::Switch, self::FOREIGN, $this->foreign ? '1' : '0') . ' '
-            . esc_html__('Allow other projects', 'taxmod-manufacturing') . '</label>'
+            . $this->hidden(array_map('strval', self::switchArgs($order->id, $this->tab)))
+            . '<label class="taxmod-toggle">'
+            . '<input type="checkbox" class="taxmod-toggle-input" name="' . esc_attr(self::FOREIGN) . '" value="1"' . ($this->foreign ? ' checked' : '') . '>'
+            . \Taxmod\WordPress\Draw\ToggleMarkup::track($this->foreign) . '</label> '
+            . '<span>' . esc_html__('Allow other projects', 'taxmod-manufacturing') . '</span>'
             . '</form>';
     }
 
+    /**
+     * Where the switch loads: the order on its own module page and view, as {@see OrdersPage::url()} links it.
+     *
+     * @return array<string, mixed>
+     */
+    public static function switchArgs(int $order, string $tab): array
+    {
+        return OrdersPage::args(['auftrag' => $order, 'tab' => $tab]);
+    }
+
+    /** @param array<string, string> $fields */
     private function hidden(array $fields, string $form = ''): string
     {
         $html = '';

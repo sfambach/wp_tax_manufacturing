@@ -174,6 +174,15 @@ final class StagingTest extends TestCase
         self::assertSame([['reserved', $foreign], ['none', null]], array_map(static fn (array $s): array => [$s['kind'], $s['place']], $lines[0]['sources']));
     }
 
+    /** Earth 22.12.: the switch loads the order on the module page and its view («nicht berechtigt» at page=taxmod-fertigung). */
+    public function testTheSwitchLoadsTheOrderOnItsModulePageAndView(): void
+    {
+        self::assertSame(
+            ['auftrag' => 96052, 'module' => \TaxmodManufacturing\WordPress\Admin\OrdersPage::VIEWS['order_staging'], 'page' => 'taxmod-lager-modul'],
+            \TaxmodManufacturing\WordPress\Admin\StagingSection::switchArgs(96052, 'order_staging'),
+        );
+    }
+
     /** D-1601: a reservation whose lot partly lies in the box is laid on the box first. */
     public function testASpreadReservationFillsTheBoxFirst(): void
     {
