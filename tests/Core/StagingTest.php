@@ -162,6 +162,18 @@ final class StagingTest extends TestCase
         self::assertSame([['none', null, 10.0], ['foreign', $foreign, 10.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['quantity']], $lines[0]['sources']));
     }
 
+    /** Stefan 22.12. «andere projekte erlauben standard mässig aus»: off, the other box goes; a reservation in it stays. */
+    public function testWithoutTheSwitchNoOtherProjectsBoxIsOffered(): void
+    {
+        $foreign      = 48262;
+        $line         = ['line' => 13, 'thing' => self::BOARD, 'quantity' => 1.0, 'places' => [$foreign => 1.0], 'position' => 0];
+        $reservations = [['places' => Staging::placesOf($line)] + $line];
+        $demand       = Demand::of([new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD)], [], 3, Staging::available([], $reservations, self::BOX));
+        $lines        = Staging::withoutForeign(Staging::lines($demand, [], $reservations, [self::BOARD => [$foreign => 50.0]], self::BOX, [$foreign]));
+
+        self::assertSame([['reserved', $foreign], ['none', null]], array_map(static fn (array $s): array => [$s['kind'], $s['place']], $lines[0]['sources']));
+    }
+
     /** D-1601: a reservation whose lot partly lies in the box is laid on the box first. */
     public function testASpreadReservationFillsTheBoxFirst(): void
     {

@@ -46,6 +46,8 @@ final class StagingSection
     public const WITHDRAW = 'taxmod_manufacturing_withdraw';
     /** The tick of a row «an keinem Lagerort» for {@see self::WITHDRAW}. */
     public const NEED = 'need:';
+    /** Stefan 22.12.: the address switch «Andere Projekte erlauben», off unless the call names it. */
+    public const FOREIGN = 'foreign';
 
     /** @var array<int, list<int>> material → the others its positions allow (D-1737) */
     private array $allowed = [];
@@ -55,6 +57,9 @@ final class StagingSection
 
     /** @var array<int, string> material → its unit word, as the stock names it */
     private array $units = [];
+
+    /** Whether other projects' boxes are offered in this call ({@see self::FOREIGN}). */
+    private bool $foreign = false;
 
     public function __construct(
         private readonly ManufacturingService $service,
@@ -115,6 +120,10 @@ final class StagingSection
         $foreign      = $this->service->foreignBoxes($order->box);
         $this->supply = $this->service->supplyOf($order->id);
         $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box, $foreign);
+        // Stefan 22.12. «oben schalter andere projekte erlauben standard mässig aus»: other projects' boxes are offered only for
+        // this call; the next opening starts without them again. What is reserved for the order stays in sight.
+        $this->foreign = self::foreignAllowed();
+        $lines         = $this->foreign ? $lines : Staging::withoutForeign($lines);
 
         if ($lines === []) {
             return '';
@@ -333,6 +342,8 @@ final class StagingSection
         // Live-Check 38 (3): the count names the materials shown, not their place rows («1 Zeile» at two materials).
         $rows      = count($lines);
 
+        $switch = $this->foreignSwitch($order);
+
         return Bar::bulk(self::FORM, $this->nonce, array_filter([
             self::PICK    => __('Transfer into the container', 'taxmod-manufacturing'),
             self::RESERVE => $reserving ? __('Reserve', 'taxmod-manufacturing') : '',
@@ -343,7 +354,7 @@ final class StagingSection
             self::FORGET  => $this->service->canRemember() ? __('No longer keep as alternative', 'taxmod-manufacturing') : '',
             // Stefan 10.12.: «Bedarf anmelden» taken back for the ticked materials while nothing is ordered yet.
             self::WITHDRAW => $this->service->canWithdraw() ? __('Withdraw demand', 'taxmod-manufacturing') : '',
-        ]), sprintf(_n('%d material', '%d materials', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
+        ]), sprintf(_n('%d material', '%d materials', $rows, 'taxmod-manufacturing'), $rows), '<div class="alignleft actions">' . $switch . ' ' . $reorder . ' ' . $round . ' ' . $print . '</div>', false)
             . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab], self::FORM);
     }
 
@@ -1194,6 +1205,22 @@ final class StagingSection
     }
 
     /** @param array<string, string> $fields */
+    /** Stefan 22.12.: the switch «Andere Projekte erlauben» is asked for in the address of this call only, off by default. */
+    private static function foreignAllowed(): bool
+    {
+        return isset($_GET[self::FOREIGN]) && sanitize_key(wp_unslash((string) $_GET[self::FOREIGN])) === '1';
+    }
+
+    /** The switch at the top of the staging: a GET form that loads the order with or without other projects' boxes. */
+    private function foreignSwitch(BuildOrder $order): string
+    {
+        return '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" class="taxmod-mf-inline taxmod-mf-foreign">'
+            . $this->hidden(['page' => OrdersPage::SLUG, 'auftrag' => (string) $order->id, 'tab' => $this->tab])
+            . '<label>' . ListPage::field(InputKind::Switch, self::FOREIGN, $this->foreign ? '1' : '0') . ' '
+            . esc_html__('Allow other projects', 'taxmod-manufacturing') . '</label>'
+            . '</form>';
+    }
+
     private function hidden(array $fields, string $form = ''): string
     {
         $html = '';

@@ -125,6 +125,22 @@ final class Staging
     }
 
     /**
+     * Stefan 22.12. «andere projekte erlauben standard mässig aus»: without the switch the lines offer no other project's box;
+     * what is reserved for the order stays, wherever it lies.
+     *
+     * @param list<array{sources: list<array{kind: string}>}> $lines
+     * @return list<array{sources: list<array{kind: string}>}>
+     */
+    public static function withoutForeign(array $lines): array
+    {
+        foreach ($lines as $i => $line) {
+            $lines[$i]['sources'] = array_values(array_filter($line['sources'], static fn (array $source): bool => $source['kind'] !== 'foreign'));
+        }
+
+        return $lines;
+    }
+
+    /**
      * Stefan 18.12. «habe ein anderes Material ausgewählt, an keinem Lagerort sollte dann verschwinden»: what is taken over
      * «Aus Bestand wählen» (also a replacement) covers the line's «an keinem Lagerort» by its quantity; covered in full, the row goes.
      *
