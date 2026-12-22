@@ -3035,9 +3035,11 @@ final class ManufacturingService
         return $this->inOneAct(function () use ($order, $own, $inbound, $today, $testMinutes, $later): int {
             // D-1653: an open «später» is answered first — refilled or not supplied — in the same act.
             $this->settleLater($order, $later, $today);
-            $act = $this->moveLots($order, $own, $inbound, 'passed', '', $today);
+            // E13b: boards of the same completion passed before keep the test time they share — read before the move.
+            $kept = array_values(array_diff(array_keys(array_filter($this->testLots($order), static fn (array $lot): bool => Positions::ofLot($lot['state']) === Positions::DONE && $lot['quantity'] > 0.0)), $own));
+            $act  = $this->moveLots($order, $own, $inbound, 'passed', '', $today);
             // D-1625 (Stefan 12:47 «wenn das in Retest geht oder nochmal bearbeitet wird»): «Fertig» always prices again.
-            $this->priceTest($order, $own, $testMinutes);
+            $this->priceTest($order, $own, $testMinutes, false, $kept);
 
             // D-1625 (INFERRED): the test clock is booked onto the boards once the last open one has passed.
             if ($this->unfinishedLots($order) === []) {
@@ -3052,25 +3054,35 @@ final class ManufacturingService
      * D-1624: the test time per board at the completions of these boards, or cleared again (null, D-1611: back in test the
      * price is the one before the test); each completion priced once. Boards without a calculation are left as they are.
      *
+     * E13b (e2e): the test time belongs to the completion, which all its boards share — so it is set or cleared only while
+     * none of them stays passed; a board of the same completion in `$kept` keeps it, and its price does not change.
+     *
      * @param list<int> $lots
+     * @param list<int> $kept passed boards that stay passed
      */
-    private function priceTest(int $order, array $lots, ?float $minutes, bool $clear = false): void
+    private function priceTest(int $order, array $lots, ?float $minutes, bool $clear = false, array $kept = []): void
     {
         if (! $this->canRecalculate()) {
             return;
         }
 
-        $done = [];
+        $done   = [];
+        $shared = [];
+
+        foreach ($kept === [] ? [] : $this->costOf($kept) as $cost) {
+            $shared[(int) ($cost['deal'] ?? 0)] = true;
+        }
 
         foreach ($this->costOf($lots) as $lot => $cost) {
             $deal = (int) ($cost['deal'] ?? 0);
 
-            if ((int) ($cost['order'] ?? 0) !== $order || isset($done[$deal]) || ($clear && ($cost['test']['minutes'] ?? null) === null)) {
+            if ((int) ($cost['order'] ?? 0) !== $order || isset($done[$deal]) || ($clear && (($cost['test']['minutes'] ?? null) === null || isset($shared[$deal])))) {
                 continue;
             }
 
-            // Without a time given the frozen test time stays (the key left out); cleared, it leaves (null).
-            $answer = apply_filters(self::RECALCULATE_FILTER, null, $clear || $minutes !== null ? ['lot' => $lot, 'test_minutes' => $clear ? null : $minutes] : ['lot' => $lot]);
+            // Without a time given the frozen test time stays (the key left out); cleared, it leaves (null). E13b: a completion
+            // another passed board shares is priced again with its own test time.
+            $answer = apply_filters(self::RECALCULATE_FILTER, null, ($clear || $minutes !== null) && ! isset($shared[$deal]) ? ['lot' => $lot, 'test_minutes' => $clear ? null : $minutes] : ['lot' => $lot]);
 
             if (is_wp_error($answer) || ! is_array($answer)) {
                 throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not recalculate the price.', 'taxmod-manufacturing'));
@@ -3177,9 +3189,10 @@ final class ManufacturingService
         $whole = array_diff($all, $done) === [];
 
         // D-1611, D-1624: back in test the price is the one before the test — the test time leaves with the move, one act.
-        return $this->inOneAct(function () use ($order, $done, $place, $today, $whole, $lots): int {
+        return $this->inOneAct(function () use ($order, $done, $all, $place, $today, $whole, $lots): int {
             $act = $this->moveLots($order, $done, $place, 'untested', $lots === null ? __('Order back to build', 'taxmod-manufacturing') : __('Piece back to test', 'taxmod-manufacturing'), $today);
-            $this->priceTest($order, $done, null, true);
+            // E13b: a board of the same completion that stays passed keeps the test time, and so its price.
+            $this->priceTest($order, $done, null, true, array_values(array_diff($all, $done)));
 
             if ($whole) {
                 $built = $this->order($order);
