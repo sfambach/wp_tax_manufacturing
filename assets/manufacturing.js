@@ -189,3 +189,21 @@
         }
     });
 })();
+
+/* Stefan 22.12. «oben schalter andere projekte erlauben»: the switch loads the order with or without other projects' boxes.
+   requestSubmit goes through the modeller's live forms (D-1408). */
+(function () {
+    document.addEventListener('change', function (event) {
+        var form = event.target.closest && event.target.closest('form.taxmod-mf-foreign');
+
+        if (!form) {
+            return;
+        }
+
+        if (form.requestSubmit) {
+            form.requestSubmit();
+        } else {
+            form.submit();
+        }
+    });
+})();
