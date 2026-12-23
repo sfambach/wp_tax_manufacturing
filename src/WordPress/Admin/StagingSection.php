@@ -124,7 +124,9 @@ final class StagingSection
         $canPick      = $this->service->canPick();
         $foreign      = $this->service->foreignBoxes($order->box);
         $this->supply = $this->service->supplyOf($order->id);
-        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), (int) $order->box) : [], $order->box, $foreign);
+        $wanted  = array_values(array_unique($things));
+        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf($wanted, (int) $order->box) : [], $order->box, $foreign,
+            $canPick ? $this->service->blockedPlacesOf($wanted, (int) $order->box) : []);
         // Stefan 22.12. «oben schalter andere projekte erlauben standard mässig aus»: other projects' boxes are offered only for
         // this call; the next opening starts without them again. What is reserved for the order stays in sight.
         $this->foreign = self::foreignAllowed();
@@ -639,6 +641,10 @@ final class StagingSection
             ? ' ' . $this->rowAction(self::FORGET, $altOf . ':' . $source['thing'], ListPage::ICON_UNDO, __('No longer keep as alternative', 'taxmod-manufacturing'))
             : '';
 
+        if ($source['kind'] === 'blocked') {
+            return $this->blockedRow($source, $labels, $place);
+        }
+
         if ($source['kind'] === 'none') {
             $stages = $this->supply[$source['thing']] ?? ['announced' => 0.0, 'drafted' => 0.0, 'ordered' => 0.0];
             // Stefan 10.12. «dann sollte das nicht zugewiesen verschwinden und ein wartet auf Lieferung bekommen».
@@ -703,6 +709,29 @@ final class StagingSection
                 default    => '',
             } . $forget,
         ];
+    }
+
+    /**
+     * Stefan 23.12. «einer der Posten gesperrt ist, aber … steht da frei» (order 141164, lot 138191 «ungetestet»): stock in a
+     * blocked lot is shown with its reason and lot, without a tick or a quantity — every booking refuses it (D-1342). Its way
+     * on is the test result in the stock module's «Test» list.
+     *
+     * @param array{thing: int, place: ?int, there: float, lots?: list<array{lot: int, quantity: float, reason: string}>} $source
+     * @param array<int, string> $labels
+     * @return list<string>
+     */
+    private function blockedRow(array $source, array $labels, string $place): array
+    {
+        $lots    = $source['lots'] ?? [];
+        $why     = in_array('untested', array_column($lots, 'reason'), true)
+            ? __('blocked: untested', 'taxmod-manufacturing')
+            : __('blocked: test pending', 'taxmod-manufacturing');
+        $names   = implode(', ', array_map(fn (array $lot): string => $this->lot($source['thing'], $lot['lot']), $lots));
+        $test    = $this->service->testListUrl();
+
+        return ['', '<span class="taxmod-mf-source">' . $names . '</span>', $place, '', '', '', '', esc_html($this->count($source['there'])), '',
+            $this->status('warn', $why),
+            $test === null ? '' : ListPage::iconLink('yes-alt', __('Release by a test result (Goods in › Test)', 'taxmod-manufacturing'), $test)];
     }
 
     /**
