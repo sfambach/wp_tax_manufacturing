@@ -3298,7 +3298,10 @@ final class ManufacturingService
         $things = [];
 
         foreach ($this->costOf($lots) as $cost) {
-            foreach ((array) ($cost['parts'] ?? []) as $part) {
+            // Stefan 23.12. «der Fehler wurde beim Fertigstellen trotzdem angezeigt … scheint das nicht neu zu laden»: a value
+            // entered in the stock since the completion counts — the stock prices the parts again with today's values, as
+            // «Bestanden» will; the frozen parts only where it does not.
+            foreach ((array) ($cost['parts_today'] ?? $cost['parts'] ?? []) as $part) {
                 if (($part['unit_price'] ?? null) === null) {
                     $things[] = (int) ($part['thing'] ?? 0);
                 }
