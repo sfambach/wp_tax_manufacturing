@@ -3659,6 +3659,44 @@ final class ManufacturingService
     }
 
     /**
+     * Stage 1.4, Frage 5 (Stefan 23.12.; L4 entschieden 12.12.): the content of a kit material of a revision — the parts of its
+     * parts list that are fitted (not «nicht bestücken», not «extern»), summed per material, and its bare board once. Null for a
+     * material that is no kit or names no revision.
+     *
+     * @return array{revision: int, content: array<int, float>}|null
+     */
+    public function kitContentOf(int $thing): ?array
+    {
+        $s = $this->structure();
+
+        if ($thing <= 0 || ! $this->canKit() || ! $s->hasField('assembled_revision')) {
+            return null;
+        }
+
+        $record   = $this->modelRecords([$thing]);
+        $revision = (int) ($record->first($thing, $s->field('assembled_revision')) ?? 0);
+
+        if ($revision <= 0 || (int) ($record->first($thing, $s->field('assembled_art')) ?? 0) !== (int) $s->value('art_kit')) {
+            return null;
+        }
+
+        $content = [];
+        $board   = $this->bareBoards()[$revision] ?? 0;
+
+        if ($board > 0) {
+            $content[$board] = 1.0;
+        }
+
+        foreach ($this->partsLists([$revision])[$revision] ?? [] as $line) {
+            if ($line['fitting'] === '' && $line['thing'] > 0) {
+                $content[$line['thing']] = ($content[$line['thing']] ?? 0.0) + $line['count'];
+            }
+        }
+
+        return ['revision' => $revision, 'content' => $content];
+    }
+
+    /**
      * D-1616 (CD-7): {@see existingMaterial()} for many revisions at once — one read of the referrers, one of their records.
      *
      * @param list<int> $revisions

@@ -44,6 +44,9 @@ final class Plugin
     public const NOT_SUPPLIED_FILTER = 'taxmod_manufacturing_not_supplied';
 
     /** Stock questions: `apply_filters(USAGE_FILTER, null, ['things' => [ids]])` → material → where the projects' parts lists use it. */
+    /** Stage 1.4: the stock asks a kit material's content — `apply_filters(KIT_FILTER, null, $thing)` → {revision, content} or null. */
+    public const KIT_FILTER = 'taxmod_stock_kit';
+
     public const USAGE_FILTER = 'taxmod_manufacturing_usage_of';
 
     public function bootWhenModellerIsThere(): void
@@ -168,6 +171,10 @@ final class Plugin
         // D-1653: what boards of a material are delivered without, for the Verkauf — `apply_filters(NOT_SUPPLIED_FILTER, null, ['materials' => [ids]])`.
         add_filter(self::NOT_SUPPLIED_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
             : (new ManufacturingService())->notSuppliedOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['materials'] ?? []) : []))))), 10, 2);
+
+        // Stage 1.4, Frage 5 (Stefan 23.12. «… das ist wichtig»): every kit looks alike in the stock — a kit material of a
+        // revision answers its content from the revision's parts list and board (L4), for the stock's «Kit» view.
+        add_filter(self::KIT_FILTER, static fn (mixed $given, mixed $thing): mixed => is_array($given) ? $given : (new ManufacturingService())->kitContentOf((int) $thing), 10, 2);
 
         // Stefan 19.12.2026 (stock questions): the stock asks where the projects' parts lists use a material.
         add_filter(self::USAGE_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
