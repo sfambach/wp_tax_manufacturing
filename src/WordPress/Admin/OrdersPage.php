@@ -1146,7 +1146,7 @@ final class OrdersPage
                 'hint' => $planned || $locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing')],
             ['label' => __('Container', 'taxmod-manufacturing'), 'for' => $boxOpen ? $id . '-box' : '', 'control' => ! $boxOpen
                 ? ($order->box === null ? $text(ManufacturingService::buildsWithoutBox() ? __('none — parts are reserved in the stock and used up where they lie', 'taxmod-manufacturing') : '—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
-                : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']) . $boxNew,
+                : $this->boxChooser($order, $boxes, $id) . $boxNew,
                 'hint' => $boxOpen
                     ? ($boxForm !== '' && count($boxes) === 1 ? __('The project has no container yet: create one with «+».', 'taxmod-manufacturing')
                         : __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing'))
@@ -1390,6 +1390,21 @@ final class OrdersPage
         }
 
         return $where;
+    }
+
+    /**
+     * Stage 2.0 item 61 (provisional, coordinator 23.12.): the container is chosen from every storage place in the stock's tree,
+     * the project's boxes first — they are normal containers on the shelf (Stefan's card 23.12. 09:35). Without the stock's
+     * chooser the project's boxes as before.
+     *
+     * @param array<int, string> $boxes 0 → «no container», then the project's boxes
+     */
+    private function boxChooser(BuildOrder $order, array $boxes, string $id): string
+    {
+        $tree = (string) apply_filters('taxmod_stock_place_picker', '', ['name' => 'box', 'chosen' => (int) $order->box, 'preferred' => array_values(array_filter(array_keys($boxes))),
+            'title' => __('Container', 'taxmod-manufacturing')]);
+
+        return $tree !== '' ? $tree : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']);
     }
 
     private function placeLink(int $place, string $label): string
