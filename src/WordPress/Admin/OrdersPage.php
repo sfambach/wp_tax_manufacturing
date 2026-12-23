@@ -565,6 +565,13 @@ final class OrdersPage
             $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => $options, 'slug' => 'options'];
         }
 
+        // N19a (2.0, provisional): in planning the whole parts list against the stock, information only.
+        $glance = $order->step === 'order_planned' ? $this->availabilityAtGlance($order, $labels, $demand) : '';
+
+        if ($glance !== '') {
+            $sections[] = ['title' => __('Availability (information)', 'taxmod-manufacturing'), 'html' => $glance, 'open' => false, 'slug' => 'availability'];
+        }
+
         $leftOut = $order->isClosed() || $order->step === 'order_planned' ? '' : $this->leftOut($order, $labels, $demand);
 
         if ($leftOut !== '') {
@@ -700,6 +707,49 @@ final class OrdersPage
      * @param array<int, string> $labels
      * @param array<int, list<array{position: int, thing: int, unused: bool}>> $demand
      */
+    /**
+     * N19a (2.0, provisional — chosen by the coordinator after the recommendation, 23.12.): while planning, per material what the
+     * order still needs, what lies free in the stock outside its box, what is ordered for it and what is short then. Nothing is
+     * reserved and nothing counts as missing here (Stefan 21.11. 10:34); substitutes are offered in «Bereitstellung».
+     *
+     * @param array<int, string> $labels
+     * @param array<int, list<array<string, mixed>>> $demand
+     */
+    private function availabilityAtGlance(BuildOrder $order, array $labels, array $demand): string
+    {
+        $things = array_values(array_unique(array_map('intval', array_merge([], ...array_map(static fn (array $rows): array => array_column($rows, 'thing'), array_values($demand))))));
+
+        if ($things === []) {
+            return '';
+        }
+
+        $free = array_map(static fn (array $at): float => array_sum($at), $this->service->placesOf($things, (int) $order->box));
+        $rows = \TaxmodManufacturing\Core\Availability::rows($demand, $free, array_map(static fn (array $stages): float => $stages['ordered'], $this->service->supplyOf($order->id)));
+
+        if ($rows === []) {
+            return '';
+        }
+
+        $labels += $this->service->labelsOf(array_values(array_diff(array_column($rows, 'thing'), array_keys($labels))));
+        $html    = '';
+        $short   = 0;
+
+        foreach ($rows as $row) {
+            $short += $row['short'] > 0.0 ? 1 : 0;
+            $html  .= '<tr><th scope="row" class="check-column"></th><td>' . $this->part($row['thing'], $labels, $order) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::number($row['needed'])) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::number($row['free'])) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::number($row['ordered'])) . '</td>'
+                . '<td class="taxmod-right">' . ($row['short'] > 0.0 ? '<span class="taxmod-warning">' . esc_html(ListPage::number($row['short'])) . '</span>' : '—') . '</td></tr>';
+        }
+
+        return '<p class="description">' . esc_html__('Information only: nothing is reserved here. What is missing counts from «Staging» on, substitutes are offered there.', 'taxmod-manufacturing') . '</p>'
+            /* translators: %d: materials short */
+            . Bar::list(sprintf(_n('%d material short', '%d materials short', $short, 'taxmod-manufacturing'), $short))
+            . Table::list([[__('Material', 'taxmod-manufacturing')], [__('Still needed', 'taxmod-manufacturing'), '7em'], [__('Free in stock', 'taxmod-manufacturing'), '7em'],
+                [__('Ordered', 'taxmod-manufacturing'), '7em'], [__('Short', 'taxmod-manufacturing'), '6em']], $html);
+    }
+
     private function leftOut(BuildOrder $order, array $labels, array $demand): string
     {
         $items = '';
