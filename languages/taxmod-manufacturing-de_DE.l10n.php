@@ -6,6 +6,9 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Workplace' => 'Arbeitsplatz',
+        '— no workplace —' => '— kein Arbeitsplatz —',
+        'Where the order is worked on: a place with the function «Workplace».' => 'Wo der Auftrag bearbeitet wird: ein Platz mit der Funktion «Arbeitsplatz».',
         'Project boxes' => 'Projektboxen',
         'No project box yet.' => 'Noch keine Projektbox.',
         '#%s is not a project.'                                                          => '#%s ist kein Projekt.',

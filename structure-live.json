@@ -86,7 +86,8 @@
     "demand_value": 149000110712,
     "position_alternatives": 149000111846,
     "assembly_later": 149000110720,
-    "assembly_not_supplied": 149000110721
+    "assembly_not_supplied": 149000110721,
+    "order_workplace": 149000112080
   },
   "values": {
     "order_planned": 149000110324,
