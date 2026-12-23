@@ -1038,6 +1038,9 @@ final class OrdersPage
             'order_test', 'order_rework', 'order_done', 'order_failed' => in_array('pieces', $slugs, true) ? 'pieces' : 'fitting',
             default          => '',
         };
+        // Zwischenlauf 5: «Step by step» and each «Fitted, next» open on the step's own tab — it stood hidden behind «Bestückung».
+        // The address of a step carries no other view (a tab link drops the step), so the step wins over a view kept in the form.
+        $asked  = absint($_GET[self::FIT_STEP] ?? 0) > 0 && in_array('fit-step', $slugs, true) ? 'fit-step' : $asked;
         $active = in_array($asked, $slugs, true) ? $asked : (in_array($work, $slugs, true) ? $work : $slugs[0]);
         $here   = $this->url(['auftrag' => $order->id, 'tab' => $this->tab()]);
         $panels = '';

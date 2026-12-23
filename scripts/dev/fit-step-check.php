@@ -54,6 +54,9 @@ foreach ($orders as $order) {
     $position = (int) $m[1];
     $pruefe(str_contains($html, 'taxmod-mf-fitstep') && str_contains($html, 'name="do" value="fit_one"'), 'the step view of #' . $order->id . ' shows one position with its form');
     $pruefe(str_contains($html, OrdersPage::FIT_STEP . '=' . $assembly->id), 'the fitting offers «Schritt für Schritt» / the step links keep the board');
+    // Zwischenlauf 5: the step's tab is the open one — it stood hidden behind «Bestückung» after the click and after each «weiter».
+    $pruefe(preg_match('#data-taxmod-mf-panel="fit-step"(?! hidden)>#', $html) === 1 && preg_match('#data-taxmod-mf-panel="fitting" hidden>#', $html) === 1,
+        'the step view opens on its own tab, «Bestückung» stays behind');
 
     $before = $assembly->fitted;
     $_POST  = ['order' => (string) $order->id, 'assembly' => (string) $assembly->id, 'position' => (string) $position, 'pieces' => '1', 'schritt' => '1'];
