@@ -23,6 +23,7 @@ return [
         'Free in stock' => 'Frei im Lager',
         'Ordered' => 'Bestellt',
         'Short' => 'Fehlt',
+        'Manufacturing orders' => 'Fertigungsaufträge',
         'Project boxes' => 'Projektboxen',
         'No project box yet.' => 'Noch keine Projektbox.',
         '#%s is not a project.'                                                          => '#%s ist kein Projekt.',

@@ -100,6 +100,8 @@ final class Plugin
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
         // Stefan 05.12.: before the stock module's catch-all «Datensatz» page (D-1666), so a plan never leaves Fertigung.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 5, 4);
+        // N2 (2.0): the logistics search finds build orders by name or by their number «F-<record>».
+        add_filter('taxmod_logistics_search', [self::class, 'searchHits'], 10, 2);
         // Stefan 07.12. «beim Wareneingang … direkt in die Projektbox»: the box of a build order, for what was bought for it.
         add_filter('taxmod_stock_reference_box', static fn (mixed $box, mixed $reference): int => (int) $box > 0 ? (int) $box : (new ManufacturingService())->boxOf((int) $reference), 10, 2);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
@@ -339,5 +341,44 @@ final class Plugin
         }
 
         return '';
+    }
+    /**
+     * N2 (2.0): build orders whose name holds every word of the search, or whose number is «F-<record>»; each opens its page.
+     *
+     * @return list<array{group: string, label: string, url: string}>
+     */
+    public static function searchHits(mixed $hits, mixed $term): array
+    {
+        $hits = is_array($hits) ? $hits : [];
+        $term = mb_strtolower(trim((string) $term));
+
+        if ($term === '' || ! class_exists(\TaxmodStock\WordPress\Admin\RecordPage::class) || ! current_user_can(ManufacturingRights::MANUFACTURE)) {
+            return $hits;
+        }
+
+        try {
+            $service = new ManufacturingService();
+            $labels  = $service->labelsOf($service->table('order')->ids());
+        } catch (\Throwable) {
+            return $hits;
+        }
+
+        $number = preg_match('/^' . self::ORDER_KIND . '-?([1-9][0-9]*)$/i', $term, $m) === 1 ? (int) $m[1] : 0;
+        $words  = array_values(array_filter(preg_split('/\s+/', $term) ?: []));
+        $found  = 0;
+
+        foreach ($labels as $order => $label) {
+            $text = mb_strtolower($label);
+
+            if ($order === $number || array_filter($words, static fn (string $word): bool => ! str_contains($text, $word)) === []) {
+                $hits[] = ['group' => __('Manufacturing orders', 'taxmod-manufacturing'), 'label' => self::ORDER_KIND . '-' . $order . ' ' . $label, 'url' => \TaxmodStock\WordPress\Admin\RecordPage::url((int) $order)];
+
+                if (++$found >= 30) {
+                    break;
+                }
+            }
+        }
+
+        return $hits;
     }
 }
