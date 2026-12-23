@@ -81,13 +81,15 @@ final class Structure
         'position_demands', 'demand_field', 'demand_rule', 'demand_value',
         // D-1737: the other materials a position allows.
         'position_alternatives',
+        // Stage 1.4, Frage 6: how a position is fitted — by hand or reflow (Stefan 23.12. «Ja, je Position»).
+        'position_method',
         // D-1652: the positions fitted later; D-1653: those the finished boards are delivered without.
         'assembly_later', 'assembly_not_supplied',
         // Stefan 06.12.: the project's posts and links (media records: address and caption), the jump from an order to them.
         'project_posts', 'project_links', 'medium_address', 'medium_label'];
 
     /** D-954: the «Best.» values that matter here — «optional» may be left out, «nein» is never needed. */
-    private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed'];
+    private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed', 'method_hand', 'method_reflow', 'method_none'];
 
     /**
      * @param array<string, int> $nodes
