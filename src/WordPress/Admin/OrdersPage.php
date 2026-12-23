@@ -2675,17 +2675,29 @@ final class OrdersPage
      */
     private function emptyPreview(array $ids): string
     {
-        $orders = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => in_array($o->id, $ids, true)));
+        $orders = array_values(array_filter($this->service->derived($this->service->orders()), static fn (BuildOrder $o): bool => in_array($o->id, $ids, true)));
 
         if ($orders === []) {
             return '';
         }
 
-        $body = '';
+        // Earth 23.12. (K08): the same conditions as the booking (Emptying::sort) — an order that cannot be emptied names its
+        // reason here, and when none can, the window says so and offers no «Empty» at all.
+        $present           = $this->service->presentInEach(array_values(array_filter(array_map(static fn (BuildOrder $o): int => (int) $o->box, $orders))));
+        [$boxes, $refused] = \TaxmodManufacturing\Core\Emptying::sort($orders, $present);
+        $reasons           = $this->emptyReasons();
+        $body              = '';
 
         foreach ($orders as $order) {
-            $plan  = $this->service->returnPlan($order->id);
             $body .= '<h4>' . self::linkTo($this->orderUrl($order), $order->label) . '</h4>';
+
+            if (isset($refused[$order->id])) {
+                $body .= '<p>' . esc_html(sprintf(/* translators: %s: why the container is not emptied */ __('Stays as it is: %s.', 'taxmod-manufacturing'), $reasons[$refused[$order->id]])) . '</p>';
+
+                continue;
+            }
+
+            $plan = $this->service->returnPlan($order->id);
 
             if ($plan === null) {
                 $body .= '<p>' . esc_html__('Everything left in the container goes back to the place it came from.', 'taxmod-manufacturing') . '</p>';
@@ -2709,6 +2721,11 @@ final class OrdersPage
             $body .= '<ul>' . $rows . '</ul>';
         }
 
+        if ($boxes === []) {
+            return '<div class="notice notice-warning"><p><strong>' . esc_html__('Nothing to empty: none of the marked orders has anything left in its container.', 'taxmod-manufacturing') . '</strong></p>' . $body
+                . Bar::buttons([ListPage::button(__('Back', 'taxmod-manufacturing'), $this->url(['tab' => $this->tab()]))]) . '</div>';
+        }
+
         $selected = implode('', array_map(static fn (BuildOrder $o): string => '<input type="hidden" name="selected[]" value="' . esc_attr((string) $o->id) . '">', $orders));
 
         return '<div class="notice notice-info"><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
@@ -2729,15 +2746,8 @@ final class OrdersPage
      */
     private function emptyRefusals(array $why): string
     {
-        $stock   = sanitize_text_field(rawurldecode(wp_unslash((string) ($_GET['stock'] ?? ''))));
-        $reasons = [
-            \TaxmodManufacturing\Core\Emptying::NOT_ENDED    => __('not ended yet, the container still serves the order', 'taxmod-manufacturing'),
-            \TaxmodManufacturing\Core\Emptying::NO_BOX       => __('no container assigned', 'taxmod-manufacturing'),
-            \TaxmodManufacturing\Core\Emptying::NOTHING_LEFT => __('nothing left in the container', 'taxmod-manufacturing'),
-            /* translators: %s: the stock module's own message */
-            \TaxmodManufacturing\Core\Emptying::REFUSED      => $stock !== '' ? sprintf(__('the stock refused the booking: %s', 'taxmod-manufacturing'), $stock) : __('the stock refused the booking', 'taxmod-manufacturing'),
-        ];
-        $names = [];
+        $reasons = $this->emptyReasons(sanitize_text_field(rawurldecode(wp_unslash((string) ($_GET['stock'] ?? '')))));
+        $names   = [];
 
         foreach ($this->service->orders() as $order) {
             if (isset($why[$order->id])) {
@@ -2746,6 +2756,22 @@ final class OrdersPage
         }
 
         return implode(', ', $names);
+    }
+
+    /**
+     * Why a bulk «Empty the container» leaves an order standing — the same words in the window before and in the notice after.
+     *
+     * @return array<string, string> reason → words
+     */
+    private function emptyReasons(string $stock = ''): array
+    {
+        return [
+            \TaxmodManufacturing\Core\Emptying::NOT_ENDED    => __('not ended yet, the container still serves the order', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Emptying::NO_BOX       => __('no container assigned', 'taxmod-manufacturing'),
+            \TaxmodManufacturing\Core\Emptying::NOTHING_LEFT => __('nothing left in the container', 'taxmod-manufacturing'),
+            /* translators: %s: the stock module's own message */
+            \TaxmodManufacturing\Core\Emptying::REFUSED      => $stock !== '' ? sprintf(__('the stock refused the booking: %s', 'taxmod-manufacturing'), $stock) : __('the stock refused the booking', 'taxmod-manufacturing'),
+        ];
     }
 
     public function message(ManufacturingError $error): string

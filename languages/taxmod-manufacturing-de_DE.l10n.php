@@ -685,6 +685,9 @@ return [
         'Everything left in the container goes back to the place it came from.' => 'Alles, was im Gebinde liegt, geht zurück an den Ort, von dem es kam.',
         'Nothing to move back.' => 'Nichts zurückzubuchen.',
         'Empty the containers? This is what goes back:' => 'Gebinde leer räumen? Das geht zurück:',
+        'Stays as it is: %s.' => 'Bleibt, wie es ist: %s.',
+        'Nothing to empty: none of the marked orders has anything left in its container.' => 'Nichts zu räumen: keiner der markierten Aufträge hat noch etwas im Gebinde.',
+        'Back' => 'Zurück',
         '%1$s: %2$s from %3$s back to %4$s' => '%1$s: %2$s von %3$s zurück nach %4$s',
     ],
 ];
