@@ -52,6 +52,30 @@ final class StagingTest extends TestCase
         self::assertSame([['free', self::PLATINEN, 1.0], ['free', 85749, 1.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['quantity']], $lines[0]['sources']));
     }
 
+    /**
+     * Stefan 23.12. (order 141164): 20 capacitors missing, the only stock lies untested in «DigiKey Import» — it covers nothing,
+     * stands as «blocked» with its lot, and the 20 stay «at no storage place».
+     */
+    public function testBlockedStockIsShownButCoversNothing(): void
+    {
+        $assembly = new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD);
+        $demand   = Demand::of([$assembly], [], 20, Staging::available([], [], self::BOX));
+        $lines    = Staging::lines($demand, [], [], [], self::BOX, [], [self::BOARD => [700 => [['lot' => 138191, 'quantity' => 100.0, 'reason' => 'untested']]]]);
+
+        self::assertSame([['blocked', 700, 100.0, 0.0], ['none', null, 0.0, 20.0]], array_map(static fn (array $s): array => [$s['kind'], $s['place'], $s['there'], $s['quantity']], $lines[0]['sources']));
+        self::assertSame(138191, $lines[0]['sources'][0]['lots'][0]['lot']);
+    }
+
+    /** Free stock elsewhere is offered first; the blocked lot is still named so its stock is not mistaken for free. */
+    public function testFreeStockFirstThenBlocked(): void
+    {
+        $assembly = new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD);
+        $demand   = Demand::of([$assembly], [], 20, Staging::available([], [], self::BOX));
+        $lines    = Staging::lines($demand, [], [], [self::BOARD => [self::PLATINEN => 50.0]], self::BOX, [], [self::BOARD => [700 => [['lot' => 1, 'quantity' => 10.0, 'reason' => 'test']]]]);
+
+        self::assertSame(['free', 'blocked'], array_column($lines[0]['sources'], 'kind'));
+    }
+
     /** D-1539: the PTC of 0.25 A in the box stands in for the missing 200 mA one; the order's own parts and other kinds do not. */
     public function testSubstitutesComeFromTheSameNodeInTheBox(): void
     {
