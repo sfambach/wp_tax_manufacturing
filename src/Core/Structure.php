@@ -46,7 +46,7 @@ final class Structure
         // D-1642: the demands of a position, its parts.
         'demand'];
 
-    private const OPTIONAL_FIELDS = ['order_shortage_reason', 'order_box', 'order_started', 'order_finished', 'order_note', 'assembly_note', 'assembly_tested', 'assembly_done',
+    private const OPTIONAL_FIELDS = ['order_shortage_reason', 'order_box', 'order_workplace', 'order_started', 'order_finished', 'order_note', 'assembly_note', 'assembly_tested', 'assembly_done',
         // D-1464: the assembly's own status falls away with «Fehlgeschlagen» at the order (Teil 1b, A1 removes the field).
         'assembly_status',
         // D-1460: «Systeme» at the plan (proposal) and at the hardware record (copied once at the first completion).

@@ -3892,6 +3892,40 @@ final class ManufacturingService
         $this->modelWrite((new OrderChanges($this->structure()))->setBox($this->order($order), $box));
     }
 
+    /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */
+    public const WORKPLACES_FILTER = 'taxmod_stock_places_with_function';
+
+    /** N19c: whether an order can name its workplace — the field is in the model and the stock knows workplaces. */
+    public function canChooseWorkplace(): bool
+    {
+        return $this->structure()->hasField('order_workplace') && has_filter(self::WORKPLACES_FILTER);
+    }
+
+    /**
+     * N19c: the workplaces to choose from, place → name; empty while none has the function.
+     *
+     * @return array<int, string>
+     */
+    public function workplaces(): array
+    {
+        $places = $this->canChooseWorkplace() ? apply_filters(self::WORKPLACES_FILTER, null, ['function' => 'workplace']) : [];
+        $places = is_array($places) ? array_values(array_filter(array_map('intval', $places))) : [];
+
+        return $places === [] ? [] : $this->labelsOf($places);
+    }
+
+    /** N19c: the workplace an order names, 0 for none. */
+    public function workplaceOf(int $order): int
+    {
+        return $this->canChooseWorkplace() ? (int) ($this->table('order')->first($order, $this->structure()->field('order_workplace')) ?? 0) : 0;
+    }
+
+    /** N19c: names the order's workplace, 0 takes it off; one act. */
+    public function setWorkplace(int $order, int $place): void
+    {
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $this->structure()->field('order_workplace') => $place > 0 ? (string) $place : '']]]);
+    }
+
     /**
      * One stock service per request (review F1): its cache hangs on the object, so a new one per call never hits it. Like the
      * stock's own reader it is renewed once the request has written into the model since (`ModelDoor::writes()`, D-1644).

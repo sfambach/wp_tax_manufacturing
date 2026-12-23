@@ -1101,6 +1101,8 @@ final class OrdersPage
                     ? ($boxForm !== '' && count($boxes) === 1 ? __('The project has no container yet: create one with «+».', 'taxmod-manufacturing')
                         : __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing'))
                     : ($locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing'))],
+            // N19c with N10 (2.0, provisional): where the order is worked on — a place with the function «Arbeitsplatz».
+            ...$this->workplaceRow($order, $id),
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
             ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
         ];
@@ -1576,6 +1578,31 @@ final class OrdersPage
             'order_failed' => $reopen,
             default => [...$cancel, ...$reopen],
         };
+    }
+
+    /**
+     * N19c: the head row «Arbeitsplatz» — a choice while the order is open, the place afterwards; nothing while the model has no
+     * field or the stock no workplace.
+     *
+     * @return list<array<string, string>>
+     */
+    private function workplaceRow(BuildOrder $order, string $id): array
+    {
+        $places = $this->service->workplaces();
+
+        if ($places === []) {
+            return [];
+        }
+
+        $chosen = $this->service->workplaceOf($order->id);
+
+        if ($order->isClosed()) {
+            return [['label' => __('Workplace', 'taxmod-manufacturing'), 'control' => '<strong>' . ($chosen > 0 ? $this->placeLink($chosen, $places[$chosen] ?? '#' . $chosen) : '—') . '</strong>']];
+        }
+
+        return [['label' => __('Workplace', 'taxmod-manufacturing'), 'for' => $id . '-workplace',
+            'control' => SelectMarkup::of('workplace', [0 => __('— no workplace —', 'taxmod-manufacturing')] + $places, (string) $chosen, false, '', ['id' => $id . '-workplace']),
+            'hint' => __('Where the order is worked on: a place with the function «Workplace».', 'taxmod-manufacturing')]];
     }
 
     /**

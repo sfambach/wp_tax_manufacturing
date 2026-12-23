@@ -1192,6 +1192,15 @@ final class OrderActions
             $this->service->setBox($order, absint($_POST['box']));
         }
 
+        // N19c (2.0): the workplace may change until the order is closed; only a place the stock offers as one.
+        if (! $built->isClosed() && isset($_POST['workplace']) && $this->service->canChooseWorkplace()) {
+            $place = absint($_POST['workplace']);
+
+            if ($place !== $this->service->workplaceOf($order) && ($place === 0 || isset($this->service->workplaces()[$place]))) {
+                $this->service->setWorkplace($order, $place);
+            }
+        }
+
         if ($sameRevision) {
             $this->saveOptions($order, $today);
         }
