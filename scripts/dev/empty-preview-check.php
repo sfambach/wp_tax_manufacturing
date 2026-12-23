@@ -89,7 +89,11 @@ $open = (new ManufacturingService())->create((int) $fixture['project'], '1', nul
 $html = $fenster([$order, $open]);
 $text = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($html)));
 $pruefe(str_contains($html, 'notice-info') && str_contains($html, 'name="confirmed" value="1"'), 'Earth 23.12. K08: mixed — «Gebinde leer räumen» is offered (' . mb_substr($text, 0, 300) . ')');
-$pruefe(preg_match('/<li>[^<]*: 3 [^<]*zurück nach [^<]*<\/li>/u', $html) === 1, 'mixed — the ended order shows its 3 pieces and where they go');
+// The parts with their places come from the stock's return plan (Lager #694); a stock without it gets the general sentence.
+$pruefe(has_filter(ManufacturingService::RETURN_PLAN_FILTER)
+    ? preg_match('/<li>[^<]*: 3 [^<]*zurück nach [^<]*<\/li>/u', $html) === 1
+    : str_contains($text, 'Alles, was im Gebinde liegt, geht zurück'),
+    'mixed — the ended order shows its 3 pieces and where they go (' . (has_filter(ManufacturingService::RETURN_PLAN_FILTER) ? 'return plan' : 'stock without return plan: general sentence') . ')');
 $pruefe(str_contains($html, 'Bleibt, wie es ist: noch nicht abgeschlossen'), 'mixed — the open order «Bleibt, wie es ist: noch nicht abgeschlossen …»');
 
 wp_set_current_user(0);
