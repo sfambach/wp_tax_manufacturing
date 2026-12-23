@@ -91,6 +91,8 @@ final class Plugin
 
         // Stefan 04.12.2026: a build order's steps over MCP (OrderAbility), the same service as the page's buttons.
         add_action('wp_abilities_api_init', static fn () => (new OrderAbility())->register());
+        // Stage 1.4: bought kits marked as art «Kit» (dry run first).
+        add_action('wp_abilities_api_init', static fn () => (new KitAbility())->register());
 
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
         // Stefan 05.12.: before the stock module's catch-all «Datensatz» page (D-1666), so a plan never leaves Fertigung.

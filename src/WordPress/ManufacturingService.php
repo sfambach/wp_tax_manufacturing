@@ -3676,8 +3676,13 @@ final class ManufacturingService
         $record   = $this->modelRecords([$thing]);
         $revision = (int) ($record->first($thing, $s->field('assembled_revision')) ?? 0);
 
-        if ($revision <= 0 || (int) ($record->first($thing, $s->field('assembled_art')) ?? 0) !== (int) $s->value('art_kit')) {
+        if ((int) ($record->first($thing, $s->field('assembled_art')) ?? 0) !== (int) $s->value('art_kit')) {
             return null;
+        }
+
+        // A bought kit marked «Kit» without a revision: a kit whose content is still missing (Stefan 23.12.).
+        if ($revision <= 0) {
+            return ['revision' => 0, 'content' => []];
         }
 
         $content = [];
@@ -3694,6 +3699,47 @@ final class ManufacturingService
         }
 
         return ['revision' => $revision, 'content' => $content];
+    }
+
+    /**
+     * Stage 1.4, Frage 5 (Stefan 23.12.: bought kits are kits too): marks materials as art «Kit» — what was asked, its label and
+     * art now, and, with `$dryRun` false, one act setting the art. A material of a revision is left out (its art is the
+     * manufacturing's). Way back: undo the act.
+     *
+     * @param list<int> $things
+     * @return array{rows: list<array{thing: int, label: string, kit: bool, skipped: string}>, act?: int|null}
+     */
+    public function markKits(array $things, bool $dryRun = true): array
+    {
+        $s = $this->structure();
+
+        if (! $this->canKit()) {
+            throw ManufacturingError::notConfigured('assembled_art');
+        }
+
+        $things  = array_values(array_unique(array_filter(array_map('intval', $things))));
+        $records = $this->modelRecords($things);
+        $labels  = $this->labelsOf($things);
+        $kit     = (string) $s->value('art_kit');
+        $rows    = [];
+        $changes = [];
+
+        foreach ($things as $thing) {
+            $is       = (string) ($records->first($thing, $s->field('assembled_art')) ?? '') === $kit;
+            $revision = $s->hasField('assembled_revision') ? (int) ($records->first($thing, $s->field('assembled_revision')) ?? 0) : 0;
+            $skipped  = ! $records->has($thing) ? 'unknown' : ($revision > 0 ? 'has_revision' : ($is ? 'already_kit' : ''));
+            $rows[]   = ['thing' => $thing, 'label' => (string) ($labels[$thing] ?? '#' . $thing), 'kit' => $is, 'skipped' => $skipped];
+
+            if ($skipped === '') {
+                $changes[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $s->field('assembled_art') => ['values' => [$kit]]]];
+            }
+        }
+
+        if ($dryRun || $changes === []) {
+            return ['rows' => $rows];
+        }
+
+        return ['rows' => $rows, 'act' => $this->modelWrite($changes)['act'] ?? null];
     }
 
     /**
