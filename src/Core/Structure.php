@@ -89,7 +89,7 @@ final class Structure
         'project_posts', 'project_links', 'medium_address', 'medium_label'];
 
     /** D-954: the «Best.» values that matter here — «optional» may be left out, «nein» is never needed. */
-    private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed', 'method_hand', 'method_reflow'];
+    private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed', 'method_hand', 'method_reflow', 'method_none'];
 
     /**
      * @param array<string, int> $nodes

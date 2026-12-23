@@ -24,6 +24,7 @@ final class FittingMethodTest extends TestCase
     {
         self::assertSame('hand', FittingMethod::of('hand', ['SOIC-8']));
         self::assertSame('reflow', FittingMethod::of('', ['SOIC-8']));
+        self::assertSame('none', FittingMethod::of('none', ['SOIC-8']));
         self::assertSame(['b', 'a', 'c'], array_column(FittingMethod::sort([['id' => 'a', 'method' => 'hand'], ['id' => 'b', 'method' => 'reflow'], ['id' => 'c', 'method' => 'hand']]), 'id'));
     }
 }

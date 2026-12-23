@@ -4117,6 +4117,7 @@ final class ManufacturingService
                 $stored[$position] = match (true) {
                     $s->hasValue('method_reflow') && $value === (string) $s->value('method_reflow') => FittingMethod::REFLOW,
                     $s->hasValue('method_hand') && $value === (string) $s->value('method_hand')     => FittingMethod::HAND,
+                    $s->hasValue('method_none') && $value === (string) $s->value('method_none')     => FittingMethod::NONE,
                     default                                                                         => '',
                 };
             }
@@ -4244,7 +4245,9 @@ final class ManufacturingService
                     'cut'     => $strips > 0.0 ? $piece : 0,
                     // Stefan 06.12.: the solder joints of the line — its pins, else the part's «Polzahl», else 2 per piece.
                     'joints'  => Demand::joints($counts[$position] ?? 1.0, $piece, $partPins[$partOf[$position]] ?? 0),
-                    'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
+                    // Stage 1.4, Frage 6: «Bestückart: nicht bestücken» is «Best.: nein».
+                    'fitting' => $s->hasField('position_method') && $s->hasValue('method_none') && (string) $positions->first($position, $s->field('position_method')) === (string) $s->value('method_none')
+                        ? 'no' : ($s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : ''),
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
                     'demands' => $demands[$position] ?? [],

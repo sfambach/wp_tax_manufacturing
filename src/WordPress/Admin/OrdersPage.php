@@ -1757,7 +1757,7 @@ final class OrdersPage
         $methods = $this->service->fittingMethodsOf(array_column($positions, 'id'), array_column($positions, 'thing', 'id'));
         $board   = array_values(array_filter($rows, static fn (array $row): bool => $row['position'] === 0));
         $rows    = [...$board, ...\TaxmodManufacturing\Core\FittingMethod::sort(array_map(static fn (array $row): array => $row + ['method' => $methods[$row['position']] ?? ''], array_values(array_filter($rows, static fn (array $row): bool => $row['position'] !== 0))))];
-        $method  = [\TaxmodManufacturing\Core\FittingMethod::HAND => __('by hand', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\FittingMethod::REFLOW => __('reflow', 'taxmod-manufacturing')];
+        $method  = [\TaxmodManufacturing\Core\FittingMethod::HAND => __('by hand', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\FittingMethod::REFLOW => __('reflow', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\FittingMethod::NONE => __('not fitted', 'taxmod-manufacturing')];
 
         foreach ($rows as $row) {
             $position = (string) $row['position'];

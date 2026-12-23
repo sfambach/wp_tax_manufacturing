@@ -12,6 +12,9 @@ final class FittingMethod
     public const HAND   = 'hand';
     public const REFLOW = 'reflow';
 
+    /** «nicht bestücken»: the position is left off the board — the same as «Best.: nein» (D-954). */
+    public const NONE   = 'none';
+
     /** Package names of surface-mounted parts, read as whole words. */
     private const SMD = '/\b(smd|smt|0201|0402|0603|0805|1206|1210|2512|sot-?\d*|soic|sop|ssop|tssop|msop|qfn|dfn|qfp|lqfp|tqfp|sod-?\d*|melf|bga|plcc|to-?252|to-?263|dpak|d2pak)\b/i';
 
@@ -30,7 +33,7 @@ final class FittingMethod
     /** The stored value wins; without one, the preset. */
     public static function of(string $stored, array $words): string
     {
-        return in_array($stored, [self::HAND, self::REFLOW], true) ? $stored : self::preset($words);
+        return in_array($stored, [self::HAND, self::REFLOW, self::NONE], true) ? $stored : self::preset($words);
     }
 
     /**
