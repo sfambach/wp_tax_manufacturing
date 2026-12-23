@@ -106,6 +106,8 @@ final class OrderActions
                 $back['msg'] = $refused === [] ? 'reopened' : 'reopen_refused';
             } elseif ($action === OrdersPage::BULK_BACK_TEST || $action === OrdersPage::BULK_BACK_BUILD) {
                 $back['msg'] = $this->backBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
+            } elseif ($action === OrdersPage::BULK_EMPTY) {
+                $back['msg'] = $this->emptyBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_FINISH_ALL) {
                 $back['msg'] = $this->finishAllBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_FIT_FINISH) {
@@ -1484,6 +1486,66 @@ final class OrderActions
         $back['auftrag'] = $order;
 
         return 'cleared';
+    }
+
+    /**
+     * Matrix 1.0 no. 9: the row's «Empty the container» for every ticked order, as {@see self::clear()} does it for one — what
+     * is left goes back to its place, one transfer per container, each with its Storno in the order's log. An order that cannot
+     * (not ended, no container, nothing left, the stock refuses) stays and is named with its reason; the others stand.
+     *
+     * @param list<int>                 $selected
+     * @param array<string, string|int> $back
+     */
+    private function emptyBulk(array $selected, string $today, array &$back): string
+    {
+        $ticked = array_values(array_filter($this->service->derived($this->service->orders()), static fn (BuildOrder $o): bool => in_array($o->id, $selected, true)));
+
+        if ($ticked === []) {
+            return 'nothing_picked';
+        }
+
+        // Stage 1.2 (coordinator 22.12.): first a window shows each part with its target place; only its «Empty» books.
+        if (sanitize_key((string) ($_POST['confirmed'] ?? '')) !== '1') {
+            $back['leeren'] = implode(',', array_map(static fn (BuildOrder $o): int => $o->id, $ticked));
+
+            return 'empty_preview';
+        }
+
+        // CD-7: what lies in every ticked container, one read for all.
+        $present = $this->service->presentInEach(array_values(array_filter(array_map(static fn (BuildOrder $o): int => (int) $o->box, $ticked))));
+        [$boxes, $refused] = \TaxmodManufacturing\Core\Emptying::sort($ticked, $present);
+        $stock  = '';
+
+        $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($boxes, $today, &$refused, &$stock): void {
+            foreach ($boxes as $orders) {
+                try {
+                    // A container shared by several ticked orders goes back once, named after its first order.
+                    $this->service->clearBox($orders[0], $today);
+                } catch (ManufacturingError $error) {
+                    $stock = $stock !== '' ? $stock : $this->page->message($error);
+
+                    foreach ($orders as $order) {
+                        $refused[$order] = \TaxmodManufacturing\Core\Emptying::REFUSED;
+                    }
+                }
+            }
+        })['act'];
+
+        if ($act !== null) {
+            $back['act'] = $act;
+        }
+
+        if ($refused === []) {
+            return 'emptied_bulk';
+        }
+
+        $back['why'] = \TaxmodManufacturing\Core\Emptying::encode($refused);
+
+        if ($stock !== '') {
+            $back['stock'] = rawurlencode($stock);
+        }
+
+        return count($refused) < count($ticked) ? 'emptied_some' : 'emptied_none';
     }
 
     /**

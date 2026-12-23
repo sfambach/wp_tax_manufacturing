@@ -1247,6 +1247,28 @@ final class ManufacturingService
         }
     }
 
+    /** Stage 1.2: the stock's read-only plan of {@see self::clearBox()}. */
+    public const RETURN_PLAN_FILTER = 'taxmod_stock_return_plan';
+
+    /**
+     * What «Empty the container» of this order would move — each part with quantity and target place, nothing booked; null where
+     * the stock offers no plan yet (then the window names only the orders).
+     *
+     * @return list<array{lot: int, name: string, quantity: float, from: string, to: string}>|null
+     */
+    public function returnPlan(int $order): ?array
+    {
+        $built = $this->order($order);
+
+        if ($built->box === null || ! has_filter(self::RETURN_PLAN_FILTER)) {
+            return null;
+        }
+
+        $plan = apply_filters(self::RETURN_PLAN_FILTER, null, ['box' => $built->box, 'reference' => $order]);
+
+        return is_array($plan) ? array_values($plan) : null;
+    }
+
     /** D-1302: parts lost while building go out of the box as Verbrauch › Defekt/Ausschuss (D-1297); the stock module books it. */
     public const SCRAP_FILTER = 'taxmod_stock_book_scrap';
 
