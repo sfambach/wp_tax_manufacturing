@@ -3892,6 +3892,24 @@ final class ManufacturingService
         $this->modelWrite((new OrderChanges($this->structure()))->setBox($this->order($order), $box));
     }
 
+    /** Stage 2.0 item 62: the first picture of a board revision as a URL, '' without one (media id or address). */
+    public function revisionImage(int $revision): string
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('images')) {
+            return '';
+        }
+
+        try {
+            $first = (string) ($this->table('board_revision')->all($revision, $s->field('images'))[0] ?? '');
+        } catch (ManufacturingError) {
+            return '';
+        }
+
+        return ctype_digit($first) ? (string) wp_get_attachment_image_url((int) $first, 'large') : (wp_http_validate_url($first) ? $first : '');
+    }
+
     /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */
     public const WORKPLACES_FILTER = 'taxmod_stock_places_with_function';
 

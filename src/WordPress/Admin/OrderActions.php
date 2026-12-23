@@ -178,6 +178,7 @@ final class OrderActions
                 $back['msg'] = match ($do) {
                     'create'   => $this->create($back),
                     'box'      => $this->box($order, $back),
+                    'fit_one'  => $this->fitOne($order, $today, $back),
                     'head'     => $this->head($order, $today, $back),
                     'readd'    => $this->readd($order, $today, $back),
                     'back'     => $this->stepBack($order, $back),
@@ -431,6 +432,32 @@ final class OrderActions
 
             $this->service->updateAssembly($order, $assembly, $fitted, $unused, null, null, $note, $today);
         }
+    }
+
+    /**
+     * Stage 2.0 item 62: the step-by-step fitting saves one position's count; the others and what is left out stay as stored.
+     * Back to the next step.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function fitOne(int $order, string $today, array &$back): string
+    {
+        $assembly = absint($_POST['assembly'] ?? 0);
+        $position = absint($_POST['position'] ?? 0);
+        $typed    = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['pieces'] ?? ''))));
+
+        $back['auftrag']           = $order;
+        $back[OrdersPage::FIT_STEP] = $assembly;
+        $back['schritt']           = absint($_POST['schritt'] ?? 0);
+
+        if ($typed === null || $position === 0) {
+            return 'fit_one_empty';
+        }
+
+        $part = $this->service->order($order)->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
+        $this->service->updateAssembly($order, $assembly, [$position => max(0.0, (float) $typed)], $part->unused, null, null, null, $today);
+
+        return 'fitted_one';
     }
 
     /**

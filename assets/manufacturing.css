@@ -80,3 +80,12 @@
 .taxmod-mf-box-new .taxmod-chooser > .taxmod-dialog-open {
 	display: none;
 }
+
+/* Stage 2.0 item 62: step-by-step fitting, large enough for a phone at the bench. */
+.taxmod-mf-fitstep { max-width: 40rem; }
+.taxmod-mf-fitstep-count { color: #646970; }
+.taxmod-mf-fitstep-ref { font-size: 2.5rem; font-weight: 600; line-height: 1.2; margin: 0.25em 0; }
+.taxmod-mf-fitstep-part { font-size: 1.4rem; }
+.taxmod-mf-fitstep-pieces input[type="number"] { font-size: 1.4rem; width: 8rem; }
+.taxmod-mf-fitstep-buttons .button { min-height: 44px; font-size: 1.1rem; margin-bottom: 0.5em; }
+.taxmod-mf-fitstep-board { display: block; max-width: 100%; height: auto; margin-top: 1em; }
