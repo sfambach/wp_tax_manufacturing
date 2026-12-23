@@ -1752,6 +1752,12 @@ final class OrdersPage
         // e2e 13.12.: the bare board (position 0) stays the first row.
         $rows   = AssemblyOrder::sort($rows, static fn (array $row): int => (int) $row['thing'],
             ...[...$this->service->assemblyOrder(array_map(static fn (array $row): int => (int) $row['thing'], $rows)), array_values(array_map(static fn (array $row): int => (int) $row['thing'], array_filter($rows, static fn (array $row): bool => $row['position'] === 0)))]);
+        // Stage 1.4, Frage 6 (Stefan 23.12. «Ja, je Position»): reflow first, then by hand — the board stays first; each kept in
+        // the order above. The method stands under the designators.
+        $methods = $this->service->fittingMethodsOf(array_column($positions, 'id'), array_column($positions, 'thing', 'id'));
+        $board   = array_values(array_filter($rows, static fn (array $row): bool => $row['position'] === 0));
+        $rows    = [...$board, ...\TaxmodManufacturing\Core\FittingMethod::sort(array_map(static fn (array $row): array => $row + ['method' => $methods[$row['position']] ?? ''], array_values(array_filter($rows, static fn (array $row): bool => $row['position'] !== 0))))];
+        $method  = [\TaxmodManufacturing\Core\FittingMethod::HAND => __('by hand', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\FittingMethod::REFLOW => __('reflow', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\FittingMethod::NONE => __('not fitted', 'taxmod-manufacturing')];
 
         foreach ($rows as $row) {
             $position = (string) $row['position'];
@@ -1766,7 +1772,8 @@ final class OrdersPage
             $tick     = $row['position'] === 0 || $closed ? '' : ListPage::field(InputKind::Tick, 'selected[]', $position, ['form' => $bulk, 'label' => __('Select', 'taxmod-manufacturing')]);
             $cells    = [
                 $tick,
-                esc_html($row['position'] === 0 ? __('Board', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '')),
+                esc_html($row['position'] === 0 ? __('Board', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? ''))
+                    . (($row['method'] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($method[$row['method']] ?? '') . '</span>'),
                 $this->part($row['thing'], $labels, $order),
                 implode(', ', array_map(fn (int $place): string => $this->placeLink($place, $labels[$place] ?? '#' . $place), $where[$row['thing']] ?? [])) ?: '—',
                 esc_html($count($row['needed'])),

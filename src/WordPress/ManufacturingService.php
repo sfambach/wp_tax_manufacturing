@@ -11,6 +11,7 @@ use TaxmodManufacturing\Core\BuildOrders;
 use TaxmodManufacturing\Core\Variants;
 use TaxmodManufacturing\Core\Costing;
 use TaxmodManufacturing\Core\Demand;
+use TaxmodManufacturing\Core\FittingMethod;
 use TaxmodManufacturing\Core\Findings;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\OrderChanges;
@@ -4134,6 +4135,94 @@ final class ManufacturingService
         return array_map(static fn (array $lines): array => array_column($lines, 'arts', 'id'), $this->packingLines());
     }
 
+    /**
+     * Stage 1.4, Frage 6: how each position is fitted — its own field «Bestückart» where the model has it and it is set, else
+     * the preset from the material's name and its nodes (SMD → reflow, else by hand). Read once per request.
+     *
+     * @param list<int>      $positions
+     * @param array<int, int> $things position → its material
+     * @return array<int, string> position → 'hand'|'reflow'
+     */
+    public function fittingMethodsOf(array $positions, array $things): array
+    {
+        $s      = $this->structure();
+        $stored = [];
+
+        if ($positions !== [] && $s->hasField('position_method')) {
+            $table = $this->table('bom_position');
+
+            foreach ($positions as $position) {
+                $value = (string) ($table->first($position, $s->field('position_method')) ?? '');
+                $stored[$position] = match (true) {
+                    $s->hasValue('method_reflow') && $value === (string) $s->value('method_reflow') => FittingMethod::REFLOW,
+                    $s->hasValue('method_hand') && $value === (string) $s->value('method_hand')     => FittingMethod::HAND,
+                    $s->hasValue('method_none') && $value === (string) $s->value('method_none')     => FittingMethod::NONE,
+                    default                                                                         => '',
+                };
+            }
+        }
+
+        $words = $this->materialWords(array_values(array_unique(array_filter($things))));
+        $out   = [];
+
+        foreach ($positions as $position) {
+            $out[$position] = FittingMethod::of($stored[$position] ?? '', $words[$things[$position] ?? 0] ?? []);
+        }
+
+        return $out;
+    }
+
+    /** @var array<string, array<int, list<string>>> */
+    private static array $words = [];
+
+    /**
+     * A material's name with the names of its node and every node above it, for {@see FittingMethod::preset()}.
+     *
+     * @param list<int> $things
+     * @return array<int, list<string>>
+     */
+    private function materialWords(array $things): array
+    {
+        if ($things === [] || ! method_exists(ModelDoor::class, 'roles')) {
+            return [];
+        }
+
+        $key = ModelDoor::writes() . ':' . implode(',', $things);
+
+        if (isset(self::$words[$key])) {
+            return self::$words[$key];
+        }
+
+        $door   = ModelDoor::shared();
+        $names  = [];
+        $parent = [];
+        $roots  = class_exists(\TaxmodStock\WordPress\StockService::class) && method_exists(\TaxmodStock\WordPress\StockService::class, 'materialRoots')
+            ? $this->stock()->materialRoots() : array_filter([(int) (ModelDoor::roles()->find('nodes', 'material_root') ?? 0)]);
+
+        foreach ($roots as $root) {
+            foreach ($door->tree((int) $root) as $at => $row) {
+                $parent[(int) $at] = (int) $row['parent'];
+                $names[(int) $at]  = (string) $row['name'];
+            }
+        }
+
+        $nodes  = $door->nodesOf($things);
+        $labels = $this->labelsOf($things);
+        $out    = [];
+
+        foreach ($things as $thing) {
+            $words = [(string) ($labels[$thing] ?? '')];
+
+            for ($at = (int) ($nodes[$thing] ?? 0), $i = 0; $at > 0 && $i < 32; $at = $parent[$at] ?? 0, $i++) {
+                $words[] = $names[$at] ?? '';
+            }
+
+            $out[$thing] = array_values(array_filter($words));
+        }
+
+        return self::$words[$key] = $out;
+    }
+
     /** @return list<int> the positions of a revision's parts list, in their order */
     public function positionsOf(int $revision): array
     {
@@ -4195,7 +4284,9 @@ final class ManufacturingService
                     'cut'     => $strips > 0.0 ? $piece : 0,
                     // Stefan 06.12.: the solder joints of the line — its pins, else the part's «Polzahl», else 2 per piece.
                     'joints'  => Demand::joints($counts[$position] ?? 1.0, $piece, $partPins[$partOf[$position]] ?? 0),
-                    'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
+                    // Stage 1.4, Frage 6: «Bestückart: nicht bestücken» is «Best.: nein».
+                    'fitting' => $s->hasField('position_method') && $s->hasValue('method_none') && (string) $positions->first($position, $s->field('position_method')) === (string) $s->value('method_none')
+                        ? 'no' : ($s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : ''),
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
                     'demands' => $demands[$position] ?? [],

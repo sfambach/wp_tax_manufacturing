@@ -6,6 +6,9 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'by hand' => 'von Hand',
+        'reflow' => 'Reflow',
+        'not fitted' => 'nicht bestücken',
         'Project boxes' => 'Projektboxen',
         'No project box yet.' => 'Noch keine Projektbox.',
         '#%s is not a project.'                                                          => '#%s ist kein Projekt.',
