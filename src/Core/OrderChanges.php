@@ -18,8 +18,39 @@ namespace TaxmodManufacturing\Core;
  */
 final class OrderChanges
 {
-    public function __construct(private readonly Structure $s)
+    /**
+     * @param array{number: int, unit: int, piece: int}|null $amount N21 (2.0): «Menge» of a fitting as a unit value — its number
+     *        field, unit field and the unit «Stück»; null while the field holds plain numbers
+     */
+    public function __construct(private readonly Structure $s, private readonly ?array $amount = null)
     {
+    }
+
+    /**
+     * N21: what a fitting's «Menge» gets written — the number itself, or after the act the part the fitting holds (key «0»):
+     * its number, and for a new fitting the unit «Stück» (the unit value's default where none is known).
+     *
+     * @return string|array<string, array<string, string>>
+     */
+    private function pieces(string $value, bool $new): string|array
+    {
+        if ($this->amount === null) {
+            return $value;
+        }
+
+        $part = [(string) $this->amount['number'] => $value];
+
+        if ($new && $this->amount['unit'] > 0 && $this->amount['piece'] > 0) {
+            $part[(string) $this->amount['unit']] = (string) $this->amount['piece'];
+        }
+
+        return ['0' => $part];
+    }
+
+    /** D-1763: a part count as stored — «2», «1.5»; no trailing zeros. */
+    public static function decimalOf(float $n): string
+    {
+        return self::decimal($n);
     }
 
     /**
@@ -169,10 +200,10 @@ final class OrderChanges
 
             if ($existing !== null) {
                 if (abs($existing['pieces'] - $pieces) > 1e-9) {
-                    $changes[] = ['op' => 'set_values', 'record' => (string) $existing['part'], 'values' => [(string) $s->field('fitting_pieces') => $value]];
+                    $changes[] = ['op' => 'set_values', 'record' => (string) $existing['part'], 'values' => [(string) $s->field('fitting_pieces') => $this->pieces($value, false)]];
                 }
             } elseif ($pieces > 0.0) {
-                $added['f' . $position] = [(string) $s->field('fitting_position') => (string) $position, (string) $s->field('fitting_pieces') => $value];
+                $added['f' . $position] = [(string) $s->field('fitting_position') => (string) $position, (string) $s->field('fitting_pieces') => $this->pieces($value, true)];
             }
         }
 
@@ -548,7 +579,7 @@ final class OrderChanges
                 $each = (float) ($per[$position] ?? 1.0);
 
                 if ($fitted['pieces'] > 0.0 && abs($each - 1.0) > 1e-9) {
-                    $changes[] = ['op' => 'set_values', 'record' => (string) $fitted['part'], 'values' => [$field => self::decimal($fitted['pieces'] * $each)]];
+                    $changes[] = ['op' => 'set_values', 'record' => (string) $fitted['part'], 'values' => [$field => $this->pieces(self::decimal($fitted['pieces'] * $each), false)]];
                 }
             }
         }

@@ -73,7 +73,7 @@ if ($found === null) {
 $fitted = static fn (): float => (new ManufacturingService())->order($order)->assembly($found['part'])->fittedPieces($found['position']);
 
 // The old value as 0.0.225 stored it: 2 boards — written straight through the model, as the old code did.
-(new ModelDoor())->write((new \TaxmodManufacturing\Core\OrderChanges($service->structure()))->updateAssembly($built, $part->id, [$found['position'] => 2.0], [], array_column($list, 'id'), [], null, null, null, $today, [$found['position'] => $found['count']]));
+(new ModelDoor())->write($service->orderChanges()->updateAssembly($built, $part->id, [$found['position'] => 2.0], [], array_column($list, 'id'), [], null, null, null, $today, [$found['position'] => $found['count']]));
 $pruefe(abs($fitted() - 2.0) < 1e-9, 'the old value stands: 2');
 
 $before = get_option(ManufacturingService::PIECES_OPTION, '');

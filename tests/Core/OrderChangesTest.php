@@ -152,6 +152,17 @@ final class OrderChangesTest extends TestCase
         self::assertSame([['op' => 'set_values', 'record' => '800', 'values' => ['36' => '1']]], $changes);
     }
 
+    /** N21 (2.0): after the act «Menge» of a fitting is a unit value — the part «0» gets the number, a new one also «Stück». */
+    public function testCountsAreWrittenAsUnitValuePartsAfterTheAct(): void
+    {
+        $amount  = ['number' => 4234, 'unit' => 4236, 'piece' => 4062];
+        $added   = (new OrderChanges($this->s(), $amount))->updateAssembly($this->order('41', [[[], 0]]), 600, [700 => 2], [], [700], [], null, null, null, '2026-11-04');
+        $changed = (new OrderChanges($this->s(), $amount))->updateAssembly($this->order('41', [[[700 => 2], 0]]), 600, [700 => 1], [], [700], [], null, null, null, '2026-11-04');
+
+        self::assertSame(['34' => ['f700' => ['35' => '700', '36' => ['0' => ['4234' => '2', '4236' => '4062']]]]], $added[0]['values']);
+        self::assertSame([['op' => 'set_values', 'record' => '800', 'values' => ['36' => ['0' => ['4234' => '1']]]]], $changed);
+    }
+
     public function testASaveThatChangesNothingWritesNothing(): void
     {
         $changes = (new OrderChanges($this->s()))->updateAssembly($this->order('41', [[[], 0]]), 600, [], [], [700, 701], [], null, null, null, '2026-11-04');
