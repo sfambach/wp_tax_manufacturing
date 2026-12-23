@@ -218,7 +218,12 @@ final class OrdersPage
 
     private function content(): string
     {
-        $html = $this->notice();
+        // 2.0 item 6: what a bulk action left behind, each order with its reason, as the modeller's error log.
+        $html = $this->notice() . BulkReport::take(function (int $id): array {
+            $order = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => $o->id === $id))[0] ?? null;
+
+            return $order === null ? ['label' => '#' . $id, 'url' => ''] : ['label' => $order->label, 'url' => $this->orderUrl($order)];
+        });
 
         $missing = $this->service->structure()->missing();
 

@@ -94,13 +94,14 @@ final class OrderActions
                 foreach (array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))) as $order) {
                     try {
                         $this->service->setStep($order, 'reopen', $today);
-                    } catch (ManufacturingError) {
-                        $refused[] = $order;
+                    } catch (ManufacturingError $error) {
+                        $refused[$order] = $this->page->message($error);
                     }
                 }
 
                 if ($refused !== []) {
-                    $back['short'] = implode(',', $refused);
+                    $back['short'] = implode(',', array_keys($refused));
+                    BulkReport::remember(__('Resume: not everything was taken up again', 'taxmod-manufacturing'), $refused);
                 }
 
                 $back['msg'] = $refused === [] ? 'reopened' : 'reopen_refused';
@@ -1362,6 +1363,10 @@ final class OrderActions
         }
 
         $back['short'] = implode(',', array_map(static fn (BuildOrder $o): int => $o->id, $short));
+        BulkReport::remember(__('Next step: not every order moved', 'taxmod-manufacturing'), array_combine(
+            array_map(static fn (BuildOrder $o): int => $o->id, $short),
+            array_map(static fn (BuildOrder $o): string => $o->box === null ? __('No container chosen yet.', 'taxmod-manufacturing') : __('Parts are missing in the container.', 'taxmod-manufacturing'), $short)
+        ));
 
         return $action === OrdersPage::BULK_BACK ? 'stepped_back_fitted' : 'stepped_short';
     }
@@ -1389,8 +1394,8 @@ final class OrderActions
 
                 try {
                     $action === OrdersPage::BULK_BACK_TEST ? $this->service->backToTest($order->id, $today) : $this->service->backToBuild($order->id, $today);
-                } catch (ManufacturingError) {
-                    $refused[] = $order->id;
+                } catch (ManufacturingError $error) {
+                    $refused[$order->id] = $this->page->message($error);
                 }
             }
         })['act'];
@@ -1400,7 +1405,8 @@ final class OrderActions
         }
 
         if ($refused !== []) {
-            $back['short'] = implode(',', $refused);
+            $back['short'] = implode(',', array_keys($refused));
+            BulkReport::remember(__('Back: not every order moved', 'taxmod-manufacturing'), $refused);
 
             return 'back_refused';
         }
@@ -1434,7 +1440,7 @@ final class OrderActions
         $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($chosen, $today, $minutes, &$refused): void {
             foreach ($chosen as $order) {
                 if ($order->kit) {
-                    $refused[] = $order->id;
+                    $refused[$order->id] = __('A kit is packed, not fitted: put it into test by its own page.', 'taxmod-manufacturing');
                     continue;
                 }
 
@@ -1442,8 +1448,8 @@ final class OrderActions
 
                 try {
                     $this->service->fitAllAndFinish($order->id, $boards, $today, [], $minutes);
-                } catch (ManufacturingError) {
-                    $refused[] = $order->id;
+                } catch (ManufacturingError $error) {
+                    $refused[$order->id] = $this->page->message($error);
                 }
             }
         })['act'];
@@ -1453,7 +1459,8 @@ final class OrderActions
         }
 
         if ($refused !== []) {
-            $back['short'] = implode(',', $refused);
+            $back['short'] = implode(',', array_keys($refused));
+            BulkReport::remember(__('Fit and finish: not every order went into test', 'taxmod-manufacturing'), $refused);
 
             return 'fit_finish_refused';
         }
@@ -1484,8 +1491,8 @@ final class OrderActions
             foreach ($chosen as $order) {
                 try {
                     $this->service->finishAll($order->id, $today, $minutes);
-                } catch (ManufacturingError) {
-                    $refused[] = $order->id;
+                } catch (ManufacturingError $error) {
+                    $refused[$order->id] = $this->page->message($error);
                 }
             }
         })['act'];
@@ -1495,7 +1502,8 @@ final class OrderActions
         }
 
         if ($refused !== []) {
-            $back['short'] = implode(',', $refused);
+            $back['short'] = implode(',', array_keys($refused));
+            BulkReport::remember(__('Finish all: not every order was finished', 'taxmod-manufacturing'), $refused);
 
             return 'finish_all_refused';
         }
@@ -1583,8 +1591,8 @@ final class OrderActions
                 if ($act !== null) {
                     $back['act'] = $act;
                 }
-            } catch (ManufacturingError) {
-                $short[] = $order;
+            } catch (ManufacturingError $error) {
+                $short[$order] = $this->page->message($error);
             }
         }
 
@@ -1592,7 +1600,8 @@ final class OrderActions
             return 'deleted';
         }
 
-        $back['short'] = implode(',', $short);
+        $back['short'] = implode(',', array_keys($short));
+        BulkReport::remember(__('Delete: not every order was deleted', 'taxmod-manufacturing'), $short);
 
         return 'delete_refused';
     }
