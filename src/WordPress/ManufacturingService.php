@@ -239,6 +239,8 @@ final class ManufacturingService
     /** Filter of the stock module that books a build's consumption (D-1146); without it nothing is booked. */
     public const BOOK_FILTER = 'taxmod_stock_book_build';
     public const PLACES_FILTER = 'taxmod_stock_places_of';
+    /** Stefan 23.12.: blocked lots (untested) at those places, shown with their reason, never offered (stock 1.0.2). */
+    public const BLOCKED_PLACES_FILTER = 'taxmod_stock_blocked_places_of';
     public const OUTPUT_FILTER = 'taxmod_stock_book_output';
     public const TEST_PLACE_FILTER = 'taxmod_stock_test_place';
     public const CREATE_THING_FILTER = 'taxmod_stock_create_thing';
@@ -710,6 +712,43 @@ final class ManufacturingService
         }
 
         return $places;
+    }
+
+    /**
+     * Stefan 23.12. «einer der Posten gesperrt ist, aber … steht da frei»: what lies at the places outside the box in blocked
+     * lots (D-1342), with the stock module's reason — shown under the line, never offered. Empty with a stock without it.
+     *
+     * @param list<int> $things
+     * @return array<int, array<int, list<array{lot: int, quantity: float, reason: string}>>> thing → place → blocked lots
+     */
+    public function blockedPlacesOf(array $things, int $box): array
+    {
+        if ($things === [] || ! has_filter(self::BLOCKED_PLACES_FILTER)) {
+            return [];
+        }
+
+        $answer = apply_filters(self::BLOCKED_PLACES_FILTER, null, ['things' => $things, 'except' => $box]);
+        $out    = [];
+
+        foreach (is_array($answer) ? $answer : [] as $thing => $at) {
+            foreach (is_array($at) ? $at : [] as $place => $lots) {
+                foreach (is_array($lots) ? $lots : [] as $lot) {
+                    if (is_array($lot) && (int) ($lot['lot'] ?? 0) > 0 && (float) ($lot['quantity'] ?? 0) > 0.0) {
+                        $out[(int) $thing][(int) $place][] = ['lot' => (int) $lot['lot'], 'quantity' => (float) $lot['quantity'], 'reason' => (string) ($lot['reason'] ?? 'test')];
+                    }
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** The stock module's «Test» list, where a blocked lot gets its result (D-1342); null without the stock module. */
+    public function testListUrl(): ?string
+    {
+        $page = \TaxmodStock\WordPress\Admin\InboundPage::class;
+
+        return class_exists($page) ? add_query_arg(['page' => $page::PAGE, 'tab' => 'test'], admin_url('admin.php')) : null;
     }
 
     /** D-1301: reservations with the order as subject (D-1083), and «Box leer räumen». */

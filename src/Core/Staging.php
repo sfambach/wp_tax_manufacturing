@@ -44,9 +44,11 @@ final class Staging
      * @param list<array{line: int, thing: int, quantity: float, places: array<int, float>, position: int}> $reservations
      * @param array<int, array<int, float>> $places thing → place → pieces, the box left out
      * @param list<int> $foreign the boxes of other projects (D-1601): taken from only by booking over, never reserved there
-     * @return list<array{thing: int, needed: float, box: float, reserved: float, missing: float, sources: list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int}>}>
+     * @param array<int, array<int, list<array{lot: int, quantity: float, reason: string}>>> $blocked thing → place → blocked lots:
+     *        Stefan 23.12. — listed as «blocked» under the line while something is missing, covering nothing, offering nothing
+     * @return list<array{thing: int, needed: float, box: float, reserved: float, missing: float, sources: list<array{kind: string, thing: int, place: ?int, there: float, quantity: float, line: int, position: int, lots?: list<array{lot: int, quantity: float, reason: string}>}>}>
      */
-    public static function lines(array $demand, array $box, array $reservations, array $places, ?int $boxId, array $foreign = []): array
+    public static function lines(array $demand, array $box, array $reservations, array $places, ?int $boxId, array $foreign = [], array $blocked = []): array
     {
         $needed  = [];
         $missing = [];
@@ -103,6 +105,17 @@ final class Staging
 
                 $left     -= min(max($left, 0.0), $there);
                 $sources[] = $source;
+            }
+
+            // Stefan 23.12. «einer der Posten gesperrt ist, aber … steht da frei»: a blocked lot is no source; it is named with its
+            // reason so the line says why its stock does not count, and what it needs (a test result) before it can be taken.
+            foreach ($offer > 1e-9 ? ($blocked[$thing] ?? []) : [] as $place => $lots) {
+                if (in_array((int) $place, $foreign, true) || $lots === []) {
+                    continue;
+                }
+
+                $sources[] = ['kind' => 'blocked', 'thing' => $thing, 'place' => (int) $place, 'there' => array_sum(array_column($lots, 'quantity')), 'quantity' => 0.0,
+                    'line' => 0, 'position' => 0, 'lots' => $lots];
             }
 
             if ($left > 1e-9) {
