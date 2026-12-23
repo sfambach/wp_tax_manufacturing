@@ -46,6 +46,9 @@ final class Plugin
     /** Stock questions: `apply_filters(USAGE_FILTER, null, ['things' => [ids]])` → material → where the projects' parts lists use it. */
     public const USAGE_FILTER = 'taxmod_manufacturing_usage_of';
 
+    /** N25: `apply_filters(BOARDS_NAMED_FILTER, null, ['title' => line])` → the bare boards of the revisions an order line names. */
+    public const BOARDS_NAMED_FILTER = 'taxmod_mf_boards_named';
+
     public function bootWhenModellerIsThere(): void
     {
         // The one door into the model (D-1186), its bracket for one act over several bookings (D-1419) and the shared page blocks button/iconButton/money (D-1500, 0.2.172). D-1501: fields through ListPage::field, 0.2.175.
@@ -172,6 +175,10 @@ final class Plugin
         // Stefan 19.12.2026 (stock questions): the stock asks where the projects' parts lists use a material.
         add_filter(self::USAGE_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
             : (new ManufacturingService())->usageOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['things'] ?? []) : []))))), 10, 2);
+
+        // N25 (2.0, assumption): the stock proposes the bare board of the revision a JLCPCB line names — proposal only.
+        add_filter(self::BOARDS_NAMED_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
+            : (new ManufacturingService())->boardsNamed((string) (is_array($args) ? ($args['title'] ?? '') : '')), 10, 2);
 
         // ⚠️ *Only where admin-post.php answers: `OrdersPage::ACTIONS` alone compiled the orders page on every page view (D-1187).*
         if (self::handlesAdminActions()) {

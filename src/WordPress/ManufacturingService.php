@@ -152,6 +152,52 @@ final class ManufacturingService
         return $out;
     }
 
+    /**
+     * N25 (2.0, assumption): the bare board materials of the revisions an order line names — «Leiterplatte <gerber name>» from
+     * JLCPCB —, for the stock's material proposal of an order item. Every fitting revision, none when no board fits; nothing
+     * is written. The tables are read once, the labels in one read (CD-7).
+     *
+     * @return list<array{thing: int, revision: int, label: string}>
+     */
+    public function boardsNamed(string $title): array
+    {
+        $s = $this->structure();
+
+        if (trim($title) === '' || ! $s->hasNode('board') || ! $s->hasField('board_revisions')) {
+            return [];
+        }
+
+        $bare = $this->bareBoards();
+
+        if ($bare === []) {
+            return [];
+        }
+
+        $boardT = $this->table('board');
+        $pairs  = [];
+
+        foreach ($boardT->ids() as $board) {
+            foreach (array_map('intval', $boardT->all($board, $s->field('board_revisions'))) as $revision) {
+                if (isset($bare[$revision])) {
+                    $pairs[] = [$board, $revision];
+                }
+            }
+        }
+
+        $labels = $pairs === [] ? [] : $this->labelsOf(array_values(array_unique(array_merge(...$pairs))));
+        $named  = array_map(static fn (array $p): array => ['board_label' => $labels[$p[0]] ?? '', 'revision_label' => $labels[$p[1]] ?? ''], $pairs);
+        $out    = [];
+
+        foreach (\TaxmodManufacturing\Core\BoardName::matches($title, $named) as $i) {
+            [$board, $revision] = $pairs[$i];
+            $label = $named[$i]['revision_label'];
+            $out[] = ['thing' => $bare[$revision], 'revision' => $revision,
+                'label' => str_starts_with($label, $named[$i]['board_label']) ? $label : trim($named[$i]['board_label'] . ' ' . $label)];
+        }
+
+        return $out;
+    }
+
     /** D-1572, his word 21.11. 19:25: «aus einer Revision dann ein Platinenmaterial generieren» — possible once the model has both. */
     public function canMakeBareBoard(): bool
     {
