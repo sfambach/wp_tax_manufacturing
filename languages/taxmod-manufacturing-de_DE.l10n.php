@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'The order builds without a container: reserve the part, it is used up where it lies.' => 'Der Auftrag baut ohne Gebinde: Teil reservieren, es wird dort verbraucht, wo es liegt.',
         'none — parts are reserved in the stock and used up where they lie' => 'keins — Teile werden im Lager reserviert und dort verbraucht',
         'Project boxes' => 'Projektboxen',
         'No project box yet.' => 'Noch keine Projektbox.',
