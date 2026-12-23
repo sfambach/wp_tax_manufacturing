@@ -108,6 +108,23 @@ if (is_int($back['act'] ?? null)) {
     $pruefe((new ManufacturingService())->order($free)->step === 'order_building', 'one undo takes it back');
 }
 
+// Stage 1.4 (Variante A): where the stock builds without a box, the order without one goes into «Bau».
+if (ManufacturingService::buildsWithoutBox()) {
+    if ((new ManufacturingService())->order($boxless)->step === 'order_planned') {
+        try {
+            $service->setStep($boxless, 'order_staging', $today);
+        } catch (\TaxmodManufacturing\Core\ManufacturingError) {
+            // A model without «Bereitstellung» goes from planning straight into build.
+        }
+    }
+
+    $service->setStep($boxless, 'order_building', $today);
+    $pruefe((new ManufacturingService())->order($boxless)->step === 'order_building', 'stage 1.4: without a box «In Bau» goes on (the stock builds without a box)');
+
+    echo $bad === 0 ? "back-bulk-check: green\n" : "back-bulk-check: {$bad} failed\n";
+    exit($bad === 0 ? 0 : 1);
+}
+
 // E22: the row refuses with the reason, the bulk leaves the order without a box where it is and names it.
 try {
     $service->setStep($boxless, 'order_building', $today);

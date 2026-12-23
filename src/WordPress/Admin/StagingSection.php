@@ -61,6 +61,9 @@ final class StagingSection
     /** Whether other projects' boxes are offered in this call ({@see self::FOREIGN}). */
     private bool $foreign = false;
 
+    /** Stage 1.4 (Variante A): the order builds without a container — parts are reserved where they lie, never transferred. */
+    private bool $boxless = false;
+
     public function __construct(
         private readonly ManufacturingService $service,
         private readonly string $nonce,
@@ -104,7 +107,9 @@ final class StagingSection
             }
         }
 
-        if ($order->box === null || $order->isClosed()) {
+        $this->boxless = $order->box === null && ManufacturingService::buildsWithoutBox();
+
+        if (($order->box === null && ! $this->boxless) || $order->isClosed()) {
             return '';
         }
 
@@ -119,7 +124,7 @@ final class StagingSection
         $canPick      = $this->service->canPick();
         $foreign      = $this->service->foreignBoxes($order->box);
         $this->supply = $this->service->supplyOf($order->id);
-        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), $order->box) : [], $order->box, $foreign);
+        $lines   = Staging::lines($demand, $box, $reservations, $canPick ? $this->service->placesOf(array_values(array_unique($things)), (int) $order->box) : [], $order->box, $foreign);
         // Stefan 22.12. «oben schalter andere projekte erlauben standard mässig aus»: other projects' boxes are offered only for
         // this call; the next opening starts without them again. What is reserved for the order stays in sight.
         $this->foreign = self::foreignAllowed();
@@ -140,7 +145,7 @@ final class StagingSection
         }
 
         // D-1601: another project's box only gives by «Umbuchen» — its strips are not cut for this order (Live-Check 68).
-        $cuts    = $canPick && $needs !== [] ? self::outside($this->service->cutSources($needs, $order->box), $foreign) : [];
+        $cuts    = $canPick && ! $this->boxless && $needs !== [] ? self::outside($this->service->cutSources($needs, (int) $order->box), $foreign) : [];
         // D-1539: what in the box could stand in for a missing material (same catalog node), offered as «Als Ersatz zuweisen».
         // D-1737: the alternatives the parts list names are offered like stand-ins, marked as such, whatever their node.
         $allowed = Staging::allowed($plain);
@@ -345,7 +350,7 @@ final class StagingSection
         $switch = $this->foreignSwitch($order);
 
         return Bar::bulk(self::FORM, $this->nonce, array_filter([
-            self::PICK    => __('Transfer into the container', 'taxmod-manufacturing'),
+            self::PICK    => $this->boxless ? '' : __('Transfer into the container', 'taxmod-manufacturing'),
             self::RESERVE => $reserving ? __('Reserve', 'taxmod-manufacturing') : '',
             self::RELEASE => $releasing ? __('Lift reservation', 'taxmod-manufacturing') : '',
             LaterSection::DEFER  => $this->service->canDefer() ? __('Fit later', 'taxmod-manufacturing') : '',
@@ -686,10 +691,10 @@ final class StagingSection
                 'free'     => (int) $source['place'] === (int) $order->box
                     ? ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reserve (already in the container)', 'taxmod-manufacturing')) : '')
                     : ($this->service->canReserve() ? $this->rowAction(self::RESERVE, $key, 'paperclip', __('Reserve (stays at the storage place)', 'taxmod-manufacturing')) . ' ' : '')
-                    . $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Assign and transfer into the container', 'taxmod-manufacturing')),
-                'foreign'  => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Transfer from the other project into the container', 'taxmod-manufacturing')),
+                    . $this->pickAction($key, __('Assign and transfer into the container', 'taxmod-manufacturing')),
+                'foreign'  => $this->pickAction($key, __('Transfer from the other project into the container', 'taxmod-manufacturing')),
                 // Stefan 30.11. 19:29 «reservierung entfernen für positionen die nicht im gebinde sind fehlt».
-                'reserved' => $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, __('Transfer into the container', 'taxmod-manufacturing'))
+                'reserved' => $this->pickAction($key, __('Transfer into the container', 'taxmod-manufacturing'))
                     . ($this->service->canRelease() ? ' ' . $this->rowAction(self::RELEASE, $key, ListPage::ICON_UNDO, __('Lift reservation', 'taxmod-manufacturing')) : ''),
                 // F56: a reservation in the container has its way back on the row as well.
                 // Stefan 19.12. «dann sollte der Umbuchen-Button zu sehen sein»: out of the container again, in the stock.
@@ -800,6 +805,14 @@ final class StagingSection
      * One row's act as an icon square (D-1500): it submits the bulk form with its own choice and names its row in the address,
      * so the row counts whether it is ticked or not and its «Menge» is what is taken.
      */
+    /** Stage 1.4: «Umbuchen» into the container — greyed out with its reason where the order builds without one. */
+    private function pickAction(string $key, string $label): string
+    {
+        return $this->boxless
+            ? ListPage::iconButton(ListPage::ICON_TRANSFER, $label, disabled: __('The order builds without a container: reserve the part, it is used up where it lies.', 'taxmod-manufacturing'))
+            : $this->rowAction(self::PICK, $key, ListPage::ICON_TRANSFER, $label);
+    }
+
     private function rowAction(string $action, string $key, string $icon, string $label, string $confirm = ''): string
     {
         // Review 10.12.: an act that removes something elsewhere asks first, in the shared dialog (D-1186).
