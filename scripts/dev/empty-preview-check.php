@@ -72,16 +72,25 @@ $pruefe(str_contains($html, 'notice-warning') && str_contains($html, 'Nichts zu 
 
 // Mixed: something put back into the ended order's box, and a second order not ended yet.
 \TaxmodStock\WordPress\Plugin::booking(static fn () => (new \TaxmodStock\WordPress\StockService())->bookInventory([new \TaxmodStock\Core\InventoryRow($part, null, '__Leeren', '4', null, '')], current_time('Y-m-d'), 'Inventur'));
+// The newest lot of the part that lies outside the box — the one just counted.
 $stock = new \TaxmodStock\WordPress\StockService();
-$lot   = (int) (array_values(array_diff($stock->ledger()->lotsOf($part), []))[count($stock->ledger()->lotsOf($part)) - 1] ?? 0);
-$from  = (int) array_key_first($stock->ledger()->stockByPlace()[$lot] ?? []);
+$lot   = 0;
+$from  = 0;
+foreach ($stock->ledger()->stockByPlace() as $one => $at) {
+    foreach ($at as $where => $pieces) {
+        if ($pieces >= 3.0 && $where !== $box && in_array($one, $stock->ledger()->lotsOf($part), true) && $one > $lot) {
+            [$lot, $from] = [(int) $one, (int) $where];
+        }
+    }
+}
 $moved = wp_get_ability('taxmod-stock/book-transfer')->execute(['note' => '__empty-preview-check', 'rows' => [['lot' => $lot, 'from' => $from, 'to' => $box, 'quantity' => '3']]]);
 $pruefe(! is_wp_error($moved), 'three pieces lie in the ended order\'s box again' . (is_wp_error($moved) ? ' (' . $moved->get_error_message() . ')' : ''));
 $open = (new ManufacturingService())->create((int) $fixture['project'], '1', null, '__empty-preview offen');
 $html = $fenster([$order, $open]);
-$pruefe(str_contains($html, 'notice-info') && str_contains($html, 'name="confirmed" value="1"') && preg_match('/<li>[^<]*: 3 [^<]*zurück nach [^<]*<\/li>/u', $html) === 1
-    && str_contains($html, 'Bleibt, wie es ist: noch nicht abgeschlossen'),
-    'Earth 23.12. K08: mixed — the ended order shows its 3 pieces and where they go, the open one «Bleibt, wie es ist: noch nicht abgeschlossen …», «Gebinde leer räumen» offered');
+$text = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($html)));
+$pruefe(str_contains($html, 'notice-info') && str_contains($html, 'name="confirmed" value="1"'), 'Earth 23.12. K08: mixed — «Gebinde leer räumen» is offered (' . mb_substr($text, 0, 300) . ')');
+$pruefe(preg_match('/<li>[^<]*: 3 [^<]*zurück nach [^<]*<\/li>/u', $html) === 1, 'mixed — the ended order shows its 3 pieces and where they go');
+$pruefe(str_contains($html, 'Bleibt, wie es ist: noch nicht abgeschlossen'), 'mixed — the open order «Bleibt, wie es ist: noch nicht abgeschlossen …»');
 
 wp_set_current_user(0);
 echo $bad === 0 ? "empty-preview-check: green\n" : "empty-preview-check: {$bad} red\n";
