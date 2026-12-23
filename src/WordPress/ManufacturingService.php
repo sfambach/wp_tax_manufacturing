@@ -3720,6 +3720,90 @@ final class ManufacturingService
     }
 
     /**
+     * Stage 1.4, Frage 5 (Stefan 23.12.; L4 entschieden 12.12.): the content of a kit material of a revision — the parts of its
+     * parts list that are fitted (not «nicht bestücken», not «extern»), summed per material, and its bare board once. Null for a
+     * material that is no kit or names no revision.
+     *
+     * @return array{revision: int, content: array<int, float>}|null
+     */
+    public function kitContentOf(int $thing): ?array
+    {
+        $s = $this->structure();
+
+        if ($thing <= 0 || ! $this->canKit() || ! $s->hasField('assembled_revision')) {
+            return null;
+        }
+
+        $record   = $this->modelRecords([$thing]);
+        $revision = (int) ($record->first($thing, $s->field('assembled_revision')) ?? 0);
+
+        if ((int) ($record->first($thing, $s->field('assembled_art')) ?? 0) !== (int) $s->value('art_kit')) {
+            return null;
+        }
+
+        // A bought kit marked «Kit» without a revision: a kit whose content is still missing (Stefan 23.12.).
+        if ($revision <= 0) {
+            return ['revision' => 0, 'content' => []];
+        }
+
+        $content = [];
+        $board   = $this->bareBoards()[$revision] ?? 0;
+
+        if ($board > 0) {
+            $content[$board] = 1.0;
+        }
+
+        foreach ($this->partsLists([$revision])[$revision] ?? [] as $line) {
+            if ($line['fitting'] === '' && $line['thing'] > 0) {
+                $content[$line['thing']] = ($content[$line['thing']] ?? 0.0) + $line['count'];
+            }
+        }
+
+        return ['revision' => $revision, 'content' => $content];
+    }
+
+    /**
+     * Stage 1.4, Frage 5 (Stefan 23.12.: bought kits are kits too): marks materials as art «Kit» — what was asked, its label and
+     * art now, and, with `$dryRun` false, one act setting the art. A material of a revision is left out (its art is the
+     * manufacturing's). Way back: undo the act.
+     *
+     * @param list<int> $things
+     * @return array{rows: list<array{thing: int, label: string, kit: bool, skipped: string}>, act?: int|null}
+     */
+    public function markKits(array $things, bool $dryRun = true): array
+    {
+        $s = $this->structure();
+
+        if (! $this->canKit()) {
+            throw ManufacturingError::notConfigured('assembled_art');
+        }
+
+        $things  = array_values(array_unique(array_filter(array_map('intval', $things))));
+        $records = $this->modelRecords($things);
+        $labels  = $this->labelsOf($things);
+        $kit     = (string) $s->value('art_kit');
+        $rows    = [];
+        $changes = [];
+
+        foreach ($things as $thing) {
+            $is       = (string) ($records->first($thing, $s->field('assembled_art')) ?? '') === $kit;
+            $revision = $s->hasField('assembled_revision') ? (int) ($records->first($thing, $s->field('assembled_revision')) ?? 0) : 0;
+            $skipped  = ! $records->has($thing) ? 'unknown' : ($revision > 0 ? 'has_revision' : ($is ? 'already_kit' : ''));
+            $rows[]   = ['thing' => $thing, 'label' => (string) ($labels[$thing] ?? '#' . $thing), 'kit' => $is, 'skipped' => $skipped];
+
+            if ($skipped === '') {
+                $changes[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $s->field('assembled_art') => ['values' => [$kit]]]];
+            }
+        }
+
+        if ($dryRun || $changes === []) {
+            return ['rows' => $rows];
+        }
+
+        return ['rows' => $rows, 'act' => $this->modelWrite($changes)['act'] ?? null];
+    }
+
+    /**
      * D-1616 (CD-7): {@see existingMaterial()} for many revisions at once — one read of the referrers, one of their records.
      *
      * @param list<int> $revisions

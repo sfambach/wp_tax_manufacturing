@@ -8,6 +8,7 @@ return [
     'messages'           => [
         'The order builds without a container: reserve the part, it is used up where it lies.' => 'Der Auftrag baut ohne Gebinde: Teil reservieren, es wird dort verbraucht, wo es liegt.',
         'none — parts are reserved in the stock and used up where they lie' => 'keins — Teile werden im Lager reserviert und dort verbraucht',
+        'Mark materials as kit' => 'Materialien als Kit kennzeichnen',
         'Project boxes' => 'Projektboxen',
         'No project box yet.' => 'Noch keine Projektbox.',
         '#%s is not a project.'                                                          => '#%s ist kein Projekt.',
