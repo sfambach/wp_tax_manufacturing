@@ -716,18 +716,20 @@ final class StagingSection
      * blocked lot is shown with its reason and lot, without a tick or a quantity — every booking refuses it (D-1342). Its way
      * on is the test result in the stock module's «Test» list.
      *
-     * @param array{thing: int, place: ?int, there: float, lots?: list<array{lot: int, quantity: float, reason: string}>} $source
+     * @param array{thing: int, place: ?int, there: float, lots?: list<array{lot: int, quantity: float, reason: string, note?: string}>} $source
      * @param array<int, string> $labels
      * @return list<string>
      */
     private function blockedRow(array $source, array $labels, string $place): array
     {
         $lots    = $source['lots'] ?? [];
-        $why     = in_array('untested', array_column($lots, 'reason'), true)
-            ? __('blocked: untested', 'taxmod-manufacturing')
-            : __('blocked: test pending', 'taxmod-manufacturing');
+        $notes   = array_values(array_unique(array_filter(array_map(static fn (array $lot): string => ($lot['reason'] ?? '') === 'blocked' ? (string) ($lot['note'] ?? '') : '', $lots))));
+        // Stage 2.0: a lot blocked with a reason (Sperrgrund) says it; a test result does not release it.
+        $why     = $notes !== []
+            ? sprintf(/* translators: %s: the block reasons */ __('blocked: %s', 'taxmod-manufacturing'), implode(', ', $notes))
+            : (in_array('untested', array_column($lots, 'reason'), true) ? __('blocked: untested', 'taxmod-manufacturing') : __('blocked: test pending', 'taxmod-manufacturing'));
         $names   = implode(', ', array_map(fn (array $lot): string => $this->lot($source['thing'], $lot['lot']), $lots));
-        $test    = $this->service->testListUrl();
+        $test    = $notes !== [] && count($notes) === count($lots) ? null : $this->service->testListUrl();
 
         return ['', '<span class="taxmod-mf-source">' . $names . '</span>', $place, '', '', '', '', esc_html($this->count($source['there'])), '',
             $this->status('warn', $why),
