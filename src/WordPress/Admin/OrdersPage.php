@@ -1095,7 +1095,7 @@ final class OrdersPage
                 : ListPage::field(InputKind::Number, 'count', (string) $order->count, ['id' => $id . '-count', 'min' => max([1, ...array_map(static fn ($a): int => $a->done, $order->assemblies)]), 'step' => 1]),
                 'hint' => $planned || $locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing')],
             ['label' => __('Container', 'taxmod-manufacturing'), 'for' => $boxOpen ? $id . '-box' : '', 'control' => ! $boxOpen
-                ? ($order->box === null ? $text('—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
+                ? ($order->box === null ? $text(ManufacturingService::buildsWithoutBox() ? __('none — parts are reserved in the stock and used up where they lie', 'taxmod-manufacturing') : '—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
                 : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']) . $boxNew,
                 'hint' => $boxOpen
                     ? ($boxForm !== '' && count($boxes) === 1 ? __('The project has no container yet: create one with «+».', 'taxmod-manufacturing')
@@ -1652,7 +1652,8 @@ final class OrdersPage
         // D-1300: only out of «Bereitstellung», out of «Planung» only where the model has no «Bereitstellung» (Stefan 02.12.).
         if ($order->step === ($staging ? 'order_staging' : 'order_planned')) {
             // E22 (e2e 11.12.): without a box «In Bau» is refused — the button is greyed out with the reason, not «Alle Teile sind bereit».
-            $buttons .= $order->box === null
+            // Stage 1.4 (Variante A): where the stock builds without a box, «In Bau» goes on without one.
+            $buttons .= $order->box === null && ! ManufacturingService::buildsWithoutBox()
                 ? ListPage::iconButton(self::ICON_FORWARD, $name['order_building'] . ' →', disabled: __('No container is assigned to the order: first choose a container in the header, then «In build».', 'taxmod-manufacturing'), primary: true)
                 : ($missing === 0
                 ? $this->dialogForm('building', $order, $name['order_building'] . ' →', __('Release to build', 'taxmod-manufacturing'),
