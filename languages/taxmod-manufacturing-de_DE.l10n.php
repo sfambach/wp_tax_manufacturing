@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'Open the board picture whole to zoom in' => 'Platinenbild ganz öffnen, um hineinzuzoomen',
         '%d order was left as it was:' => '%d Auftrag blieb, wie er war:' . "\0" . '%d Aufträge blieben, wie sie waren:',
         'Resume: not everything was taken up again' => 'Wieder aufnehmen: nicht alles wurde wieder aufgenommen',
         'Back: not every order moved' => 'Zurück: nicht jeder Auftrag ging zurück',

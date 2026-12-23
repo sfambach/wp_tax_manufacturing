@@ -89,3 +89,4 @@
 .taxmod-mf-fitstep-pieces input[type="number"] { font-size: 1.4rem; width: 8rem; }
 .taxmod-mf-fitstep-buttons .button { min-height: 44px; font-size: 1.1rem; margin-bottom: 0.5em; }
 .taxmod-mf-fitstep-board { display: block; max-width: 100%; height: auto; margin-top: 1em; }
+.taxmod-mf-fitstep-zoom { display: block; cursor: zoom-in; }

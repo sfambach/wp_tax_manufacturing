@@ -2003,7 +2003,9 @@ final class OrdersPage
             . ($at > 0 ? ' ' . ListPage::button('← ' . __('Previous', 'taxmod-manufacturing'), $step($at - 1)) : '')
             . ($at < count($steps) - 1 ? ' ' . ListPage::button(__('Skip', 'taxmod-manufacturing') . ' →', $step($at + 1)) : '')
             . ' ' . ListPage::button(__('Close', 'taxmod-manufacturing'), $done) . '</p></form>'
-            . ($image === '' ? '' : '<img class="taxmod-mf-fitstep-board" src="' . esc_url($image) . '" alt="' . esc_attr(sprintf(__('Board %s', 'taxmod-manufacturing'), $labels[$assembly->revision] ?? '#' . $assembly->revision)) . '">')
+            // 2.0 item 62 (provisional): a tap opens the board's picture whole, to zoom in on the place with the fingers.
+            . ($image === '' ? '' : '<a class="taxmod-mf-fitstep-zoom" href="' . esc_url($this->service->revisionImage($assembly->revision, 'full')) . '" title="' . esc_attr__('Open the board picture whole to zoom in', 'taxmod-manufacturing') . '">'
+                . '<img class="taxmod-mf-fitstep-board" src="' . esc_url($image) . '" alt="' . esc_attr(sprintf(__('Board %s', 'taxmod-manufacturing'), $labels[$assembly->revision] ?? '#' . $assembly->revision)) . '"></a>')
             . '</div>';
     }
 

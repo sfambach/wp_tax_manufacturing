@@ -3986,7 +3986,7 @@ final class ManufacturingService
     }
 
     /** Stage 2.0 item 62: the first picture of a board revision as a URL, '' without one (media id or address). */
-    public function revisionImage(int $revision): string
+    public function revisionImage(int $revision, string $size = 'large'): string
     {
         $s = $this->structure();
 
@@ -4000,7 +4000,7 @@ final class ManufacturingService
             return '';
         }
 
-        return ctype_digit($first) ? (string) wp_get_attachment_image_url((int) $first, 'large') : (wp_http_validate_url($first) ? $first : '');
+        return ctype_digit($first) ? (string) wp_get_attachment_image_url((int) $first, $size) : (wp_http_validate_url($first) ? $first : '');
     }
 
     /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */
