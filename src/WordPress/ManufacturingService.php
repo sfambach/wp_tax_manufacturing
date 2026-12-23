@@ -339,6 +339,21 @@ final class ManufacturingService
     }
 
     /** Stefan 07.12.: the box a build order collects into — the goods receipt proposes it for what was bought for the order. */
+    /**
+     * Stage 1.4 «Bauen ohne Projektgebinde» (Variante A, Stefan 20.12.): the stock understands a build without a box — the order
+     * reserves its parts in the stock and uses them up where they lie.
+     */
+    public static function buildsWithoutBox(): bool
+    {
+        return (bool) apply_filters('taxmod_stock_builds_without_box', false);
+    }
+
+    /** The place a build books against: its box, 0 without one where the stock allows it (stage 1.4), else null. */
+    public static function buildPlace(BuildOrder $order): ?int
+    {
+        return $order->box ?? (self::buildsWithoutBox() ? 0 : null);
+    }
+
     public function boxOf(int $order): int
     {
         $s = $this->structure();
@@ -1469,7 +1484,7 @@ final class ManufacturingService
         }
 
         if ($use !== []) {
-            if (! has_filter(self::BOOK_FILTER) || $built->box === null) {
+            if (! has_filter(self::BOOK_FILTER) || self::buildPlace($built) === null) {
                 throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
             }
 
@@ -1491,7 +1506,7 @@ final class ManufacturingService
 
             foreach ($use as $position => $lines) {
                 // Prüftor 02.12. (CD: no special case by display text): the position stands on the booking's lines, not in its title.
-                $this->stockAnswer(apply_filters(self::BOOK_FILTER, null, ['reference' => $built->id, 'place' => $built->box, 'lines' => $lines, 'title' => $this->refillTitle($built, $refs[$position] ?? ''), 'date' => $today, 'position' => $position]));
+                $this->stockAnswer(apply_filters(self::BOOK_FILTER, null, ['reference' => $built->id, 'place' => self::buildPlace($built), 'lines' => $lines, 'title' => $this->refillTitle($built, $refs[$position] ?? ''), 'date' => $today, 'position' => $position]));
             }
         }
 
@@ -2080,7 +2095,7 @@ final class ManufacturingService
         }
 
         if ($use !== [] && has_filter(self::BOOK_FILTER)) {
-            if ($built->box === null) {
+            if (self::buildPlace($built) === null) {
                 throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
             }
 
@@ -2097,7 +2112,7 @@ final class ManufacturingService
 
             // D-1425: the price is read from the very lots the booking below takes, before it takes them.
             $cost   = $made > 0 && $minutes !== null ? $this->costPerBoard($built, $made, $use, $minutes, $today, $built->kit ? 0 : Demand::boardJoints($list, $out)) : null;
-            $answer = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => $built->box, 'lines' => $use, 'title' => $built->label, 'date' => $today]);
+            $answer = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => self::buildPlace($built), 'lines' => $use, 'title' => $built->label, 'date' => $today]);
 
             if (is_wp_error($answer)) {
                 throw ManufacturingError::stockRefused($answer->get_error_message());
@@ -2115,7 +2130,7 @@ final class ManufacturingService
                 if ($booked === 'booked') {
                     // The consumption is already booked; give it back so the box shows what it did before. Review F12: a refused
                     // return is said, not swallowed — the box would show less than it holds.
-                    $returned = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => $built->box, 'lines' => array_map(static fn (float $q): float => -$q, $use), 'title' => $built->label, 'date' => $today]);
+                    $returned = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => self::buildPlace($built), 'lines' => array_map(static fn (float $q): float => -$q, $use), 'title' => $built->label, 'date' => $today]);
 
                     if (is_wp_error($returned)) {
                         // Pi1541 12.12.: the cause in words, not its bare detail («94581» for a missing Material-Kategorie).
@@ -2280,7 +2295,7 @@ final class ManufacturingService
             return null;
         }
 
-        $answer = apply_filters(self::PRICES_FILTER, null, ['reference' => $order->id, 'place' => $order->box, 'lines' => $use]);
+        $answer = apply_filters(self::PRICES_FILTER, null, ['reference' => $order->id, 'place' => self::buildPlace($order) ?? $order->box, 'lines' => $use]);
 
         if (is_wp_error($answer) || ! is_array($answer)) {
             throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock does not know the parts\' prices.', 'taxmod-manufacturing'));
@@ -3948,7 +3963,7 @@ final class ManufacturingService
         $built = $this->order($order);
 
         // E22 (e2e 11.12.): without a box nothing can be provided nor consumed at «Fertig» — «In Bau» waits for one.
-        if ($to === 'order_building' && $built->box === null) {
+        if ($to === 'order_building' && self::buildPlace($built) === null) {
             throw ManufacturingError::stockRefused(__('No container is assigned to the order: first choose a container in the header, then «In build».', 'taxmod-manufacturing'));
         }
 
