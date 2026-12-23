@@ -4039,7 +4039,10 @@ final class ManufacturingService
             return '';
         }
 
-        return ctype_digit($first) ? (string) wp_get_attachment_image_url((int) $first, $size) : (wp_http_validate_url($first) ? $first : '');
+        // A picture is kept as its attachment id, written «media:<id>» by a module, or as an address.
+        $media = preg_match('/^(?:media:)?(\d+)$/', $first, $m) === 1 ? (int) $m[1] : 0;
+
+        return $media > 0 ? (string) wp_get_attachment_image_url($media, $size) : (wp_http_validate_url($first) ? $first : '');
     }
 
     /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */
