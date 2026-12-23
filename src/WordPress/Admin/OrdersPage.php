@@ -806,7 +806,7 @@ final class OrdersPage
                 . '</li>';
         }
 
-        $bulk = $open > 1 && $many ? '<p>' . ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Cancel the ticked scrap entries with their replacements in one step.', 'taxmod-manufacturing')]) . '</p>' : '';
+        $bulk = $open > 1 && $many ? Bar::buttons([[ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Cancel the ticked scrap entries with their replacements in one step.', 'taxmod-manufacturing')])]]) : '';
 
         return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
             $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
