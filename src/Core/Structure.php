@@ -86,10 +86,14 @@ final class Structure
         // D-1652: the positions fitted later; D-1653: those the finished boards are delivered without.
         'assembly_later', 'assembly_not_supplied',
         // Stefan 06.12.: the project's posts and links (media records: address and caption), the jump from an order to them.
-        'project_posts', 'project_links', 'medium_address', 'medium_label'];
+        'project_posts', 'project_links', 'medium_address', 'medium_label',
+        // Stefan 24.12.: schematic and assembly plan from the revision's «Quellen» (D-999) — address, file and category of a source.
+        'revision_sources', 'source_website', 'source_file', 'source_category'];
 
     /** D-954: the «Best.» values that matter here — «optional» may be left out, «nein» is never needed. */
-    private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed', 'method_hand', 'method_reflow', 'method_none'];
+    private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed', 'method_hand', 'method_reflow', 'method_none',
+        // Stefan 24.12.: the source categories «Schaltplan» and «Bestückungsplan».
+        'category_schematic', 'category_assembly'];
 
     /**
      * @param array<string, int> $nodes

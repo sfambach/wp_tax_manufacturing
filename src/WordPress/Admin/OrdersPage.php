@@ -24,6 +24,7 @@ use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\ProjectLinks;
 use TaxmodManufacturing\Core\ProjectOverview;
+use TaxmodManufacturing\Core\RevisionPlans;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
 /**
@@ -1159,6 +1160,8 @@ final class OrdersPage
                 // D-1463: the revision's status as its first order says it, read here, kept nowhere.
                 'hint' => implode(' · ', array_map(static fn (int $rev, array $status): string => sprintf(__('Status of revision %1$s: %2$s', 'taxmod-manufacturing'), $named[$rev] ?? '#' . $rev, $status['label']),
                     array_keys($statuses), $statuses))],
+            // Stefan 24.12.: schematic and assembly plan of the revision, each in a new window.
+            ...$this->planRows($order, $named),
             ['label' => __('Pieces', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-count', 'control' => $fixed
                 ? $text((string) $order->count)
                 : ListPage::field(InputKind::Number, 'count', (string) $order->count, ['id' => $id . '-count', 'min' => max([1, ...array_map(static fn ($a): int => $a->done, $order->assemblies)]), 'step' => 1]),
@@ -1336,6 +1339,43 @@ final class OrdersPage
         }
 
         return $rows;
+    }
+
+    /**
+     * Stefan 24.12. «Schaltplan an jeder Revision, damit man ihn bei der Fertigung in neuem Fenster anzeigen kann», dazu der
+     * Bestückungsplan: one row «Pläne», per revision its links; nothing while no revision has one.
+     *
+     * @param array<int, string> $named revision → name
+     * @return list<array{label: string, control: string}>
+     */
+    private function planRows(BuildOrder $order, array $named): array
+    {
+        $revisions = array_values(array_unique(array_column($order->assemblies, 'revision')));
+        $plans     = $this->service->revisionPlans($revisions);
+
+        if ($plans === []) {
+            return [];
+        }
+
+        $word  = static fn (string $kind): string => $kind === RevisionPlans::SCHEMATIC ? __('Schematic', 'taxmod-manufacturing') : __('Assembly plan', 'taxmod-manufacturing');
+        $lines = [];
+
+        foreach ($revisions as $revision) {
+            $links = array_map(static fn (array $p): string => self::windowLink($p['url'], $word($p['kind'])), $plans[$revision] ?? []);
+            $links === [] || $lines[] = (count($revisions) > 1 ? esc_html($named[$revision] ?? '#' . $revision) . ': ' : '') . implode(' · ', $links);
+        }
+
+        return [['label' => __('Plans', 'taxmod-manufacturing'), 'control' => implode('<br>', $lines)]];
+    }
+
+    /** A link that always opens a new window: the renderer's own where it leaves anyway (with its ↗, D-1680), else by hand. */
+    private static function windowLink(string $url, string $label): string
+    {
+        if (class_exists(\Taxmod\WordPress\Admin\Link::class) && \Taxmod\WordPress\Admin\Link::leaving($url) !== []) {
+            return \Taxmod\WordPress\Admin\Link::to($url, $label);
+        }
+
+        return '<a href="' . esc_url($url) . '" target="_blank" rel="noopener">' . esc_html($label) . '</a>';
     }
 
     /** D-1680/D-1682: one link of the renderer, which decides its tab (a foreign site or another area: a new tab). */
