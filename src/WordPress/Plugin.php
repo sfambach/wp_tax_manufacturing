@@ -29,13 +29,13 @@ final class Plugin
         add_action('plugins_loaded', [$this, 'bootWhenModellerIsThere']);
     }
 
-    public const STOCK_VERSION = '1.0.0'; // Logistik 1.0: manufacturing 1.0 runs with stock 1.0 only. Before: 0.64.120.
+    public const STOCK_VERSION = '1.9.0'; // Logistik 1.9.0 (2.0): kit filter and building without a box need stock 1.9.0. Before: Logistik 1.0: manufacturing 1.0 runs with stock 1.0 only. Before: 0.64.120.
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    public const MIN_MODELLER = '1.0.0'; // Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections since 0.2.438 (wp-taxonomy-modeler#892). ListPage::dialogOpener since 0.2.437 (#889). TimeEntries::follow + info per entry since 0.2.414 (#832). ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
+    public const MIN_MODELLER = '1.9.0'; // Logistik 1.9.0 (2.0): every logistics module needs Modeller 1.9.0. Before: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections since 0.2.438 (wp-taxonomy-modeler#892). ListPage::dialogOpener since 0.2.437 (#889). TimeEntries::follow + info per entry since 0.2.414 (#832). ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
@@ -44,7 +44,13 @@ final class Plugin
     public const NOT_SUPPLIED_FILTER = 'taxmod_manufacturing_not_supplied';
 
     /** Stock questions: `apply_filters(USAGE_FILTER, null, ['things' => [ids]])` → material → where the projects' parts lists use it. */
+    /** Stage 1.4: the stock asks a kit material's content — `apply_filters(KIT_FILTER, null, $thing)` → {revision, content} or null. */
+    public const KIT_FILTER = 'taxmod_stock_kit';
+
     public const USAGE_FILTER = 'taxmod_manufacturing_usage_of';
+
+    /** N25: `apply_filters(BOARDS_NAMED_FILTER, null, ['title' => line])` → the bare boards of the revisions an order line names. */
+    public const BOARDS_NAMED_FILTER = 'taxmod_mf_boards_named';
 
     public function bootWhenModellerIsThere(): void
     {
@@ -88,10 +94,14 @@ final class Plugin
 
         // Stefan 04.12.2026: a build order's steps over MCP (OrderAbility), the same service as the page's buttons.
         add_action('wp_abilities_api_init', static fn () => (new OrderAbility())->register());
+        // Stage 1.4: bought kits marked as art «Kit» (dry run first).
+        add_action('wp_abilities_api_init', static fn () => (new KitAbility())->register());
 
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
         // Stefan 05.12.: before the stock module's catch-all «Datensatz» page (D-1666), so a plan never leaves Fertigung.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 5, 4);
+        // N2 (2.0): the logistics search finds build orders by name or by their number «F-<record>».
+        add_filter('taxmod_logistics_search', [self::class, 'searchHits'], 10, 2);
         // Stefan 07.12. «beim Wareneingang … direkt in die Projektbox»: the box of a build order, for what was bought for it.
         add_filter('taxmod_stock_reference_box', static fn (mixed $box, mixed $reference): int => (int) $box > 0 ? (int) $box : (new ManufacturingService())->boxOf((int) $reference), 10, 2);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
@@ -169,9 +179,17 @@ final class Plugin
         add_filter(self::NOT_SUPPLIED_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
             : (new ManufacturingService())->notSuppliedOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['materials'] ?? []) : []))))), 10, 2);
 
+        // Stage 1.4, Frage 5 (Stefan 23.12. «… das ist wichtig»): every kit looks alike in the stock — a kit material of a
+        // revision answers its content from the revision's parts list and board (L4), for the stock's «Kit» view.
+        add_filter(self::KIT_FILTER, static fn (mixed $given, mixed $thing): mixed => is_array($given) ? $given : (new ManufacturingService())->kitContentOf((int) $thing), 10, 2);
+
         // Stefan 19.12.2026 (stock questions): the stock asks where the projects' parts lists use a material.
         add_filter(self::USAGE_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
             : (new ManufacturingService())->usageOf(array_values(array_filter(array_map('absint', (array) (is_array($args) ? ($args['things'] ?? []) : []))))), 10, 2);
+
+        // N25 (2.0, assumption): the stock proposes the bare board of the revision a JLCPCB line names — proposal only.
+        add_filter(self::BOARDS_NAMED_FILTER, static fn (mixed $given, mixed $args): mixed => is_array($given) ? $given
+            : (new ManufacturingService())->boardsNamed((string) (is_array($args) ? ($args['title'] ?? '') : '')), 10, 2);
 
         // ⚠️ *Only where admin-post.php answers: `OrdersPage::ACTIONS` alone compiled the orders page on every page view (D-1187).*
         if (self::handlesAdminActions()) {
@@ -323,5 +341,44 @@ final class Plugin
         }
 
         return '';
+    }
+    /**
+     * N2 (2.0): build orders whose name holds every word of the search, or whose number is «F-<record>»; each opens its page.
+     *
+     * @return list<array{group: string, label: string, url: string}>
+     */
+    public static function searchHits(mixed $hits, mixed $term): array
+    {
+        $hits = is_array($hits) ? $hits : [];
+        $term = mb_strtolower(trim((string) $term));
+
+        if ($term === '' || ! class_exists(\TaxmodStock\WordPress\Admin\RecordPage::class) || ! current_user_can(ManufacturingRights::MANUFACTURE)) {
+            return $hits;
+        }
+
+        try {
+            $service = new ManufacturingService();
+            $labels  = $service->labelsOf($service->table('order')->ids());
+        } catch (\Throwable) {
+            return $hits;
+        }
+
+        $number = preg_match('/^' . self::ORDER_KIND . '-?([1-9][0-9]*)$/i', $term, $m) === 1 ? (int) $m[1] : 0;
+        $words  = array_values(array_filter(preg_split('/\s+/', $term) ?: []));
+        $found  = 0;
+
+        foreach ($labels as $order => $label) {
+            $text = mb_strtolower($label);
+
+            if ($order === $number || array_filter($words, static fn (string $word): bool => ! str_contains($text, $word)) === []) {
+                $hits[] = ['group' => __('Manufacturing orders', 'taxmod-manufacturing'), 'label' => self::ORDER_KIND . '-' . $order . ' ' . $label, 'url' => \TaxmodStock\WordPress\Admin\RecordPage::url((int) $order)];
+
+                if (++$found >= 30) {
+                    break;
+                }
+            }
+        }
+
+        return $hits;
     }
 }

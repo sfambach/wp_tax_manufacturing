@@ -94,13 +94,14 @@ final class OrderActions
                 foreach (array_filter(array_map('absint', (array) ($_POST['selected'] ?? []))) as $order) {
                     try {
                         $this->service->setStep($order, 'reopen', $today);
-                    } catch (ManufacturingError) {
-                        $refused[] = $order;
+                    } catch (ManufacturingError $error) {
+                        $refused[$order] = $this->page->message($error);
                     }
                 }
 
                 if ($refused !== []) {
-                    $back['short'] = implode(',', $refused);
+                    $back['short'] = implode(',', array_keys($refused));
+                    BulkReport::remember(__('Resume: not everything was taken up again', 'taxmod-manufacturing'), $refused);
                 }
 
                 $back['msg'] = $refused === [] ? 'reopened' : 'reopen_refused';
@@ -178,6 +179,7 @@ final class OrderActions
                 $back['msg'] = match ($do) {
                     'create'   => $this->create($back),
                     'box'      => $this->box($order, $back),
+                    'fit_one'  => $this->fitOne($order, $today, $back),
                     'head'     => $this->head($order, $today, $back),
                     'readd'    => $this->readd($order, $today, $back),
                     'back'     => $this->stepBack($order, $back),
@@ -431,6 +433,32 @@ final class OrderActions
 
             $this->service->updateAssembly($order, $assembly, $fitted, $unused, null, null, $note, $today);
         }
+    }
+
+    /**
+     * Stage 2.0 item 62: the step-by-step fitting saves one position's count; the others and what is left out stay as stored.
+     * Back to the next step.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function fitOne(int $order, string $today, array &$back): string
+    {
+        $assembly = absint($_POST['assembly'] ?? 0);
+        $position = absint($_POST['position'] ?? 0);
+        $typed    = DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_POST['pieces'] ?? ''))));
+
+        $back['auftrag']           = $order;
+        $back[OrdersPage::FIT_STEP] = $assembly;
+        $back['schritt']           = absint($_POST['schritt'] ?? 0);
+
+        if ($typed === null || $position === 0) {
+            return 'fit_one_empty';
+        }
+
+        $part = $this->service->order($order)->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
+        $this->service->updateAssembly($order, $assembly, [$position => max(0.0, (float) $typed)], $part->unused, null, null, null, $today);
+
+        return 'fitted_one';
     }
 
     /**
@@ -1192,6 +1220,15 @@ final class OrderActions
             $this->service->setBox($order, absint($_POST['box']));
         }
 
+        // N19c (2.0): the workplace may change until the order is closed; only a place the stock offers as one.
+        if (! $built->isClosed() && isset($_POST['workplace']) && $this->service->canChooseWorkplace()) {
+            $place = absint($_POST['workplace']);
+
+            if ($place !== $this->service->workplaceOf($order) && ($place === 0 || isset($this->service->workplaces()[$place]))) {
+                $this->service->setWorkplace($order, $place);
+            }
+        }
+
         if ($sameRevision) {
             $this->saveOptions($order, $today);
         }
@@ -1326,6 +1363,10 @@ final class OrderActions
         }
 
         $back['short'] = implode(',', array_map(static fn (BuildOrder $o): int => $o->id, $short));
+        BulkReport::remember(__('Next step: not every order moved', 'taxmod-manufacturing'), array_combine(
+            array_map(static fn (BuildOrder $o): int => $o->id, $short),
+            array_map(static fn (BuildOrder $o): string => $o->box === null ? __('No container chosen yet.', 'taxmod-manufacturing') : __('Parts are missing in the container.', 'taxmod-manufacturing'), $short)
+        ));
 
         return $action === OrdersPage::BULK_BACK ? 'stepped_back_fitted' : 'stepped_short';
     }
@@ -1353,8 +1394,8 @@ final class OrderActions
 
                 try {
                     $action === OrdersPage::BULK_BACK_TEST ? $this->service->backToTest($order->id, $today) : $this->service->backToBuild($order->id, $today);
-                } catch (ManufacturingError) {
-                    $refused[] = $order->id;
+                } catch (ManufacturingError $error) {
+                    $refused[$order->id] = $this->page->message($error);
                 }
             }
         })['act'];
@@ -1364,7 +1405,8 @@ final class OrderActions
         }
 
         if ($refused !== []) {
-            $back['short'] = implode(',', $refused);
+            $back['short'] = implode(',', array_keys($refused));
+            BulkReport::remember(__('Back: not every order moved', 'taxmod-manufacturing'), $refused);
 
             return 'back_refused';
         }
@@ -1398,7 +1440,7 @@ final class OrderActions
         $act = \Taxmod\WordPress\ModelDoor::inAct(function () use ($chosen, $today, $minutes, &$refused): void {
             foreach ($chosen as $order) {
                 if ($order->kit) {
-                    $refused[] = $order->id;
+                    $refused[$order->id] = __('A kit is packed, not fitted: put it into test by its own page.', 'taxmod-manufacturing');
                     continue;
                 }
 
@@ -1406,8 +1448,8 @@ final class OrderActions
 
                 try {
                     $this->service->fitAllAndFinish($order->id, $boards, $today, [], $minutes);
-                } catch (ManufacturingError) {
-                    $refused[] = $order->id;
+                } catch (ManufacturingError $error) {
+                    $refused[$order->id] = $this->page->message($error);
                 }
             }
         })['act'];
@@ -1417,7 +1459,8 @@ final class OrderActions
         }
 
         if ($refused !== []) {
-            $back['short'] = implode(',', $refused);
+            $back['short'] = implode(',', array_keys($refused));
+            BulkReport::remember(__('Fit and finish: not every order went into test', 'taxmod-manufacturing'), $refused);
 
             return 'fit_finish_refused';
         }
@@ -1448,8 +1491,8 @@ final class OrderActions
             foreach ($chosen as $order) {
                 try {
                     $this->service->finishAll($order->id, $today, $minutes);
-                } catch (ManufacturingError) {
-                    $refused[] = $order->id;
+                } catch (ManufacturingError $error) {
+                    $refused[$order->id] = $this->page->message($error);
                 }
             }
         })['act'];
@@ -1459,7 +1502,8 @@ final class OrderActions
         }
 
         if ($refused !== []) {
-            $back['short'] = implode(',', $refused);
+            $back['short'] = implode(',', array_keys($refused));
+            BulkReport::remember(__('Finish all: not every order was finished', 'taxmod-manufacturing'), $refused);
 
             return 'finish_all_refused';
         }
@@ -1547,8 +1591,8 @@ final class OrderActions
                 if ($act !== null) {
                     $back['act'] = $act;
                 }
-            } catch (ManufacturingError) {
-                $short[] = $order;
+            } catch (ManufacturingError $error) {
+                $short[$order] = $this->page->message($error);
             }
         }
 
@@ -1556,7 +1600,8 @@ final class OrderActions
             return 'deleted';
         }
 
-        $back['short'] = implode(',', $short);
+        $back['short'] = implode(',', array_keys($short));
+        BulkReport::remember(__('Delete: not every order was deleted', 'taxmod-manufacturing'), $short);
 
         return 'delete_refused';
     }

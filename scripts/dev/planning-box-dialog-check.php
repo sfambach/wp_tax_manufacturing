@@ -64,7 +64,9 @@ $head = static fn (BuildOrder $o): string => (string) (new ReflectionMethod(Orde
 $dialog = 'taxmod-stock-project-box-';
 
 // A select with one answer only is followed by a hidden field that sends it (D-1504); the «+» comes after that.
-$plus   = static fn (string $html, int $project): bool => (bool) preg_match('#<select[^>]*name="box".*?</select>\s*(?:<input type="hidden"[^>]*>\s*)?<label class="button taxmod-square" for="' . preg_quote($dialog . $project, '#') . '"#s', $html);
+// Stage 2.0 item 61: with the stock, the container is the stock's tree chooser; the «+» follows its dialog.
+$chooser = '(?:<select[^>]*name="box".*?</select>\s*(?:<input type="hidden"[^>]*>\s*)?|name="box".*?taxmod-dialog-cancel[^>]*>[^<]*</label>(?:</span>)*\s*)';
+$plus   = static fn (string $html, int $project): bool => (bool) preg_match('#' . $chooser . '<label class="button taxmod-square" for="' . preg_quote($dialog . $project, '#') . '"#s', $html);
 
 $with = $head($built);
 $pruefe($plus($with, $built->project), 'a project with a box: «+» right behind the container choice', strip_tags($with));

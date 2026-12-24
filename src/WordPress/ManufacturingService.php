@@ -11,6 +11,7 @@ use TaxmodManufacturing\Core\BuildOrders;
 use TaxmodManufacturing\Core\Variants;
 use TaxmodManufacturing\Core\Costing;
 use TaxmodManufacturing\Core\Demand;
+use TaxmodManufacturing\Core\FittingMethod;
 use TaxmodManufacturing\Core\Findings;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\OrderChanges;
@@ -74,7 +75,100 @@ final class ManufacturingService
 
     public function table(string $node): Table
     {
-        return $this->modelTable($this->structure()->node($node));
+        $table = $this->modelTable($this->structure()->node($node));
+
+        // N21 (2.0, act with convert_to_unit_value): «Menge» of a fitting is a unit value — its parts read as their numbers.
+        return $node === 'fitting' ? $this->fittingPiecesFolded($table) : $table;
+    }
+
+    /** N21: whether «Menge» of a fitting holds unit values (after the act) — read once a request. */
+    private ?bool $fittingAmount = null;
+
+    private function fittingAmount(): bool
+    {
+        if ($this->fittingAmount !== null) {
+            return $this->fittingAmount;
+        }
+
+        $field = $this->structure()->field('fitting_pieces');
+
+        return $this->fittingAmount = method_exists(ModelDoor::class, 'unitValueParts') && method_exists(ModelDoor::class, 'unitValueFields')
+            && $this->modelAmountFields([$field]) !== [];
+    }
+
+    /**
+     * N21: the fittings with «Menge» as the number each unit-value part holds (prefix applied), so {@see BuildOrders} reads
+     * numbers as before. Plain numbers stay as they are. One read for the parts, one for the few prefixes (CD-7).
+     */
+    private function fittingPiecesFolded(Table $table): Table
+    {
+        if (! $this->fittingAmount()) {
+            return $table;
+        }
+
+        $field  = $this->structure()->field('fitting_pieces');
+        $values = [];
+
+        foreach ($table->ids() as $fitting) {
+            $values[$fitting] = $table->first($fitting, $field);
+        }
+
+        $ids      = PositionCounts::partsIn($values);
+        $parts    = $ids === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->unitValueParts($ids));
+        $prefixes = PositionCounts::prefixesIn($parts);
+        $factors  = $prefixes === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->factorsOf($prefixes));
+        $numbers  = PositionCounts::of($values, true, $parts, $factors);
+        $rows     = [];
+
+        // The unit the fittings already hold (the act gave them all «Stück»): a new fitting takes it where the stock names none.
+        foreach ($parts as $part) {
+            if ((int) ($part['unit'] ?? 0) > 0) {
+                $this->heldUnit ??= (int) $part['unit'];
+            }
+        }
+
+        foreach ($table->ids() as $fitting) {
+            $row = $table->valuesOf($fitting);
+
+            if (isset($row[$field])) {
+                $row[$field] = [OrderChanges::decimalOf((float) ($numbers[$fitting] ?? 0.0))];
+            }
+
+            $rows[$fitting] = $row;
+        }
+
+        return new Table($rows);
+    }
+
+    /** N21: the order changes, writing «Menge» of a fitting as a unit value once the act has run. */
+    public function orderChanges(): OrderChanges
+    {
+        if (! $this->fittingAmount()) {
+            return new OrderChanges($this->structure());
+        }
+
+        [$number, $unit] = $this->ask(static fn (ModelDoor $door): array => $door->unitValueFields());
+
+        return new OrderChanges($this->structure(), ['number' => (int) $number, 'unit' => (int) $unit, 'piece' => $this->pieceUnit()]);
+    }
+
+    /** N21: the unit the fittings already hold, seen while reading them. */
+    private ?int $heldUnit = null;
+
+    /** N21: the unit «Stück», as the stock names it (D-1298), else the one the fittings hold; 0 leaves the unit value's default. */
+    private function pieceUnit(): int
+    {
+        $answer = apply_filters('taxmod_stock_piece_unit', 0);
+
+        if (is_int($answer) && $answer > 0) {
+            return $answer;
+        }
+
+        if ($this->heldUnit === null) {
+            $this->table('fitting');
+        }
+
+        return $this->heldUnit ?? 0;
     }
 
     /** @return list<BuildOrder> */
@@ -152,6 +246,52 @@ final class ManufacturingService
         return $out;
     }
 
+    /**
+     * N25 (2.0, assumption): the bare board materials of the revisions an order line names — «Leiterplatte <gerber name>» from
+     * JLCPCB —, for the stock's material proposal of an order item. Every fitting revision, none when no board fits; nothing
+     * is written. The tables are read once, the labels in one read (CD-7).
+     *
+     * @return list<array{thing: int, revision: int, label: string}>
+     */
+    public function boardsNamed(string $title): array
+    {
+        $s = $this->structure();
+
+        if (trim($title) === '' || ! $s->hasNode('board') || ! $s->hasField('board_revisions')) {
+            return [];
+        }
+
+        $bare = $this->bareBoards();
+
+        if ($bare === []) {
+            return [];
+        }
+
+        $boardT = $this->table('board');
+        $pairs  = [];
+
+        foreach ($boardT->ids() as $board) {
+            foreach (array_map('intval', $boardT->all($board, $s->field('board_revisions'))) as $revision) {
+                if (isset($bare[$revision])) {
+                    $pairs[] = [$board, $revision];
+                }
+            }
+        }
+
+        $labels = $pairs === [] ? [] : $this->labelsOf(array_values(array_unique(array_merge(...$pairs))));
+        $named  = array_map(static fn (array $p): array => ['board_label' => $labels[$p[0]] ?? '', 'revision_label' => $labels[$p[1]] ?? ''], $pairs);
+        $out    = [];
+
+        foreach (\TaxmodManufacturing\Core\BoardName::matches($title, $named) as $i) {
+            [$board, $revision] = $pairs[$i];
+            $label = $named[$i]['revision_label'];
+            $out[] = ['thing' => $bare[$revision], 'revision' => $revision,
+                'label' => str_starts_with($label, $named[$i]['board_label']) ? $label : trim($named[$i]['board_label'] . ' ' . $label)];
+        }
+
+        return $out;
+    }
+
     /** D-1572, his word 21.11. 19:25: «aus einer Revision dann ein Platinenmaterial generieren» — possible once the model has both. */
     public function canMakeBareBoard(): bool
     {
@@ -221,7 +361,7 @@ final class ManufacturingService
      */
     public function create(int $project, string $count, ?int $box, string $title, ?array $chosen = null, bool $kit = false, ?string $due = null): int
     {
-        $changes   = new OrderChanges($this->structure());
+        $changes   = $this->orderChanges();
         $revisions = $changes->revisionsOf($project, $this->table('project'), $this->table('board'));
 
         if ($chosen !== null) {
@@ -341,6 +481,21 @@ final class ManufacturingService
     }
 
     /** Stefan 07.12.: the box a build order collects into — the goods receipt proposes it for what was bought for the order. */
+    /**
+     * Stage 1.4 «Bauen ohne Projektgebinde» (Variante A, Stefan 20.12.): the stock understands a build without a box — the order
+     * reserves its parts in the stock and uses them up where they lie.
+     */
+    public static function buildsWithoutBox(): bool
+    {
+        return (bool) apply_filters('taxmod_stock_builds_without_box', false);
+    }
+
+    /** The place a build books against: its box, 0 without one where the stock allows it (stage 1.4), else null. */
+    public static function buildPlace(BuildOrder $order): ?int
+    {
+        return $order->box ?? (self::buildsWithoutBox() ? 0 : null);
+    }
+
     public function boxOf(int $order): int
     {
         $s = $this->structure();
@@ -1447,7 +1602,7 @@ final class ManufacturingService
         }
 
         $all     = array_column($this->partsLists([$part->revision])[$part->revision] ?? [], 'id');
-        $changes = (new OrderChanges($this->structure()))->setDeferred($built, $assembly, [...$part->later, ...array_diff($positions, $part->unused)], array_diff($part->notSupplied, $positions), $all);
+        $changes = $this->orderChanges()->setDeferred($built, $assembly, [...$part->later, ...array_diff($positions, $part->unused)], array_diff($part->notSupplied, $positions), $all);
 
         if ($changes !== []) {
             $this->modelWrite($changes);
@@ -1508,7 +1663,7 @@ final class ManufacturingService
         }
 
         if ($use !== []) {
-            if (! has_filter(self::BOOK_FILTER) || $built->box === null) {
+            if (! has_filter(self::BOOK_FILTER) || self::buildPlace($built) === null) {
                 throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
             }
 
@@ -1530,7 +1685,7 @@ final class ManufacturingService
 
             foreach ($use as $position => $lines) {
                 // Prüftor 02.12. (CD: no special case by display text): the position stands on the booking's lines, not in its title.
-                $this->stockAnswer(apply_filters(self::BOOK_FILTER, null, ['reference' => $built->id, 'place' => $built->box, 'lines' => $lines, 'title' => $this->refillTitle($built, $refs[$position] ?? ''), 'date' => $today, 'position' => $position]));
+                $this->stockAnswer(apply_filters(self::BOOK_FILTER, null, ['reference' => $built->id, 'place' => self::buildPlace($built), 'lines' => $lines, 'title' => $this->refillTitle($built, $refs[$position] ?? ''), 'date' => $today, 'position' => $position]));
             }
         }
 
@@ -1539,7 +1694,7 @@ final class ManufacturingService
         foreach ($by as $assembly => $positions) {
             $part    = $built->assembly($assembly);
             $all     = array_column($lists[$part->revision] ?? [], 'id');
-            $changes = [...$changes, ...(new OrderChanges($this->structure()))->setDeferred($built, $assembly, array_diff($part->later, $positions), array_diff($part->notSupplied, $positions), $all)];
+            $changes = [...$changes, ...$this->orderChanges()->setDeferred($built, $assembly, array_diff($part->later, $positions), array_diff($part->notSupplied, $positions), $all)];
         }
 
         if ($changes !== []) {
@@ -1638,7 +1793,7 @@ final class ManufacturingService
 
         foreach ($back as $assembly => $positions) {
             $part    = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $built->id);
-            $changes = [...$changes, ...(new OrderChanges($this->structure()))->setDeferred($built, $assembly, [...$part->later, ...$positions],
+            $changes = [...$changes, ...$this->orderChanges()->setDeferred($built, $assembly, [...$part->later, ...$positions],
                 $fromNotSupplied ? array_diff($part->notSupplied, $positions) : $part->notSupplied, array_column($lists[$part->revision] ?? [], 'id'))];
         }
 
@@ -1711,7 +1866,7 @@ final class ManufacturingService
 
         foreach ($omit as $assembly => $positions) {
             $part    = $built->assembly($assembly);
-            $changes = [...$changes, ...(new OrderChanges($this->structure()))->setDeferred($built, $assembly, array_diff($part->later, $positions), [...$part->notSupplied, ...$positions], array_column($lists[$part->revision] ?? [], 'id'))];
+            $changes = [...$changes, ...$this->orderChanges()->setDeferred($built, $assembly, array_diff($part->later, $positions), [...$part->notSupplied, ...$positions], array_column($lists[$part->revision] ?? [], 'id'))];
         }
 
         if ($changes !== []) {
@@ -2093,7 +2248,7 @@ final class ManufacturingService
         // D-1763: the parts are stored as entered; whole boards only for the check «Fertig ≤ voll bestückt».
         $fitted = Demand::boardsFromPieces($pieces, $list);
         // His word 2026-11-15: any position of the list may be left out, not only an option.
-        $changes = (new OrderChanges($this->structure()))->updateAssembly($built, $assembly, $pieces, $unused, $all, $all, $tested, $done, $note, $today, array_map('floatval', array_column($list, 'count', 'id')));
+        $changes = $this->orderChanges()->updateAssembly($built, $assembly, $pieces, $unused, $all, $all, $tested, $done, $note, $today, array_map('floatval', array_column($list, 'count', 'id')));
         $made    = $done === null ? 0 : $done - $part->done;
         // D-1598: positions of another variant drop out like a left-out one, but are never stored as «unused».
         // D-1652/D-1653: nor does one fitted later or delivered without.
@@ -2119,7 +2274,7 @@ final class ManufacturingService
         }
 
         if ($use !== [] && has_filter(self::BOOK_FILTER)) {
-            if ($built->box === null) {
+            if (self::buildPlace($built) === null) {
                 throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
             }
 
@@ -2136,7 +2291,7 @@ final class ManufacturingService
 
             // D-1425: the price is read from the very lots the booking below takes, before it takes them.
             $cost   = $made > 0 && $minutes !== null ? $this->costPerBoard($built, $made, $use, $minutes, $today, $built->kit ? 0 : Demand::boardJoints($list, $out)) : null;
-            $answer = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => $built->box, 'lines' => $use, 'title' => $built->label, 'date' => $today]);
+            $answer = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => self::buildPlace($built), 'lines' => $use, 'title' => $built->label, 'date' => $today]);
 
             if (is_wp_error($answer)) {
                 throw ManufacturingError::stockRefused($answer->get_error_message());
@@ -2154,7 +2309,7 @@ final class ManufacturingService
                 if ($booked === 'booked') {
                     // The consumption is already booked; give it back so the box shows what it did before. Review F12: a refused
                     // return is said, not swallowed — the box would show less than it holds.
-                    $returned = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => $built->box, 'lines' => array_map(static fn (float $q): float => -$q, $use), 'title' => $built->label, 'date' => $today]);
+                    $returned = apply_filters(self::BOOK_FILTER, null, ['reference' => $order, 'place' => self::buildPlace($built), 'lines' => array_map(static fn (float $q): float => -$q, $use), 'title' => $built->label, 'date' => $today]);
 
                     if (is_wp_error($returned)) {
                         // Pi1541 12.12.: the cause in words, not its bare detail («94581» for a missing Material-Kategorie).
@@ -2319,7 +2474,7 @@ final class ManufacturingService
             return null;
         }
 
-        $answer = apply_filters(self::PRICES_FILTER, null, ['reference' => $order->id, 'place' => $order->box, 'lines' => $use]);
+        $answer = apply_filters(self::PRICES_FILTER, null, ['reference' => $order->id, 'place' => self::buildPlace($order) ?? $order->box, 'lines' => $use]);
 
         if (is_wp_error($answer) || ! is_array($answer)) {
             throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock does not know the parts\' prices.', 'taxmod-manufacturing'));
@@ -2866,7 +3021,7 @@ final class ManufacturingService
         if ($orders !== []) {
             $plain    = $this->partsLists(array_values(array_unique(array_merge([], ...array_map(static fn (BuildOrder $o): array => array_map(static fn (Assembly $a): int => $a->revision, $o->assemblies), $orders)))));
             $assigned = $this->assignments(array_map(static fn (BuildOrder $o): int => $o->id, $orders));
-            $writer   = new OrderChanges($this->structure());
+            $writer   = $this->orderChanges();
 
             foreach ($orders as $order) {
                 array_push($changes, ...$writer->piecesFromBoards($order, $this->assignedLists($order, $plain, $assigned[$order->id] ?? [])));
@@ -2981,7 +3136,7 @@ final class ManufacturingService
     /** D-1464: the plan does not work — the «Fertig» order becomes «Fehlgeschlagen», with the finding. */
     public function markFailed(int $order, string $finding): void
     {
-        $this->modelWrite((new OrderChanges($this->structure()))->markFailed($this->derived([$this->order($order)])[0], $finding));
+        $this->modelWrite($this->orderChanges()->markFailed($this->derived([$this->order($order)])[0], $finding));
     }
 
     /**
@@ -3143,7 +3298,10 @@ final class ManufacturingService
         $things = [];
 
         foreach ($this->costOf($lots) as $cost) {
-            foreach ((array) ($cost['parts'] ?? []) as $part) {
+            // Stefan 23.12. «der Fehler wurde beim Fertigstellen trotzdem angezeigt … scheint das nicht neu zu laden»: a value
+            // entered in the stock since the completion counts — the stock prices the parts again with today's values, as
+            // «Bestanden» will; the frozen parts only where it does not.
+            foreach ((array) ($cost['parts_today'] ?? $cost['parts'] ?? []) as $part) {
                 if (($part['unit_price'] ?? null) === null) {
                     $things[] = (int) ($part['thing'] ?? 0);
                 }
@@ -3698,6 +3856,90 @@ final class ManufacturingService
     }
 
     /**
+     * Stage 1.4, Frage 5 (Stefan 23.12.; L4 entschieden 12.12.): the content of a kit material of a revision — the parts of its
+     * parts list that are fitted (not «nicht bestücken», not «extern»), summed per material, and its bare board once. Null for a
+     * material that is no kit or names no revision.
+     *
+     * @return array{revision: int, content: array<int, float>}|null
+     */
+    public function kitContentOf(int $thing): ?array
+    {
+        $s = $this->structure();
+
+        if ($thing <= 0 || ! $this->canKit() || ! $s->hasField('assembled_revision')) {
+            return null;
+        }
+
+        $record   = $this->modelRecords([$thing]);
+        $revision = (int) ($record->first($thing, $s->field('assembled_revision')) ?? 0);
+
+        if ((int) ($record->first($thing, $s->field('assembled_art')) ?? 0) !== (int) $s->value('art_kit')) {
+            return null;
+        }
+
+        // A bought kit marked «Kit» without a revision: a kit whose content is still missing (Stefan 23.12.).
+        if ($revision <= 0) {
+            return ['revision' => 0, 'content' => []];
+        }
+
+        $content = [];
+        $board   = $this->bareBoards()[$revision] ?? 0;
+
+        if ($board > 0) {
+            $content[$board] = 1.0;
+        }
+
+        foreach ($this->partsLists([$revision])[$revision] ?? [] as $line) {
+            if ($line['fitting'] === '' && $line['thing'] > 0) {
+                $content[$line['thing']] = ($content[$line['thing']] ?? 0.0) + $line['count'];
+            }
+        }
+
+        return ['revision' => $revision, 'content' => $content];
+    }
+
+    /**
+     * Stage 1.4, Frage 5 (Stefan 23.12.: bought kits are kits too): marks materials as art «Kit» — what was asked, its label and
+     * art now, and, with `$dryRun` false, one act setting the art. A material of a revision is left out (its art is the
+     * manufacturing's). Way back: undo the act.
+     *
+     * @param list<int> $things
+     * @return array{rows: list<array{thing: int, label: string, kit: bool, skipped: string}>, act?: int|null}
+     */
+    public function markKits(array $things, bool $dryRun = true): array
+    {
+        $s = $this->structure();
+
+        if (! $this->canKit()) {
+            throw ManufacturingError::notConfigured('assembled_art');
+        }
+
+        $things  = array_values(array_unique(array_filter(array_map('intval', $things))));
+        $records = $this->modelRecords($things);
+        $labels  = $this->labelsOf($things);
+        $kit     = (string) $s->value('art_kit');
+        $rows    = [];
+        $changes = [];
+
+        foreach ($things as $thing) {
+            $is       = (string) ($records->first($thing, $s->field('assembled_art')) ?? '') === $kit;
+            $revision = $s->hasField('assembled_revision') ? (int) ($records->first($thing, $s->field('assembled_revision')) ?? 0) : 0;
+            $skipped  = ! $records->has($thing) ? 'unknown' : ($revision > 0 ? 'has_revision' : ($is ? 'already_kit' : ''));
+            $rows[]   = ['thing' => $thing, 'label' => (string) ($labels[$thing] ?? '#' . $thing), 'kit' => $is, 'skipped' => $skipped];
+
+            if ($skipped === '') {
+                $changes[] = ['op' => 'set_values', 'record' => (string) $thing, 'values' => [(string) $s->field('assembled_art') => ['values' => [$kit]]]];
+            }
+        }
+
+        if ($dryRun || $changes === []) {
+            return ['rows' => $rows];
+        }
+
+        return ['rows' => $rows, 'act' => $this->modelWrite($changes)['act'] ?? null];
+    }
+
+    /**
      * D-1616 (CD-7): {@see existingMaterial()} for many revisions at once — one read of the referrers, one of their records.
      *
      * @param list<int> $revisions
@@ -3782,7 +4024,62 @@ final class ManufacturingService
 
     public function setBox(int $order, int $box): void
     {
-        $this->modelWrite((new OrderChanges($this->structure()))->setBox($this->order($order), $box));
+        $this->modelWrite($this->orderChanges()->setBox($this->order($order), $box));
+    }
+
+    /** Stage 2.0 item 62: the first picture of a board revision as a URL, '' without one (media id or address). */
+    public function revisionImage(int $revision, string $size = 'large'): string
+    {
+        $s = $this->structure();
+
+        if (! $s->hasField('images')) {
+            return '';
+        }
+
+        try {
+            $first = (string) ($this->table('board_revision')->all($revision, $s->field('images'))[0] ?? '');
+        } catch (ManufacturingError) {
+            return '';
+        }
+
+        // A picture is kept as its attachment id, written «media:<id>» by a module, or as an address.
+        $media = preg_match('/^(?:media:)?(\d+)$/', $first, $m) === 1 ? (int) $m[1] : 0;
+
+        return $media > 0 ? (string) wp_get_attachment_image_url($media, $size) : (wp_http_validate_url($first) ? $first : '');
+    }
+
+    /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */
+    public const WORKPLACES_FILTER = 'taxmod_stock_places_with_function';
+
+    /** N19c: whether an order can name its workplace — the field is in the model and the stock knows workplaces. */
+    public function canChooseWorkplace(): bool
+    {
+        return $this->structure()->hasField('order_workplace') && has_filter(self::WORKPLACES_FILTER);
+    }
+
+    /**
+     * N19c: the workplaces to choose from, place → name; empty while none has the function.
+     *
+     * @return array<int, string>
+     */
+    public function workplaces(): array
+    {
+        $places = $this->canChooseWorkplace() ? apply_filters(self::WORKPLACES_FILTER, null, ['function' => 'workplace']) : [];
+        $places = is_array($places) ? array_values(array_filter(array_map('intval', $places))) : [];
+
+        return $places === [] ? [] : $this->labelsOf($places);
+    }
+
+    /** N19c: the workplace an order names, 0 for none. */
+    public function workplaceOf(int $order): int
+    {
+        return $this->canChooseWorkplace() ? (int) ($this->table('order')->first($order, $this->structure()->field('order_workplace')) ?? 0) : 0;
+    }
+
+    /** N19c: names the order's workplace, 0 takes it off; one act. */
+    public function setWorkplace(int $order, int $place): void
+    {
+        $this->modelWrite([['op' => 'set_values', 'record' => (string) $order, 'values' => [(string) $this->structure()->field('order_workplace') => $place > 0 ? (string) $place : '']]]);
     }
 
     /**
@@ -3987,7 +4284,7 @@ final class ManufacturingService
         $built = $this->order($order);
 
         // E22 (e2e 11.12.): without a box nothing can be provided nor consumed at «Fertig» — «In Bau» waits for one.
-        if ($to === 'order_building' && $built->box === null) {
+        if ($to === 'order_building' && self::buildPlace($built) === null) {
             throw ManufacturingError::stockRefused(__('No container is assigned to the order: first choose a container in the header, then «In build».', 'taxmod-manufacturing'));
         }
 
@@ -3996,7 +4293,7 @@ final class ManufacturingService
             throw ManufacturingError::testsOpen($order);
         }
 
-        $this->modelWrite((new OrderChanges($this->structure()))->setStep($built, $to, $today, $missing, $reason));
+        $this->modelWrite($this->orderChanges()->setStep($built, $to, $today, $missing, $reason));
     }
 
     /**
@@ -4036,7 +4333,7 @@ final class ManufacturingService
 
         Variants::assertOffered($named, $variant);
 
-        $changes = (new OrderChanges($this->structure()))->setVariant($built, $part, $variant, $named);
+        $changes = $this->orderChanges()->setVariant($built, $part, $variant, $named);
 
         if ($changes === []) {
             return 'nothing';
@@ -4134,6 +4431,94 @@ final class ManufacturingService
         return array_map(static fn (array $lines): array => array_column($lines, 'arts', 'id'), $this->packingLines());
     }
 
+    /**
+     * Stage 1.4, Frage 6: how each position is fitted — its own field «Bestückart» where the model has it and it is set, else
+     * the preset from the material's name and its nodes (SMD → reflow, else by hand). Read once per request.
+     *
+     * @param list<int>      $positions
+     * @param array<int, int> $things position → its material
+     * @return array<int, string> position → 'hand'|'reflow'
+     */
+    public function fittingMethodsOf(array $positions, array $things): array
+    {
+        $s      = $this->structure();
+        $stored = [];
+
+        if ($positions !== [] && $s->hasField('position_method')) {
+            $table = $this->table('bom_position');
+
+            foreach ($positions as $position) {
+                $value = (string) ($table->first($position, $s->field('position_method')) ?? '');
+                $stored[$position] = match (true) {
+                    $s->hasValue('method_reflow') && $value === (string) $s->value('method_reflow') => FittingMethod::REFLOW,
+                    $s->hasValue('method_hand') && $value === (string) $s->value('method_hand')     => FittingMethod::HAND,
+                    $s->hasValue('method_none') && $value === (string) $s->value('method_none')     => FittingMethod::NONE,
+                    default                                                                         => '',
+                };
+            }
+        }
+
+        $words = $this->materialWords(array_values(array_unique(array_filter($things))));
+        $out   = [];
+
+        foreach ($positions as $position) {
+            $out[$position] = FittingMethod::of($stored[$position] ?? '', $words[$things[$position] ?? 0] ?? []);
+        }
+
+        return $out;
+    }
+
+    /** @var array<string, array<int, list<string>>> */
+    private static array $words = [];
+
+    /**
+     * A material's name with the names of its node and every node above it, for {@see FittingMethod::preset()}.
+     *
+     * @param list<int> $things
+     * @return array<int, list<string>>
+     */
+    private function materialWords(array $things): array
+    {
+        if ($things === [] || ! method_exists(ModelDoor::class, 'roles')) {
+            return [];
+        }
+
+        $key = ModelDoor::writes() . ':' . implode(',', $things);
+
+        if (isset(self::$words[$key])) {
+            return self::$words[$key];
+        }
+
+        $door   = ModelDoor::shared();
+        $names  = [];
+        $parent = [];
+        $roots  = class_exists(\TaxmodStock\WordPress\StockService::class) && method_exists(\TaxmodStock\WordPress\StockService::class, 'materialRoots')
+            ? $this->stock()->materialRoots() : array_filter([(int) (ModelDoor::roles()->find('nodes', 'material_root') ?? 0)]);
+
+        foreach ($roots as $root) {
+            foreach ($door->tree((int) $root) as $at => $row) {
+                $parent[(int) $at] = (int) $row['parent'];
+                $names[(int) $at]  = (string) $row['name'];
+            }
+        }
+
+        $nodes  = $door->nodesOf($things);
+        $labels = $this->labelsOf($things);
+        $out    = [];
+
+        foreach ($things as $thing) {
+            $words = [(string) ($labels[$thing] ?? '')];
+
+            for ($at = (int) ($nodes[$thing] ?? 0), $i = 0; $at > 0 && $i < 32; $at = $parent[$at] ?? 0, $i++) {
+                $words[] = $names[$at] ?? '';
+            }
+
+            $out[$thing] = array_values(array_filter($words));
+        }
+
+        return self::$words[$key] = $out;
+    }
+
     /** @return list<int> the positions of a revision's parts list, in their order */
     public function positionsOf(int $revision): array
     {
@@ -4195,7 +4580,9 @@ final class ManufacturingService
                     'cut'     => $strips > 0.0 ? $piece : 0,
                     // Stefan 06.12.: the solder joints of the line — its pins, else the part's «Polzahl», else 2 per piece.
                     'joints'  => Demand::joints($counts[$position] ?? 1.0, $piece, $partPins[$partOf[$position]] ?? 0),
-                    'fitting' => $s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : '',
+                    // Stage 1.4, Frage 6: «Bestückart: nicht bestücken» is «Best.: nein».
+                    'fitting' => $s->hasField('position_method') && $s->hasValue('method_none') && (string) $positions->first($position, $s->field('position_method')) === (string) $s->value('method_none')
+                        ? 'no' : ($s->hasField('position_fitting') ? $fitting($positions->first($position, $s->field('position_fitting'))) : ''),
                     'ref'     => $s->hasField('position_ref') ? implode(', ', $positions->all($position, $s->field('position_ref'))) : '',
                     // D-1642: what the position demands of its material's key values; none = the guide material itself.
                     'demands' => $demands[$position] ?? [],
@@ -4611,13 +4998,13 @@ final class ManufacturingService
             throw ManufacturingError::boardsReserved($order);
         }
 
-        $this->modelWrite((new OrderChanges($this->structure()))->setBoards($built, $revisions, $this->boardsOfRevisions(array_values(array_unique([...$have, ...$revisions])))));
+        $this->modelWrite($this->orderChanges()->setBoards($built, $revisions, $this->boardsOfRevisions(array_values(array_unique([...$have, ...$revisions])))));
     }
 
     /** D-1300: count in any step before the order is closed, revision while it is «Angelegt» (D-1373). */
     public function setHead(int $order, string $count, ?int $revision, ?string $due = null): void
     {
-        $this->modelWrite((new OrderChanges($this->structure()))->setHead($this->order($order), $count, $revision, $due));
+        $this->modelWrite($this->orderChanges()->setHead($this->order($order), $count, $revision, $due));
     }
 
     public const RELEASE_FILTER = 'taxmod_stock_release';
@@ -4710,7 +5097,7 @@ final class ManufacturingService
     /** D-1373: one step back, until the first fitted board. */
     public function stepBack(int $order): void
     {
-        $this->modelWrite((new OrderChanges($this->structure()))->stepBack($this->order($order)));
+        $this->modelWrite($this->orderChanges()->stepBack($this->order($order)));
     }
 
     /** @return array<int, string> newest revision id => «board · revision», one per board of the project (D-1300) */
@@ -4727,7 +5114,7 @@ final class ManufacturingService
      */
     public function boardsOfProjects(array $projects): array
     {
-        $changes  = new OrderChanges($this->structure());
+        $changes  = $this->orderChanges();
         $projectT = $this->table('project');
         $boardT   = $this->table('board');
         $newest   = [];

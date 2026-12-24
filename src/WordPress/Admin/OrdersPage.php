@@ -150,6 +150,9 @@ final class OrdersPage
 
     public const NONCE = 'taxmod_manufacturing';
 
+    /** Stage 2.0 item 62: the query key of the step-by-step fitting (its assembly); `schritt` is the step. */
+    public const FIT_STEP = 'bestuecken';
+
     /** Stefan 19.12.: the log's kind of the Umbuchung «Gebinde leer räumen». */
     private const EMPTIED = 'emptied';
 
@@ -215,7 +218,12 @@ final class OrdersPage
 
     private function content(): string
     {
-        $html = $this->notice();
+        // 2.0 item 6: what a bulk action left behind, each order with its reason, as the modeller's error log.
+        $html = $this->notice() . BulkReport::take(function (int $id): array {
+            $order = array_values(array_filter($this->service->orders(), static fn (BuildOrder $o): bool => $o->id === $id))[0] ?? null;
+
+            return $order === null ? ['label' => '#' . $id, 'url' => ''] : ['label' => $order->label, 'url' => $this->orderUrl($order)];
+        });
 
         $missing = $this->service->structure()->missing();
 
@@ -565,6 +573,13 @@ final class OrdersPage
             $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => $options, 'slug' => 'options'];
         }
 
+        // N19a (2.0, provisional): in planning the whole parts list against the stock, information only.
+        $glance = $order->step === 'order_planned' ? $this->availabilityAtGlance($order, $labels, $demand) : '';
+
+        if ($glance !== '') {
+            $sections[] = ['title' => __('Availability (information)', 'taxmod-manufacturing'), 'html' => $glance, 'open' => false, 'slug' => 'availability'];
+        }
+
         $leftOut = $order->isClosed() || $order->step === 'order_planned' ? '' : $this->leftOut($order, $labels, $demand);
 
         if ($leftOut !== '') {
@@ -579,7 +594,15 @@ final class OrdersPage
                 $fitting .= $this->assemblyForm($order, $assembly, $labels, $lists[$assembly->revision] ?? [], $demand[$assembly->id] ?? [], $where);
             }
 
-            $sections[] = ['title' => __('Fitting', 'taxmod-manufacturing'), 'html' => $fitting, 'open' => $order->step === 'order_building', 'slug' => 'fitting'];
+            // Stage 2.0 item 62 (provisional): one position at a time, large, for the phone at the bench.
+            $stepping = absint($_GET[self::FIT_STEP] ?? 0);
+            $assembly = $stepping > 0 && $order->step === 'order_building' && ! $order->isClosed() ? $order->assembly($stepping) : null;
+
+            if ($assembly !== null) {
+                $sections[] = ['title' => __('Fitting step by step', 'taxmod-manufacturing'), 'html' => $this->fitStep($order, $assembly, $labels, $lists[$assembly->revision] ?? [], $demand[$assembly->id] ?? [], $where), 'open' => true, 'slug' => 'fit-step'];
+            }
+
+            $sections[] = ['title' => __('Fitting', 'taxmod-manufacturing'), 'html' => $fitting, 'open' => $order->step === 'order_building' && $assembly === null, 'slug' => 'fitting'];
         }
 
         // D-1419, D-1433: the boards with their statuses from the first completion on; a kit's too, for its labels.
@@ -700,6 +723,49 @@ final class OrdersPage
      * @param array<int, string> $labels
      * @param array<int, list<array{position: int, thing: int, unused: bool}>> $demand
      */
+    /**
+     * N19a (2.0, provisional — chosen by the coordinator after the recommendation, 23.12.): while planning, per material what the
+     * order still needs, what lies free in the stock outside its box, what is ordered for it and what is short then. Nothing is
+     * reserved and nothing counts as missing here (Stefan 21.11. 10:34); substitutes are offered in «Bereitstellung».
+     *
+     * @param array<int, string> $labels
+     * @param array<int, list<array<string, mixed>>> $demand
+     */
+    private function availabilityAtGlance(BuildOrder $order, array $labels, array $demand): string
+    {
+        $things = array_values(array_unique(array_map('intval', array_merge([], ...array_map(static fn (array $rows): array => array_column($rows, 'thing'), array_values($demand))))));
+
+        if ($things === []) {
+            return '';
+        }
+
+        $free = array_map(static fn (array $at): float => array_sum($at), $this->service->placesOf($things, (int) $order->box));
+        $rows = \TaxmodManufacturing\Core\Availability::rows($demand, $free, array_map(static fn (array $stages): float => $stages['ordered'], $this->service->supplyOf($order->id)));
+
+        if ($rows === []) {
+            return '';
+        }
+
+        $labels += $this->service->labelsOf(array_values(array_diff(array_column($rows, 'thing'), array_keys($labels))));
+        $html    = '';
+        $short   = 0;
+
+        foreach ($rows as $row) {
+            $short += $row['short'] > 0.0 ? 1 : 0;
+            $html  .= '<tr><th scope="row" class="check-column"></th><td>' . $this->part($row['thing'], $labels, $order) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::number($row['needed'])) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::number($row['free'])) . '</td>'
+                . '<td class="taxmod-right">' . esc_html(ListPage::number($row['ordered'])) . '</td>'
+                . '<td class="taxmod-right">' . ($row['short'] > 0.0 ? '<span class="taxmod-warning">' . esc_html(ListPage::number($row['short'])) . '</span>' : '—') . '</td></tr>';
+        }
+
+        return '<p class="description">' . esc_html__('Information only: nothing is reserved here. What is missing counts from «Staging» on, substitutes are offered there.', 'taxmod-manufacturing') . '</p>'
+            /* translators: %d: materials short */
+            . Bar::list(sprintf(_n('%d material short', '%d materials short', $short, 'taxmod-manufacturing'), $short))
+            . Table::list([[__('Material', 'taxmod-manufacturing')], [__('Still needed', 'taxmod-manufacturing'), '7em'], [__('Free in stock', 'taxmod-manufacturing'), '7em'],
+                [__('Ordered', 'taxmod-manufacturing'), '7em'], [__('Short', 'taxmod-manufacturing'), '6em']], $html);
+    }
+
     private function leftOut(BuildOrder $order, array $labels, array $demand): string
     {
         $items = '';
@@ -756,7 +822,7 @@ final class OrdersPage
                 . '</li>';
         }
 
-        $bulk = $open > 1 && $many ? '<p>' . ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Cancel the ticked scrap entries with their replacements in one step.', 'taxmod-manufacturing')]) . '</p>' : '';
+        $bulk = $open > 1 && $many ? Bar::buttons([[ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Cancel the ticked scrap entries with their replacements in one step.', 'taxmod-manufacturing')])]]) : '';
 
         return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
             $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
@@ -977,6 +1043,9 @@ final class OrdersPage
             'order_test', 'order_rework', 'order_done', 'order_failed' => in_array('pieces', $slugs, true) ? 'pieces' : 'fitting',
             default          => '',
         };
+        // Zwischenlauf 5: «Step by step» and each «Fitted, next» open on the step's own tab — it stood hidden behind «Bestückung».
+        // The address of a step carries no other view (a tab link drops the step), so the step wins over a view kept in the form.
+        $asked  = absint($_GET[self::FIT_STEP] ?? 0) > 0 && in_array('fit-step', $slugs, true) ? 'fit-step' : $asked;
         $active = in_array($asked, $slugs, true) ? $asked : (in_array($work, $slugs, true) ? $work : $slugs[0]);
         $here   = $this->url(['auftrag' => $order->id, 'tab' => $this->tab()]);
         $panels = '';
@@ -1095,12 +1164,14 @@ final class OrdersPage
                 : ListPage::field(InputKind::Number, 'count', (string) $order->count, ['id' => $id . '-count', 'min' => max([1, ...array_map(static fn ($a): int => $a->done, $order->assemblies)]), 'step' => 1]),
                 'hint' => $planned || $locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing')],
             ['label' => __('Container', 'taxmod-manufacturing'), 'for' => $boxOpen ? $id . '-box' : '', 'control' => ! $boxOpen
-                ? ($order->box === null ? $text('—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
-                : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']) . $boxNew,
+                ? ($order->box === null ? $text(ManufacturingService::buildsWithoutBox() ? __('none — parts are reserved in the stock and used up where they lie', 'taxmod-manufacturing') : '—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
+                : $this->boxChooser($order, $boxes, $id) . $boxNew,
                 'hint' => $boxOpen
                     ? ($boxForm !== '' && count($boxes) === 1 ? __('The project has no container yet: create one with «+».', 'taxmod-manufacturing')
                         : __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing'))
                     : ($locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing'))],
+            // N19c with N10 (2.0, provisional): where the order is worked on — a place with the function «Arbeitsplatz».
+            ...$this->workplaceRow($order, $id),
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
             ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
         ];
@@ -1338,6 +1409,21 @@ final class OrdersPage
         }
 
         return $where;
+    }
+
+    /**
+     * Stage 2.0 item 61 (provisional, coordinator 23.12.): the container is chosen from every storage place in the stock's tree,
+     * the project's boxes first — they are normal containers on the shelf (Stefan's card 23.12. 09:35). Without the stock's
+     * chooser the project's boxes as before.
+     *
+     * @param array<int, string> $boxes 0 → «no container», then the project's boxes
+     */
+    private function boxChooser(BuildOrder $order, array $boxes, string $id): string
+    {
+        $tree = (string) apply_filters('taxmod_stock_place_picker', '', ['name' => 'box', 'chosen' => (int) $order->box, 'preferred' => array_values(array_filter(array_keys($boxes))),
+            'title' => __('Container', 'taxmod-manufacturing')]);
+
+        return $tree !== '' ? $tree : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']);
     }
 
     private function placeLink(int $place, string $label): string
@@ -1579,6 +1665,31 @@ final class OrdersPage
     }
 
     /**
+     * N19c: the head row «Arbeitsplatz» — a choice while the order is open, the place afterwards; nothing while the model has no
+     * field or the stock no workplace.
+     *
+     * @return list<array<string, string>>
+     */
+    private function workplaceRow(BuildOrder $order, string $id): array
+    {
+        $places = $this->service->workplaces();
+
+        if ($places === []) {
+            return [];
+        }
+
+        $chosen = $this->service->workplaceOf($order->id);
+
+        if ($order->isClosed()) {
+            return [['label' => __('Workplace', 'taxmod-manufacturing'), 'control' => '<strong>' . ($chosen > 0 ? $this->placeLink($chosen, $places[$chosen] ?? '#' . $chosen) : '—') . '</strong>']];
+        }
+
+        return [['label' => __('Workplace', 'taxmod-manufacturing'), 'for' => $id . '-workplace',
+            'control' => SelectMarkup::of('workplace', [0 => __('— no workplace —', 'taxmod-manufacturing')] + $places, (string) $chosen, false, '', ['id' => $id . '-workplace']),
+            'hint' => __('Where the order is worked on: a place with the function «Workplace».', 'taxmod-manufacturing')]];
+    }
+
+    /**
      * The note of «← In Planung» (Stefan 30.11. 20:04): every reservation goes and is set anew later; what was booked into the
      * box stays there and counts again at the next staging (D-1384). Null where the list does not know the counts.
      */
@@ -1652,7 +1763,8 @@ final class OrdersPage
         // D-1300: only out of «Bereitstellung», out of «Planung» only where the model has no «Bereitstellung» (Stefan 02.12.).
         if ($order->step === ($staging ? 'order_staging' : 'order_planned')) {
             // E22 (e2e 11.12.): without a box «In Bau» is refused — the button is greyed out with the reason, not «Alle Teile sind bereit».
-            $buttons .= $order->box === null
+            // Stage 1.4 (Variante A): where the stock builds without a box, «In Bau» goes on without one.
+            $buttons .= $order->box === null && ! ManufacturingService::buildsWithoutBox()
                 ? ListPage::iconButton(self::ICON_FORWARD, $name['order_building'] . ' →', disabled: __('No container is assigned to the order: first choose a container in the header, then «In build».', 'taxmod-manufacturing'), primary: true)
                 : ($missing === 0
                 ? $this->dialogForm('building', $order, $name['order_building'] . ' →', __('Release to build', 'taxmod-manufacturing'),
@@ -1748,10 +1860,8 @@ final class OrdersPage
         $closed = $order->isClosed() || $order->step !== 'order_building';
         $a      = (string) $assembly->id;
         $grid   = [];
-        // D-1762: the same fitting order as staging and the pick list (Bestückregeln, then height).
-        // e2e 13.12.: the bare board (position 0) stays the first row.
-        $rows   = AssemblyOrder::sort($rows, static fn (array $row): int => (int) $row['thing'],
-            ...[...$this->service->assemblyOrder(array_map(static fn (array $row): int => (int) $row['thing'], $rows)), array_values(array_map(static fn (array $row): int => (int) $row['thing'], array_filter($rows, static fn (array $row): bool => $row['position'] === 0)))]);
+        $rows    = $this->fittingRows($rows, $positions);
+        $method  = [\TaxmodManufacturing\Core\FittingMethod::HAND => __('by hand', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\FittingMethod::REFLOW => __('reflow', 'taxmod-manufacturing'), \TaxmodManufacturing\Core\FittingMethod::NONE => __('not fitted', 'taxmod-manufacturing')];
 
         foreach ($rows as $row) {
             $position = (string) $row['position'];
@@ -1766,7 +1876,8 @@ final class OrdersPage
             $tick     = $row['position'] === 0 || $closed ? '' : ListPage::field(InputKind::Tick, 'selected[]', $position, ['form' => $bulk, 'label' => __('Select', 'taxmod-manufacturing')]);
             $cells    = [
                 $tick,
-                esc_html($row['position'] === 0 ? __('Board', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '')),
+                esc_html($row['position'] === 0 ? __('Board', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? ''))
+                    . (($row['method'] ?? '') === '' ? '' : '<br><span class="description">' . esc_html($method[$row['method']] ?? '') . '</span>'),
                 $this->part($row['thing'], $labels, $order),
                 implode(', ', array_map(fn (int $place): string => $this->placeLink($place, $labels[$place] ?? '#' . $place), $where[$row['thing']] ?? [])) ?: '—',
                 esc_html($count($row['needed'])),
@@ -1820,9 +1931,82 @@ final class OrdersPage
             'action', self::BULK_SCRAP, __('Book scrap', 'taxmod-manufacturing'), $bulk, tooltip: __('Book scrap of the selected positions, with a reason', 'taxmod-manufacturing'))]] : [])
             . $this->hidden(['order' => (string) $order->id, 'assembly' => (string) $assembly->id, 'tab' => $this->tab()], $bulk);
 
+        $stepper = $closed || ! $tickable ? '' : '<p>' . ListPage::button(__('Step by step', 'taxmod-manufacturing'), $this->url(['tab' => $this->tab(), 'auftrag' => $order->id, self::FIT_STEP => $assembly->id]) . '#fit-step') . '</p>';
+
         return '<h3>' . esc_html($labels[$assembly->revision] ?? '#' . $assembly->revision)
             . ' · ' . esc_html(sprintf(__('%1$d of %2$d fitted', 'taxmod-manufacturing'), Demand::boardsFitted($rows), $order->count)) . '</h3>'
-            . $bar . $table;
+            . $stepper . $bar . $table;
+    }
+
+    /**
+     * The rows of a fitting in the order they are fitted: D-1762 Bestückregeln, then height; the board (position 0) first;
+     * stage 1.4 question 6 reflow before by hand. Each row carries its 'method'.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @param list<array<string, mixed>> $positions
+     * @return list<array<string, mixed>>
+     */
+    private function fittingRows(array $rows, array $positions): array
+    {
+        // D-1762: the same fitting order as staging and the pick list (Bestückregeln, then height).
+        // e2e 13.12.: the bare board (position 0) stays the first row.
+        $rows   = AssemblyOrder::sort($rows, static fn (array $row): int => (int) $row['thing'],
+            ...[...$this->service->assemblyOrder(array_map(static fn (array $row): int => (int) $row['thing'], $rows)), array_values(array_map(static fn (array $row): int => (int) $row['thing'], array_filter($rows, static fn (array $row): bool => $row['position'] === 0)))]);
+        // Stage 1.4, Frage 6 (Stefan 23.12. «Ja, je Position»): reflow first, then by hand — the board stays first; each kept in
+        // the order above. The method stands under the designators.
+        $methods = $this->service->fittingMethodsOf(array_column($positions, 'id'), array_column($positions, 'thing', 'id'));
+        $board   = array_values(array_filter($rows, static fn (array $row): bool => $row['position'] === 0));
+        $rows    = [...$board, ...\TaxmodManufacturing\Core\FittingMethod::sort(array_map(static fn (array $row): array => $row + ['method' => $methods[$row['position']] ?? ''], array_values(array_filter($rows, static fn (array $row): bool => $row['position'] !== 0))))];
+
+        return $rows;
+    }
+
+    /**
+     * Stage 2.0 item 62 (provisional): the fitting of one assembly one position at a time — reference, material, place and
+     * count large, the board's picture below; «Fitted, next» saves the count of this position only (op fit_one) and opens the
+     * next one. The steps are the open positions in the fitting order; the board, left-out and later ones are no step.
+     *
+     * @param array<int, string>          $labels
+     * @param list<array<string, mixed>>  $positions
+     * @param list<array<string, mixed>>  $rows
+     * @param array<int, list<int>>       $where
+     */
+    private function fitStep(BuildOrder $order, Assembly $assembly, array $labels, array $positions, array $rows, array $where): string
+    {
+        $refs  = array_column($positions, 'ref', 'id');
+        $steps = array_values(array_filter($this->fittingRows($rows, $positions), static fn (array $row): bool => $row['position'] !== 0 && ! $row['unused'] && ! ($row['later'] ?? false)));
+        $done  = $this->url(['tab' => $this->tab(), 'auftrag' => $order->id]);
+
+        if ($steps === []) {
+            return '<p>' . esc_html__('Nothing to fit on this board.', 'taxmod-manufacturing') . '</p><p>' . ListPage::button(__('Close', 'taxmod-manufacturing'), $done) . '</p>';
+        }
+
+        $asked = isset($_GET['schritt']) ? absint($_GET['schritt']) : null;
+        $open  = array_keys(array_filter($steps, static fn (array $row): bool => (float) $row['fitted'] < (float) $row['needed'] - 1e-9));
+        $at    = min($asked ?? ($open[0] ?? 0), count($steps) - 1);
+        $row   = $steps[$at];
+        $step  = fn (int $i): string => $this->url(['tab' => $this->tab(), 'auftrag' => $order->id, self::FIT_STEP => $assembly->id, 'schritt' => $i]) . '#fit-step';
+        $form  = 'taxmod-mf-fitone-' . $assembly->id;
+        $count = static fn (float $n): string => ListPage::number($n, 2);
+        $image = $this->service->revisionImage($assembly->revision);
+
+        return '<div class="taxmod-mf-fitstep">'
+            . '<p class="taxmod-mf-fitstep-count">' . esc_html(sprintf(__('Step %1$d of %2$d · %3$d open', 'taxmod-manufacturing'), $at + 1, count($steps), count($open))) . '</p>'
+            . '<p class="taxmod-mf-fitstep-ref">' . esc_html((string) ($refs[$row['position']] ?? '')) . '</p>'
+            . '<p class="taxmod-mf-fitstep-part">' . $this->part((int) $row['thing'], $labels, $order) . '</p>'
+            . '<p>' . esc_html__('Storage place', 'taxmod-manufacturing') . ': ' . (implode(', ', array_map(fn (int $place): string => $this->placeLink($place, $labels[$place] ?? '#' . $place), $where[$row['thing']] ?? [])) ?: '—') . '</p>'
+            . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+            . $this->hidden(['action' => self::ACTION, 'do' => 'fit_one', 'order' => (string) $order->id, 'assembly' => (string) $assembly->id, 'position' => (string) $row['position'], 'schritt' => (string) min($at + 1, count($steps) - 1), 'tab' => $this->tab()])
+            . '<p class="taxmod-mf-fitstep-pieces">' . ListPage::field(InputKind::Number, 'pieces', DecimalText::stored((float) $row['needed']), ['label' => sprintf(__('Fitted (parts), demand %s', 'taxmod-manufacturing'), $count((float) $row['needed'])), 'min' => '0', 'max' => DecimalText::stored((float) $row['needed']), 'step' => 'any'])
+            . ' <span class="description">' . esc_html(sprintf(__('so far %s', 'taxmod-manufacturing'), $count((float) $row['fitted']))) . '</span></p>'
+            . '<p class="taxmod-mf-fitstep-buttons">' . ListPage::button(__('Fitted, next', 'taxmod-manufacturing'), '', true)
+            . ($at > 0 ? ' ' . ListPage::button('← ' . __('Previous', 'taxmod-manufacturing'), $step($at - 1)) : '')
+            . ($at < count($steps) - 1 ? ' ' . ListPage::button(__('Skip', 'taxmod-manufacturing') . ' →', $step($at + 1)) : '')
+            . ' ' . ListPage::button(__('Close', 'taxmod-manufacturing'), $done) . '</p></form>'
+            // 2.0 item 62 (provisional): a tap opens the board's picture whole, to zoom in on the place with the fingers.
+            . ($image === '' ? '' : '<a class="taxmod-mf-fitstep-zoom" href="' . esc_url($this->service->revisionImage($assembly->revision, 'full')) . '" title="' . esc_attr__('Open the board picture whole to zoom in', 'taxmod-manufacturing') . '">'
+                . '<img class="taxmod-mf-fitstep-board" src="' . esc_url($image) . '" alt="' . esc_attr(sprintf(__('Board %s', 'taxmod-manufacturing'), $labels[$assembly->revision] ?? '#' . $assembly->revision)) . '"></a>')
+            . '</div>';
     }
 
     /**
@@ -2529,6 +2713,8 @@ final class OrdersPage
             'saved_booked'   => __('Assembly saved, consumption booked in stock.', 'taxmod-manufacturing'),
             'saved_unbooked' => __('Assembly saved. The consumption is not booked yet: the stock does not offer the booking yet.', 'taxmod-manufacturing'),
             'box'       => __('Container saved.', 'taxmod-manufacturing'),
+            'fitted_one' => __('Position saved.', 'taxmod-manufacturing'),
+            'fit_one_empty' => __('No count given, nothing saved.', 'taxmod-manufacturing'),
             'head'      => __('Order saved.', 'taxmod-manufacturing'),
             'options'   => __('Build options saved.', 'taxmod-manufacturing'),
             'readded'   => __('Position added again.', 'taxmod-manufacturing'),

@@ -3,6 +3,7 @@
 namespace TaxmodManufacturing\WordPress\Admin;
 
 use Taxmod\Core\Description\InputKind;
+use Taxmod\WordPress\Admin\Bar;
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Table;
 use TaxmodManufacturing\Core\BuildOrder;
@@ -142,10 +143,11 @@ final class LaterSection
                 . '</li>';
         }
 
-        $buttons = ! $live ? '' : '<p>'
-            . ($open !== [] ? ListPage::button(__('Fit later now', 'taxmod-manufacturing'), '', false, 'action', self::REFILL, $form, ['title' => __('Fit the ticked open positions now: their consumption for the finished pieces is booked, the note is dropped.', 'taxmod-manufacturing')]) . ' ' : '')
-            . ($refills !== [] && $cancelMany ? ListPage::button(__('Cancel later fitting', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_REFILL, $form, ['title' => __('Book the ticked later fittings back; the positions are «fit later» again.', 'taxmod-manufacturing')]) : '')
-            . '</p>';
+        // Stage 2.0 item 61 (Nacht-Review 12.12., fertigung-a 17): the actions on the ticked rows stand in one bar, as every list has them.
+        $buttons = ! $live ? '' : Bar::buttons([array_values(array_filter([
+            $open !== [] ? ListPage::button(__('Fit later now', 'taxmod-manufacturing'), '', false, 'action', self::REFILL, $form, ['title' => __('Fit the ticked open positions now: their consumption for the finished pieces is booked, the note is dropped.', 'taxmod-manufacturing')]) : '',
+            $refills !== [] && $cancelMany ? ListPage::button(__('Cancel later fitting', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_REFILL, $form, ['title' => __('Book the ticked later fittings back; the positions are «fit later» again.', 'taxmod-manufacturing')]) : '',
+        ]))]);
 
         $formHtml = ! $live ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
             . '<input type="hidden" name="order" value="' . esc_attr((string) $order->id) . '"><input type="hidden" name="tab" value="' . esc_attr($this->tab) . '"></form>';
