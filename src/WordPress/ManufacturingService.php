@@ -20,6 +20,7 @@ use TaxmodManufacturing\WordPress\Admin\ProjectPages;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\PositionCounts;
 use TaxmodManufacturing\Core\ProjectLinks;
+use TaxmodManufacturing\Core\RevisionPlans;
 use TaxmodManufacturing\Core\RevisionStatus;
 use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
@@ -4046,6 +4047,61 @@ final class ManufacturingService
         $media = preg_match('/^(?:media:)?(\d+)$/', $first, $m) === 1 ? (int) $m[1] : 0;
 
         return $media > 0 ? (string) wp_get_attachment_image_url($media, $size) : (wp_http_validate_url($first) ? $first : '');
+    }
+
+    /**
+     * Stefan 24.12.: the schematic and assembly plan of each revision as links, read from its «Quellen» (D-999) in one go;
+     * empty while the model lacks the sources or the two categories.
+     *
+     * @param list<int> $revisions
+     * @return array<int, list<array{kind: string, url: string}>> revision → its plans, schematics first
+     */
+    public function revisionPlans(array $revisions): array
+    {
+        $s    = $this->structure();
+        $need = ['revision_sources', 'source_website', 'source_file', 'source_category'];
+
+        if ($revisions === [] || array_filter($need, static fn (string $k): bool => ! $s->hasField($k)) !== []) {
+            return [];
+        }
+
+        $categories = [];
+
+        foreach (['category_schematic' => RevisionPlans::SCHEMATIC, 'category_assembly' => RevisionPlans::ASSEMBLY] as $key => $kind) {
+            $s->hasValue($key) && $categories[(string) $s->value($key)] = $kind;
+        }
+
+        if ($categories === []) {
+            return [];
+        }
+
+        $revisions = array_values(array_unique($revisions));
+        $revT      = $this->modelRecords($revisions);
+        $of        = [];
+
+        foreach ($revisions as $revision) {
+            $of[$revision] = array_map('intval', $revT->all($revision, $s->field('revision_sources')));
+        }
+
+        $srcT    = $this->modelRecords(array_values(array_unique(array_merge([], ...array_values($of)))));
+        $resolve = static function (string $v): string {
+            $media = preg_match('/^(?:media:)?(\d+)$/', $v, $m) === 1 ? (int) $m[1] : 0;
+
+            return $media > 0 ? (string) wp_get_attachment_url($media) : (wp_http_validate_url($v) ? $v : '');
+        };
+        $out = [];
+
+        foreach ($of as $revision => $sources) {
+            $rows = array_map(static fn (int $src): array => [
+                'category' => (string) ($srcT->first($src, $s->field('source_category')) ?? ''),
+                'website'  => (string) ($srcT->first($src, $s->field('source_website')) ?? ''),
+                'file'     => (string) ($srcT->first($src, $s->field('source_file')) ?? ''),
+            ], $sources);
+            $plans = RevisionPlans::of($rows, $categories, $resolve);
+            $plans === [] || $out[$revision] = $plans;
+        }
+
+        return $out;
     }
 
     /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */

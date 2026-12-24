@@ -87,7 +87,11 @@
     "position_alternatives": 149000111846,
     "assembly_later": 149000110720,
     "assembly_not_supplied": 149000110721,
-    "order_workplace": 149000112080
+    "order_workplace": 149000112080,
+    "revision_sources": 149000108186,
+    "source_website": 149000108182,
+    "source_file": 149000110175,
+    "source_category": 149000108183
   },
   "values": {
     "order_planned": 149000110324,
@@ -106,6 +110,8 @@
     "order_test": 149000110491,
     "art_fitting": 149000110499,
     "art_kit": 149000110500,
-    "order_failed": 149000110526
+    "order_failed": 149000110526,
+    "category_schematic": 149000108807,
+    "category_assembly": 149000108809
   }
 }
