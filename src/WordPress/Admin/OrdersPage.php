@@ -1368,14 +1368,13 @@ final class OrdersPage
         return [['label' => __('Plans', 'taxmod-manufacturing'), 'control' => implode('<br>', $lines)]];
     }
 
-    /** A link that always opens a new window: the renderer's own where it leaves anyway (with its ↗, D-1680), else by hand. */
+    /**
+     * A plan's link: the renderer's own (D-1680). A file of the media library or a foreign site is no Taxmod area, so
+     * Link::to opens it in a new tab with its ↗ (Design-Nachtcheck 25.12., G26: no target of our own).
+     */
     private static function windowLink(string $url, string $label): string
     {
-        if (class_exists(\Taxmod\WordPress\Admin\Link::class) && \Taxmod\WordPress\Admin\Link::leaving($url) !== []) {
-            return \Taxmod\WordPress\Admin\Link::to($url, $label);
-        }
-
-        return '<a href="' . esc_url($url) . '" target="_blank" rel="noopener">' . esc_html($label) . '</a>';
+        return \Taxmod\WordPress\Admin\Link::to($url, $label);
     }
 
     /** D-1680/D-1682: one link of the renderer, which decides its tab (a foreign site or another area: a new tab). */
