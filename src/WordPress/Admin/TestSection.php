@@ -350,8 +350,11 @@ final class TestSection
                 'point' => $step['target'] === null ? '' : sprintf(__('Target %1$s ± %2$s', 'taxmod-manufacturing'), ListPage::number((float) $step['target']), ListPage::number((float) ($step['tolerance'] ?? 0.0))),
                 default => '',
             };
+            // Earth 196: the unit's symbol («V») the stock gives with the step (Lager ≥ 1.9.7), behind the field and the target.
+            $unit  = trim((string) ($step['symbol'] ?? ''));
+            $soll  = $soll === '' || $unit === '' ? $soll : $soll . ' ' . $unit;
             $input = match ($kind) {
-                'point', 'measure' => ListPage::field(InputKind::Decimal, $name . '[value]', '', ['form' => $form, 'size' => 8, 'label' => (string) $step['instruction']]) . ($soll === '' ? '' : ' <span class="description">' . esc_html($soll) . '</span>'),
+                'point', 'measure' => ListPage::field(InputKind::Decimal, $name . '[value]', '', ['form' => $form, 'size' => 8, 'label' => (string) $step['instruction']]) . ($unit === '' ? '' : ' ' . esc_html($unit)) . ($soll === '' ? '' : ' <span class="description">' . esc_html($soll) . '</span>'),
                 'firmware'         => ListPage::field(InputKind::Line, $name . '[version]', (string) ($step['firmware'] ?? ''), ['form' => $form, 'size' => 16, 'label' => (string) $step['instruction']]),
                 default            => '',
             };
@@ -407,7 +410,8 @@ final class TestSection
 
             foreach ($rows as $row) {
                 $range  = $row['min'] === null ? '—' : ListPage::number($row['min']) . ($row['max'] !== $row['min'] ? ' – ' . ListPage::number((float) $row['max']) : '');
-                $grid[] = [esc_html($row['instruction']), esc_html((string) $row['passed']), esc_html((string) $row['failed']), esc_html($range)];
+                $unit   = trim((string) ($row['symbol'] ?? ''));
+                $grid[] = [esc_html($row['instruction']), esc_html((string) $row['passed']), esc_html((string) $row['failed']), esc_html($range === '—' || $unit === '' ? $range : $range . ' ' . $unit)];
             }
         }
 
