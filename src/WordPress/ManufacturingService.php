@@ -5528,8 +5528,9 @@ final class ManufacturingService
     /**
      * Stefan 26.12.2026 (card «Ja, Stückliste = Reihenfolge»): a revision's positions in their stored order — the one fitting
      * order — with what the proposal {@see FittingSequence::proposal()} needs: the material, the designators, how it is fitted
-     * and its «Bestückungsklasse» (role `fitting_class`; set at the material group as a live preset, D-1794, and overridden at
-     * a material). Without that field in the model every class is empty. One read each for all positions (CD-7).
+     * and the «Bestückungsklasse» of that method — reflow reads the SMD class (role `fitting_class_smd`), everything else the
+     * THT class (`fitting_class_tht`); both set at the material group as live presets (D-1794) and overridden at a material.
+     * Without those fields in the model every class is empty. One read each for all positions (CD-7).
      *
      * @return list<array{id: int, thing: int, ref: string, method: string, class: int|null}>
      */
@@ -5544,18 +5545,23 @@ final class ManufacturingService
         $classes   = $this->fittingClasses(array_values(array_unique($things)));
 
         return array_map(static fn (array $p): array => ['id' => $p['id'], 'thing' => $p['thing'], 'ref' => $p['ref'], 'method' => $methods[$p['id']] ?? '',
-            'class' => $classes[$p['thing']] ?? null], $positions);
+            'class' => $classes[$p['thing']][($methods[$p['id']] ?? '') === FittingMethod::REFLOW ? FittingMethod::REFLOW : FittingMethod::HAND] ?? null], $positions);
     }
 
     /**
      * @param list<int> $things
-     * @return array<int, int> material → its «Bestückungsklasse», where it has one
+     * @return array<int, array<string, int>> material → method (reflow, hand) → its «Bestückungsklasse», where it has one
      */
     private function fittingClasses(array $things): array
     {
-        $field = $things === [] || ! method_exists(ModelDoor::class, 'roles') ? 0 : (int) (ModelDoor::roles()->find('fields', 'fitting_class') ?? 0);
+        if ($things === [] || ! method_exists(ModelDoor::class, 'roles')) {
+            return [];
+        }
 
-        if ($field === 0) {
+        $roles  = ModelDoor::roles();
+        $fields = array_filter([FittingMethod::REFLOW => (int) ($roles->find('fields', 'fitting_class_smd') ?? 0), FittingMethod::HAND => (int) ($roles->find('fields', 'fitting_class_tht') ?? 0)]);
+
+        if ($fields === []) {
             return [];
         }
 
@@ -5563,10 +5569,12 @@ final class ManufacturingService
 
         // The values as read carry the live preset of the material's group (D-1794): one read for all materials.
         foreach ($this->ask(static fn (ModelDoor $door): array => $door->valuesOf($things)) as $thing => $values) {
-            $value = trim((string) (($values[$field] ?? [])[0] ?? ''));
+            foreach ($fields as $method => $field) {
+                $value = trim((string) (($values[$field] ?? [])[0] ?? ''));
 
-            if ($value !== '' && is_numeric($value)) {
-                $out[(int) $thing] = (int) $value;
+                if ($value !== '' && is_numeric($value)) {
+                    $out[(int) $thing][$method] = (int) $value;
+                }
             }
         }
 

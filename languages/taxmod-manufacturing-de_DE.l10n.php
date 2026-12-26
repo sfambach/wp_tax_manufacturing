@@ -733,7 +733,7 @@ return [
         'Show proposal' => 'Vorschlag zeigen',
         'Show stored order' => 'Gespeicherte Reihenfolge zeigen',
         'The parts list as stored. Change the numbers to move positions; «Save order» stores them in that order.' => 'Die Stückliste wie gespeichert. Nummern ändern, um Positionen zu verschieben; «Reihenfolge speichern» speichert sie so.',
-        'Proposal by fitting class: reflow first, the highest class first (the large ICs), then by hand, the lowest class first; within a class and without one the parts list\'s order stays. Correct the numbers, then «Take over proposal». Undo under Taxonomy Modeller › Changes.' => 'Vorschlag nach Bestückungsklasse: zuerst Reflow, die höchste Klasse zuerst (die großen ICs), danach von Hand, die niedrigste Klasse zuerst; innerhalb einer Klasse und ohne Klasse bleibt die Folge der Stückliste. Nummern korrigieren, dann «Vorschlag übernehmen». Rückgängig unter Taxonomy Modeller › Änderungen.',
+        'Proposal by fitting class, from low to high (SMD or THT class by the fitting); within a class the parts list\'s order stays, without a class last. Correct the numbers, then «Take over proposal». Undo under Taxonomy Modeller › Changes.' => 'Vorschlag nach Bestückungsklasse, von niedrig nach hoch (SMD- oder bedrahtete Klasse je nach Bestückart); innerhalb einer Klasse bleibt die Folge der Stückliste, ohne Klasse ans Ende. Nummern korrigieren, dann «Vorschlag übernehmen». Rückgängig unter Taxonomy Modeller › Änderungen.',
         'Fitting class' => 'Bestückungsklasse',
     ],
 ];

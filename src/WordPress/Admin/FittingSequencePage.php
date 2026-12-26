@@ -16,7 +16,7 @@ use TaxmodManufacturing\WordPress\ManufacturingService;
 
 /**
  * Stefan 26.12.2026 (card «Ja, Stückliste = Reihenfolge»): the parts list of a revision is the one fitting order. This page,
- * reached from a button on the revision, numbers its positions — as proposed by «Bestückungsklasse» (reflow highest class first, then by hand lowest first)
+ * reached from a button on the revision, numbers its positions — as proposed by «Bestückungsklasse», one run from low to high,
  * or as stored — lets the numbers be corrected and stores the order in one act (undone under Taxonomy Modeller › Changes).
  */
 final class FittingSequencePage
@@ -120,7 +120,7 @@ final class FittingSequencePage
             ]))
             . '<p class="description">' . esc_html($stored
                 ? __('The parts list as stored. Change the numbers to move positions; «Save order» stores them in that order.', 'taxmod-manufacturing')
-                : __('Proposal by fitting class: reflow first, the highest class first (the large ICs), then by hand, the lowest class first; within a class and without one the parts list\'s order stays. Correct the numbers, then «Take over proposal». Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing')) . '</p>'
+                : __('Proposal by fitting class, from low to high (SMD or THT class by the fitting); within a class the parts list\'s order stays, without a class last. Correct the numbers, then «Take over proposal». Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing')) . '</p>'
             . Table::list([
                 [__('No.', 'taxmod-manufacturing'), '7em'],
                 [__('Designators', 'taxmod-manufacturing'), ListPage::FIT],
