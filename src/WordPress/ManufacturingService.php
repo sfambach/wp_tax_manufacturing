@@ -3747,8 +3747,10 @@ final class ManufacturingService
         return $this->recordTest($order, $lots, 'untested', $note, $today);
     }
 
-    /** @param list<int> $lots */
-    /** @param array<int, list<array<string, mixed>>> $steps lot → step results (B25), [] for none */
+    /**
+     * @param list<int>                               $lots
+     * @param array<int, list<array<string, mixed>>> $steps lot → step results (B25), [] for none
+     */
     private function moveLots(int $order, array $lots, int $place, string $result, string $note, string $today, array $steps = []): int
     {
         $answer = apply_filters(self::MOVE_LOTS_FILTER, null, ['lots' => $lots, 'place' => $place, 'date' => $today, 'title' => $this->order($order)->label, 'reference' => $order, 'result' => $result, 'note' => $note]
