@@ -55,6 +55,9 @@ final class ManufacturingService
     /** @var array{0: int, 1: array<int, array{project: int, label: string, pieces: float|null}>}|null {@see self::projectBoxes()} */
     private static ?array $boxes = null;
 
+    /** @var array{0: int, 1: array<int, array{project: int, label: string, pieces: float|null}>}|null {@see self::projectOfBox()}, without pieces */
+    private static ?array $owners = null;
+
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
     /** @var array<string, array{0: array<int, int>, 1: array<int, float>}> D-1762: ranks and heights read in this request, by model state and materials */
     private static array $ranks = [];
@@ -1021,10 +1024,28 @@ final class ManufacturingService
         return $out;
     }
 
-    /** D-1582: the project a box belongs to, 0 for none. */
+    /**
+     * D-1582: the project a box belongs to, 0 for none. Asks the stock without pieces where the boxes were not read yet:
+     * profiled 26.12. live, each reserve read the whole book only to count pieces this never looks at.
+     */
     public function projectOfBox(?int $box): int
     {
-        return $box === null ? 0 : (int) ($this->projectBoxes()[$box]['project'] ?? 0);
+        if ($box === null) {
+            return 0;
+        }
+
+        $writes = ModelDoor::writes();
+        $boxes  = self::$boxes !== null && self::$boxes[0] === $writes ? self::$boxes[1] : null;
+
+        if ($boxes === null) {
+            if (self::$owners === null || self::$owners[0] !== $writes) {
+                self::$owners = [$writes, $this->projectBoxesNow(false)];
+            }
+
+            $boxes = self::$owners[1];
+        }
+
+        return (int) ($boxes[$box]['project'] ?? 0);
     }
 
     /**
@@ -4245,10 +4266,10 @@ final class ManufacturingService
     }
 
     /** @return array<int, array{project: int, label: string, pieces: float|null}> */
-    private function projectBoxesNow(): array
+    private function projectBoxesNow(bool $pieces = true): array
     {
         if (has_filter(self::PROJECT_BOXES_FILTER)) {
-            $answer = apply_filters(self::PROJECT_BOXES_FILTER, null, []);
+            $answer = apply_filters(self::PROJECT_BOXES_FILTER, null, $pieces ? [] : ['pieces' => false]);
             $out    = [];
 
             foreach (is_array($answer) ? $answer : [] as $place => $box) {
