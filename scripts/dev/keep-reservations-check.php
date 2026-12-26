@@ -1,6 +1,6 @@
 <?php declare(strict_types=1);
 /**
- * Stefan 26.12.2026 (card «Behalten, Abgleich jetzt vor 1.0») at the boundary: an order going back from «Bereitstellung» to
+ * Stefan 26.12.2026 (D-1837, card «Behalten, Abgleich jetzt vor 1.0») at the boundary: an order going back from «Bereitstellung» to
  * «Planung» keeps its reservations; a smaller count then gives free only the surplus line, named for the page; «Reservierungen
  * lösen» gives the rest free.
  *

@@ -3,7 +3,7 @@
 namespace TaxmodManufacturing\WordPress\Admin;
 
 /**
- * Stefan 26.12.2026 (card «Behalten, Abgleich jetzt vor 1.0»): what a change in planning gave free is named on the page it
+ * Stefan 26.12.2026 (D-1837, card «Behalten, Abgleich jetzt vor 1.0»): what a change in planning gave free is named on the page it
  * comes back to, never silently — kept for one page view, as {@see BulkReport} keeps its list.
  */
 final class ReleasedNote

@@ -47,6 +47,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('no_board_chosen', (string) $project);
     }
 
+    /** Stefan 26.12.2026: an order builds exactly one revision; the project follows from it. */
+    public static function oneRevisionPerOrder(int $project): self
+    {
+        return new self('one_revision_per_order', (string) $project);
+    }
+
     public static function projectWithoutBoards(int $project): self
     {
         return new self('project_without_boards', (string) $project);

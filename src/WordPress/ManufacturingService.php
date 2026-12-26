@@ -4,7 +4,7 @@ namespace TaxmodManufacturing\WordPress;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\Core\Renderer\DecimalText;
-use TaxmodManufacturing\Core\AssemblyOrder;
+use TaxmodManufacturing\Core\AssemblyPlanFrame;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
@@ -55,9 +55,10 @@ final class ManufacturingService
     /** @var array{0: int, 1: array<int, array{project: int, label: string, pieces: float|null}>}|null {@see self::projectBoxes()} */
     private static ?array $boxes = null;
 
+    /** @var array{0: int, 1: array<int, array{project: int, label: string, pieces: float|null}>}|null {@see self::projectOfBox()}, without pieces */
+    private static ?array $owners = null;
+
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
-    /** @var array<string, array{0: array<int, int>, 1: array<int, float>}> D-1762: ranks and heights read in this request, by model state and materials */
-    private static array $ranks = [];
     private static int $stockReadAt = -1;
 
 
@@ -357,7 +358,86 @@ final class ManufacturingService
     }
 
     /**
-     * @param list<int>|null $chosen revisions to build; null builds every board of the project (D-1300)
+     * D-1830 (Stefan 26.12.2026): an order builds one revision; its project follows from the revision's build plan and is only shown.
+     * An empty title takes the revision's name ({@see self::orderTitle()}), so two plans of one project tell apart.
+     *
+     * @return int the new order's id
+     */
+    public function createForRevision(int $revision, string $count, ?int $box, string $title = '', bool $kit = false, ?string $due = null): int
+    {
+        $project = $this->projectOfRevision($revision);
+
+        if ($project === 0) {
+            throw ManufacturingError::projectWithoutBoards(0);
+        }
+
+        return $this->create($project, $count, $box, trim($title) === '' ? $this->orderTitle($revision, $kit) : $title, [$revision], $kit, $due);
+    }
+
+    /** Stefan 26.12.2026: the project an order of this revision belongs to — revision → build plan → project; 0 when none. */
+    public function projectOfRevision(int $revision): int
+    {
+        return $revision > 0 ? $this->projectOfBoard($this->boardsOfRevisions([$revision])[$revision] ?? 0) : 0;
+    }
+
+    /** Stefan 26.12.2026: «Fertigung <Bauplan> · <Revision>, <Tag>» (a kit «Kit …»), the revision's name and not the project's. */
+    public function orderTitle(int $revision, bool $kit = false): string
+    {
+        $name = $this->revisionName($revision);
+
+        return $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $name, current_time('Y-m-d')) : sprintf(__('Manufacturing %1$s, %2$s', 'taxmod-manufacturing'), $name, current_time('Y-m-d'));
+    }
+
+    /** «<Bauplan> · <Revision>», as the plan choosers show it; the revision alone when its name already starts with the plan's. */
+    public function revisionName(int $revision): string
+    {
+        $board  = $this->boardsOfRevisions([$revision])[$revision] ?? 0;
+        $labels = $this->labelsOf(array_values(array_filter([$board, $revision])));
+        $own    = (string) ($labels[$revision] ?? '#' . $revision);
+        $plan   = (string) ($labels[$board] ?? '');
+
+        return $plan === '' || str_starts_with($own, $plan) ? $own : $plan . ' · ' . $own;
+    }
+
+    /**
+     * Stefan 26.12.2026: the revisions a new order may build, for the standard chooser (D-1488) — each project a row, its plans
+     * below it with their revisions, newest last; only revisions are picked. The tables are read once, the labels in one read (CD-7).
+     *
+     * @param list<int> $projects
+     * @return list<array{depth: int, name: string, records: array<int, string>}>
+     */
+    public function revisionTree(array $projects): array
+    {
+        $byProject = $this->revisionsOfProjects($projects);
+        $names     = $projects === [] ? [] : $this->labelsOf($projects);
+        $rows      = [];
+
+        foreach ($projects as $project) {
+            $plans = [];
+
+            foreach ($byProject[$project] ?? [] as $r) {
+                $plans[$r['board']]['name']                   = $r['board_label'];
+                $plans[$r['board']]['records'][$r['revision']] = $r['board_label'] . ' · ' . $r['revision_label'];
+            }
+
+            if ($plans === []) {
+                continue;
+            }
+
+            if (count($projects) > 1) {
+                $rows[] = ['depth' => 0, 'name' => (string) ($names[$project] ?? '#' . $project), 'records' => []];
+            }
+
+            foreach ($plans as $plan) {
+                $rows[] = ['depth' => count($projects) > 1 ? 1 : 0, 'name' => $plan['name'], 'records' => $plan['records']];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param list<int>|null $chosen the revision to build (one, Stefan 26.12.2026); null builds the project's only board (D-1300)
      * @return int the new order's id
      */
     public function create(int $project, string $count, ?int $box, string $title, ?array $chosen = null, bool $kit = false, ?string $due = null): int
@@ -366,7 +446,12 @@ final class ManufacturingService
         $revisions = $changes->revisionsOf($project, $this->table('project'), $this->table('board'));
 
         if ($chosen !== null) {
-            $revisions = array_values(array_intersect($revisions, $chosen));
+            if (count(array_unique(array_filter($chosen))) > 1) {
+                throw ManufacturingError::oneRevisionPerOrder($project);
+            }
+
+            // Stefan 26.12.2026: any revision of the project's plans may be built, not only the newest (D-1373 chooses them too).
+            $revisions = array_values(array_intersect(array_column($this->revisionsOfProjects([$project])[$project] ?? [], 'revision'), $chosen));
 
             if ($revisions === []) {
                 throw ManufacturingError::noBoardChosen($project);
@@ -1021,10 +1106,28 @@ final class ManufacturingService
         return $out;
     }
 
-    /** D-1582: the project a box belongs to, 0 for none. */
+    /**
+     * D-1582: the project a box belongs to, 0 for none. Asks the stock without pieces where the boxes were not read yet:
+     * profiled 26.12. live, each reserve read the whole book only to count pieces this never looks at.
+     */
     public function projectOfBox(?int $box): int
     {
-        return $box === null ? 0 : (int) ($this->projectBoxes()[$box]['project'] ?? 0);
+        if ($box === null) {
+            return 0;
+        }
+
+        $writes = ModelDoor::writes();
+        $boxes  = self::$boxes !== null && self::$boxes[0] === $writes ? self::$boxes[1] : null;
+
+        if ($boxes === null) {
+            if (self::$owners === null || self::$owners[0] !== $writes) {
+                self::$owners = [$writes, $this->projectBoxesNow(false)];
+            }
+
+            $boxes = self::$owners[1];
+        }
+
+        return (int) ($boxes[$box]['project'] ?? 0);
     }
 
     /**
@@ -4126,6 +4229,91 @@ final class ManufacturingService
         return $out;
     }
 
+    /** How long a fetched assembly plan is kept (it changes only with a new revision), and a failed fetch. */
+    private const PLAN_KEEP  = 12 * HOUR_IN_SECONDS;
+    private const PLAN_RETRY = 10 * MINUTE_IN_SECONDS;
+    private const PLAN_LIMIT = 8 * MB_IN_BYTES;
+
+    /**
+     * Stefan 26.12.: whether the revision names an interactive assembly plan — read from its sources only, nothing fetched,
+     * so the step appears at once; the frame's endpoint fetches the plan (the board photo there when that fails).
+     */
+    public function hasAssemblyPlan(int $revision): bool
+    {
+        return $this->assemblyPlanUrl($revision) !== '';
+    }
+
+    private function assemblyPlanUrl(int $revision): string
+    {
+        $urls = array_column(array_filter($this->revisionPlans([$revision])[$revision] ?? [], static fn (array $p): bool => $p['kind'] === RevisionPlans::ASSEMBLY), 'url');
+
+        return (string) ($urls[0] ?? '');
+    }
+
+    /**
+     * Stefan 26.12.: the revision's interactive assembly plan as its own document, the given parts marked; '' without a plan,
+     * when it can not be fetched or is no InteractiveHtmlBom page.
+     */
+    public function assemblyPlanDocument(int $revision, string $designators): string
+    {
+        $file = $this->assemblyPlanFile($revision);
+        $plan = $file === null ? false : file_get_contents($file);
+        $js   = add_query_arg('ver', (string) TAXMOD_MANUFACTURING_VERSION, plugins_url('assets/assembly-plan.js', dirname(__DIR__, 2) . '/wp_tax_manufacturing.php'));
+
+        return $plan === false ? '' : (AssemblyPlanFrame::document($plan, AssemblyPlanFrame::references($designators), $js) ?? '');
+    }
+
+    /**
+     * The kept copy of the revision's plan page, fetched when missing or old; null without a plan. Kept as a file under
+     * uploads/taxmod-cache like the modeller's snapshots, not as an option row (a plan is 0.3–3 MB). A failed fetch leaves an
+     * empty file, so a step does not wait on it again for a while.
+     */
+    private function assemblyPlanFile(int $revision): ?string
+    {
+        $url = $this->assemblyPlanUrl($revision);
+        $dir = $url === '' ? null : self::cacheDir();
+
+        if ($dir === null) {
+            return null;
+        }
+
+        $file = $dir . '/assembly-plan-' . md5($url) . '.html';
+        $age  = is_file($file) ? time() - (int) filemtime($file) : PHP_INT_MAX;
+        $size = is_file($file) ? (int) filesize($file) : 0;
+
+        if ($age > ($size > 0 ? self::PLAN_KEEP : self::PLAN_RETRY)) {
+            $answer = wp_safe_remote_get($url, ['timeout' => 8, 'limit_response_size' => self::PLAN_LIMIT]);
+            $html   = ! is_wp_error($answer) && wp_remote_retrieve_response_code($answer) === 200 ? (string) wp_remote_retrieve_body($answer) : '';
+            $html   = AssemblyPlanFrame::isPlan($html) ? $html : '';
+            $size   = file_put_contents($file, $html) === false ? 0 : strlen($html);
+        }
+
+        return $size > 0 ? $file : null;
+    }
+
+    /** uploads/taxmod-cache, made once with the modeller's guards (no web access); null when it can not be written. */
+    private static function cacheDir(): ?string
+    {
+        $base = wp_upload_dir(null, false);
+
+        if (! empty($base['error']) || ! is_string($base['basedir'] ?? null) || $base['basedir'] === '') {
+            return null;
+        }
+
+        $dir = rtrim($base['basedir'], '/') . '/taxmod-cache';
+
+        if (! is_dir($dir) && ! wp_mkdir_p($dir)) {
+            return null;
+        }
+
+        if (! is_file($dir . '/.htaccess')) {
+            file_put_contents($dir . '/.htaccess', "Require all denied\nDeny from all\n");
+            file_put_contents($dir . '/index.php', "<?php // Silence is golden.\n");
+        }
+
+        return is_writable($dir) ? $dir : null;
+    }
+
     /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */
     public const WORKPLACES_FILTER = 'taxmod_stock_places_with_function';
 
@@ -4267,10 +4455,10 @@ final class ManufacturingService
     }
 
     /** @return array<int, array{project: int, label: string, pieces: float|null}> */
-    private function projectBoxesNow(): array
+    private function projectBoxesNow(bool $pieces = true): array
     {
         if (has_filter(self::PROJECT_BOXES_FILTER)) {
-            $answer = apply_filters(self::PROJECT_BOXES_FILTER, null, []);
+            $answer = apply_filters(self::PROJECT_BOXES_FILTER, null, $pieces ? [] : ['pieces' => false]);
             $out    = [];
 
             foreach (is_array($answer) ? $answer : [] as $place => $box) {
@@ -5084,7 +5272,7 @@ final class ManufacturingService
     public const RELEASE_FILTER = 'taxmod_stock_release';
 
     /**
-     * D-1300 and Stefan 26.12.2026 (card «Behalten, Abgleich jetzt vor 1.0»): after a change of the order — count, variant,
+     * D-1300 and Stefan 26.12.2026 (D-1837, card «Behalten, Abgleich jetzt vor 1.0»): after a change of the order — count, variant,
      * options, revision, build plan — the reservations it no longer fits are given free in one Storno, never silently: the
      * lines given free come back so the page names them. What was moved into the box stays until «Box leer räumen».
      *
@@ -5549,56 +5737,54 @@ final class ManufacturingService
     }
 
     /**
-     * D-1761/D-1762: each material's rank in the fitting order, from the «Bestückregeln» of the one rule book (D-1541). Reads
-     * the rules, their filters, the materials' nodes and values and the material tree once for all materials (CD-7) — the number
-     * of reads does not grow with the materials. Empty while the model has no such rules: the parts list's order stays.
+     * Stefan 26.12.2026 (card «Ja, Stückliste = Reihenfolge»): a revision's positions in their stored order — the one fitting
+     * order — with what the proposal {@see FittingSequence::proposal()} needs: the material, the designators, how it is fitted
+     * and the «Bestückungsklasse» of that method — reflow reads the SMD class (role `fitting_class_smd`), everything else the
+     * THT class (`fitting_class_tht`); both set at the material group as live presets (D-1794) and overridden at a material.
+     * Without those fields in the model every class is empty. One read each for all positions (CD-7).
      *
-     * Stefan 13.12. «nach Bauteilhöhe»: with it, each material's height in the base unit where a field of the Feldkatalog element
-     * «Höhe» (role `height_element`) holds one — the fields pointing at it in one read, the amounts in one read.
-     *
-     * @param list<int> $things
-     * @return array{0: array<int, int>, 1: array<int, float>} material → rank, material → height
+     * @return list<array{id: int, thing: int, ref: string, method: string, class: int|null}>
      */
-    public function assemblyOrder(array $things): array
+    public function fittingSequence(int $revision): array
     {
-        $things = array_values(array_unique(array_filter(array_map('intval', $things))));
+        // Every position, also one without a material: the stored order must name them all. The packaging lines (D-1618) are
+        // no positions of the list and stay out.
+        $listed    = array_flip($this->positionsOf($revision));
+        $positions = array_values(array_filter($this->partsLists([$revision])[$revision] ?? [], static fn (array $p): bool => isset($listed[$p['id']])));
+        $things    = array_filter(array_column($positions, 'thing', 'id'));
+        $methods   = $this->fittingMethodsOf(array_keys($things), $things);
+        $classes   = $this->fittingClasses(array_values(array_unique($things)));
 
-        if ($things === [] || ! method_exists(ModelDoor::class, 'roles') || ! class_exists(\Taxmod\Core\Rules\RuleBook::class)) {
-            return [[], []];
-        }
-
-        // Staging and the fitting list of one page ask for the same materials: read once per request and model state.
-        $key = ModelDoor::writes() . ':' . implode(',', $things);
-
-        return self::$ranks[$key] ??= [$this->readAssemblyRanks($things), $this->readHeights($things)];
+        return array_map(static fn (array $p): array => ['id' => $p['id'], 'thing' => $p['thing'], 'ref' => $p['ref'], 'method' => $methods[$p['id']] ?? '',
+            'class' => $classes[$p['thing']][($methods[$p['id']] ?? '') === FittingMethod::REFLOW ? FittingMethod::REFLOW : FittingMethod::HAND] ?? null], $positions);
     }
 
     /**
      * @param list<int> $things
-     * @return array<int, float>
+     * @return array<int, array<string, int>> material → method (reflow, hand) → its «Bestückungsklasse», where it has one
      */
-    private function readHeights(array $things): array
+    private function fittingClasses(array $things): array
     {
-        $element = (int) (ModelDoor::roles()->find('nodes', 'height_element') ?? 0);
+        $s      = $this->structure();
+        $fields = $things === [] ? [] : array_filter([
+            FittingMethod::REFLOW => $s->hasField('fitting_class_smd') ? $s->field('fitting_class_smd') : 0,
+            FittingMethod::HAND   => $s->hasField('fitting_class_tht') ? $s->field('fitting_class_tht') : 0,
+        ]);
 
-        if ($element === 0) {
+        if ($fields === []) {
             return [];
         }
-
-        $door = ModelDoor::shared();
-
-        // Every field pointing at the element, in one read (CD-7; Modeller #754) — never the fields node by node.
-        if (! method_exists($door, 'fieldsPointingAt')) {
-            return [];
-        }
-
-        $fields = array_fill_keys($door->fieldsPointingAt($element), true);
 
         $out = [];
 
-        foreach ($fields === [] ? [] : $door->amountsOf($things, array_keys($fields)) as $thing => $amounts) {
-            if ($amounts !== []) {
-                $out[(int) $thing] = min($amounts);
+        // The values as read carry the live preset of the material's group (D-1794): one read for all materials.
+        foreach ($this->ask(static fn (ModelDoor $door): array => $door->valuesOf($things)) as $thing => $values) {
+            foreach ($fields as $method => $field) {
+                $value = trim((string) (($values[$field] ?? [])[0] ?? ''));
+
+                if ($value !== '' && is_numeric($value)) {
+                    $out[(int) $thing][$method] = (int) $value;
+                }
             }
         }
 
@@ -5606,106 +5792,21 @@ final class ManufacturingService
     }
 
     /**
-     * @param list<int> $things
-     * @return array<int, int>
+     * Stores the revision's positions in this order (the modeller's `reorder_values`, D-1404): one act, undone under Taxonomy
+     * Modeller › Changes. The order must name every position the revision holds, each once — else the modeller refuses and
+     * nothing is written. Positions without a material stay where the order puts them.
+     *
+     * @param list<int> $order
+     * @return int|null the act's change number
      */
-    private function readAssemblyRanks(array $things): array
+    public function reorderPositions(int $revision, array $order): ?int
     {
-
-        $roles = ModelDoor::roles();
-        $id    = static fn (string $group, string $key): int => (int) ($roles->find($group, $key) ?? 0);
-        $node  = $id('nodes', 'assembly_rule');
-
-        if ($node === 0) {
-            return [];
+        if ($revision <= 0 || ! $this->structure()->hasField('revision_positions')) {
+            throw ManufacturingError::notARevision($revision);
         }
 
-        $door  = ModelDoor::shared();
-        $rules = $door->records($node);
+        $answer = $this->modelWrite([['op' => 'reorder_values', 'record' => $revision, 'field' => $this->structure()->field('revision_positions'), 'order' => array_values(array_map('intval', $order))]]);
 
-        if ($rules === []) {
-            return [];
-        }
-
-        [$ruleNode, $ruleFilters, $position] = [$id('fields', 'rule_node'), $id('fields', 'rule_filters'), $id('fields', 'assembly_rule_position')];
-        [$filterField, $filterValue, $filterOperator, $equals] = [$id('fields', 'filter_field'), $id('fields', 'filter_value'), $id('fields', 'filter_operator'), (string) $id('nodes', 'operator_equals')];
-        $first   = static fn (array $values, int $field): string => trim((string) (($values[$field] ?? [])[0] ?? ''));
-        $pointed = [];
-
-        foreach ($rules as $values) {
-            array_push($pointed, ...array_map('intval', $values[$ruleFilters] ?? []));
-        }
-
-        $filters = $pointed === [] ? [] : $door->valuesOf(array_values(array_unique($pointed)));
-        $book    = [];
-        $fields  = [];
-
-        foreach ($rules as $rule => $values) {
-            $own = [];
-
-            foreach ($values[$ruleFilters] ?? [] as $filter) {
-                $f     = $filters[(int) $filter] ?? [];
-                $field = (int) $first($f, $filterField);
-
-                if ($field > 0) {
-                    $fields[$field] = true;
-                    $operator       = $first($f, $filterOperator);
-                    // As the shipping and print rules: an empty operator is «gleich»; one not built is passed on and never holds (D-1541).
-                    $own[] = ['field' => $field, 'value' => $first($f, $filterValue), 'operator' => $operator === '' || $operator === $equals ? \Taxmod\Core\Rules\RuleBook::EQUALS : $operator];
-                }
-            }
-
-            $at = (int) $first($values, $ruleNode);
-
-            if ($at > 0) {
-                $book[] = ['id' => (int) $rule, 'position' => (int) $first($values, $position), 'conditions' => [AssemblyOrder::NODE => $at], 'filters' => $own];
-            }
-        }
-
-        if ($book === []) {
-            return [];
-        }
-
-        // The material tree once: each material's node with every node above it, and the same for values «liegt unter» asks about.
-        $parent = [];
-        $roots  = class_exists(\TaxmodStock\WordPress\StockService::class) && method_exists(\TaxmodStock\WordPress\StockService::class, 'materialRoots')
-            ? $this->stock()->materialRoots() : array_filter([$id('nodes', 'material_root')]);
-
-        foreach ($roots as $root) {
-            foreach ($door->tree((int) $root) as $at => $row) {
-                $parent[(int) $at] = (int) $row['parent'];
-            }
-        }
-
-        $above = static function (int $at) use ($parent): array {
-            $path = [];
-
-            for (; $at > 0 && count($path) < 32; $at = $parent[$at] ?? 0) {
-                $path[] = $at;
-            }
-
-            return $path;
-        };
-        $nodes  = $door->nodesOf($things);
-        $values = $fields === [] ? [] : $door->valuesOf($things);
-        $paths  = [];
-        $own    = [];
-        $over   = [];
-
-        foreach ($things as $thing) {
-            $paths[$thing] = $above($nodes[$thing] ?? 0);
-            $own[$thing]   = array_intersect_key($values[$thing] ?? [], $fields);
-
-            foreach ($own[$thing] as $list) {
-                foreach ($list as $value) {
-                    if (ctype_digit((string) $value) && isset($parent[(int) $value])) {
-                        $over[(string) $value] = array_map('strval', $above((int) $value));
-                    }
-                }
-            }
-        }
-
-        return AssemblyOrder::ranks($book, $paths, $own, $over);
+        return isset($answer['act']) ? (int) $answer['act'] : null;
     }
-
 }

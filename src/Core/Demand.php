@@ -336,7 +336,7 @@ final class Demand
     }
 
     /**
-     * Stefan 26.12.2026 (card «Behalten, Abgleich jetzt vor 1.0»): back in planning an order keeps its reservations; after a
+     * Stefan 26.12.2026 (D-1837, card «Behalten, Abgleich jetzt vor 1.0»): back in planning an order keeps its reservations; after a
      * change there (count, variant, options, revision, build plan) only what no longer fits is given free. A line chosen for a
      * position the build no longer has — another variant, left out, another revision — goes; the rest goes as surplus
      * ({@see surplusReservations()}). A reservation lies where it lies (D-1302), so a changed box gives nothing free.

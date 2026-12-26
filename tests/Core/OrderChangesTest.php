@@ -48,13 +48,36 @@ final class OrderChangesTest extends TestCase
         self::assertSame([305, 310], $revisions);
         self::assertSame([200 => 305, 201 => 310], $changes->newestRevisions(100, $projects, $boards));
 
-        $list   = $changes->create(100, $revisions, '3', null, 'Fertigung s7vrm');
+        $list   = $changes->create(100, [310], '3', null, 'Fertigung s7vrm');
         $values = $list[1]['values'];
 
         self::assertSame(['op' => 'create_record', 'ref' => 'auftrag', 'node' => 5], $list[0]);
         self::assertSame('3', $values['21']);
         self::assertSame('40', $values['22']);
-        self::assertSame([['30' => '305', '31' => '50'], ['30' => '310', '31' => '50']], array_values($values['23']));
+        self::assertSame([['30' => '310', '31' => '50']], array_values($values['23']));
+    }
+
+    /** Stefan 26.12.2026: «wir produzieren kein Projekt, sondern eine Revision» — an order builds exactly one revision. */
+    public function testAnOrderBuildsExactlyOneRevision(): void
+    {
+        try {
+            (new OrderChanges($this->s()))->create(100, [305, 310], '1', null, 'x');
+            self::fail('refused');
+        } catch (ManufacturingError $e) {
+            self::assertSame('one_revision_per_order', $e->reason);
+        }
+
+        $planned = new BuildOrder(9, 'A', 100, 1, 'order_planned', null, null, null, [new Assembly(61, 305, [], [])]);
+
+        try {
+            (new OrderChanges($this->s()))->setBoards($planned, [305, 320], [305 => 200, 320 => 202]);
+            self::fail('refused');
+        } catch (ManufacturingError $e) {
+            self::assertSame('one_revision_per_order', $e->reason);
+        }
+
+        // Another revision instead of the one built stays possible while planned (D-1373).
+        self::assertNotSame([], (new OrderChanges($this->s()))->setBoards($planned, [306], [305 => 200, 306 => 200]));
     }
 
     /** Stefan 21.11. 10:34: plans are added, dropped, and another revision of a built board keeps its assembly. */

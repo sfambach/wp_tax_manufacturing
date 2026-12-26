@@ -31,7 +31,7 @@ final class OrderAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Build order (Fertigung)', 'taxmod-manufacturing'),
-            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (project, count, box — left out: the only box of the project —, title, optional revisions, kit, due; starts in Bereitstellung while the setting «Planung überspringen» is on, then only with a box), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back; reservations are kept), release_all (order in Planung/Bereitstellung: all its reservations cancelled by Storno), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
+            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (revision — the one revision built, its project follows (Stefan 26.12.2026); or project with its only plan —, count, box — left out: the only box of the project —, title — left out: «Fertigung <plan> · <revision>, <day>» —, kit, due; starts in Bereitstellung while the setting «Planung überspringen» is on, then only with a box), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back; reservations are kept), release_all (order in Planung/Bereitstellung: all its reservations cancelled by Storno), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'       => 'object',
@@ -43,7 +43,8 @@ final class OrderAbility
                     'box'          => $id,
                     'title'        => ['type' => 'string'],
                     'due'          => ['type' => 'string', 'description' => 'create: desired date YYYY-MM-DD; later changed in Planung only'],
-                    'revisions'    => ['type' => 'array', 'items' => $id, 'description' => 'Revisions to build; default every board of the project'],
+                    'revision'     => array_merge($id, ['description' => 'create: the revision to build; the order\'s project follows from it']),
+                    'revisions'    => ['type' => 'array', 'items' => $id, 'maxItems' => 1, 'description' => 'Older form of revision: one revision; default the project\'s only board'],
                     'kit'          => ['type' => 'boolean'],
                     'reason'       => ['type' => 'string', 'description' => 'building: why it starts with parts missing (D-1301)'],
                     'boards'       => ['type' => 'integer', 'minimum' => 1, 'description' => 'fit_finish/finish: boards to complete; default all ready'],
@@ -133,8 +134,11 @@ final class OrderAbility
 
         switch ($action) {
             case 'create':
-                $project = absint($input['project'] ?? 0);
-                $box     = absint($input['box'] ?? 0);
+                // Stefan 26.12.2026: an order builds one revision; the project follows from it.
+                $listed   = isset($input['revisions']) ? array_values(array_filter(array_map('absint', (array) $input['revisions']))) : [];
+                $revision = absint($input['revision'] ?? 0) ?: (count($listed) === 1 ? $listed[0] : 0);
+                $project  = $revision > 0 ? $service->projectOfRevision($revision) : absint($input['project'] ?? 0);
+                $box      = absint($input['box'] ?? 0);
 
                 // e2e 14.12. (D-1766): without a box named, the project's only box, as the dialog fills it in.
                 if ($box === 0 && ! array_key_exists('box', $input)) {
@@ -142,15 +146,13 @@ final class OrderAbility
                     $box   = count($boxes) === 1 ? (int) array_key_first($boxes) : 0;
                 }
 
-                $order = $service->create(
-                    $project,
-                    trim((string) ($input['count'] ?? '1')),
-                    $box > 0 ? $box : null,
-                    trim((string) ($input['title'] ?? '')),
-                    isset($input['revisions']) ? array_values(array_filter(array_map('absint', (array) $input['revisions']))) : null,
-                    (bool) ($input['kit'] ?? false),
-                    isset($input['due']) ? trim((string) $input['due']) : null
-                );
+                $count = trim((string) ($input['count'] ?? '1'));
+                $title = trim((string) ($input['title'] ?? ''));
+                $kit   = (bool) ($input['kit'] ?? false);
+                $due   = isset($input['due']) ? trim((string) $input['due']) : null;
+                $order = $revision > 0
+                    ? $service->createForRevision($revision, $count, $box > 0 ? $box : null, $title, $kit, $due)
+                    : $service->create($project, $count, $box > 0 ? $box : null, $title, $listed === [] ? null : $listed, $kit, $due);
                 break;
             case 'set_box':
                 $service->setBox($order, absint($input['box'] ?? 0));

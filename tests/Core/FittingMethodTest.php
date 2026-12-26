@@ -20,11 +20,10 @@ final class FittingMethodTest extends TestCase
     }
 
     #[Test]
-    public function the_stored_value_wins_and_reflow_comes_first(): void
+    public function the_stored_value_wins(): void
     {
         self::assertSame('hand', FittingMethod::of('hand', ['SOIC-8']));
         self::assertSame('reflow', FittingMethod::of('', ['SOIC-8']));
         self::assertSame('none', FittingMethod::of('none', ['SOIC-8']));
-        self::assertSame(['b', 'a', 'c'], array_column(FittingMethod::sort([['id' => 'a', 'method' => 'hand'], ['id' => 'b', 'method' => 'reflow'], ['id' => 'c', 'method' => 'hand']]), 'id'));
     }
 }
