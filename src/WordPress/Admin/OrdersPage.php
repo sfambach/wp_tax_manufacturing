@@ -1128,8 +1128,11 @@ final class OrdersPage
             $chosen       = $this->chosenPlans($order);
             // Each chooser has a name of its own: under one shared `revisions[]` their radios were one group, so the empty chooser
             // below unchecked the plan above and the 💾 sent no plan at all (Stefan 01.12. «Kein Bauplan gewählt»).
-            $names        = self::planNames(count($chosen) + 1);
-            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field($name, $tree, $rev) . '</div>', $names, [...$chosen, null]));
+            // Stefan 26.12.2026: one revision per order — no empty chooser to add a second plan; an old order with several keeps
+            // its choosers until it comes down to one.
+            $plans        = $chosen === [] ? [null] : $chosen;
+            $names        = self::planNames(count($plans));
+            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field($name, $tree, $rev) . '</div>', $names, $plans));
         } else {
             // Nacht-Review 12.12. (fertigung-b 14): each plan opens its revision.
             $boardControl = '<strong>' . implode(', ', array_map(static fn (Assembly $a): string => self::linkTo(ProjectPages::revisionUrl($a->revision), $board($a->revision)), $order->assemblies)) . '</strong>';
@@ -1154,13 +1157,14 @@ final class OrdersPage
         $rows     = [
             // Stefan 06.12. «mir fehlt der Absprungpunkt zum Beitrag … und auch zu GitHub»: the project opens its page (same area,
             // same tab), its posts and links follow (another site or area: a new tab, D-1682).
-            ['label' => __('Project', 'taxmod-manufacturing'), 'control' => '<strong>' . self::linkTo(ProjectPages::projectUrl($order->project), $labels[$order->project] ?? '#' . $order->project) . '</strong>'],
-            ...self::jumpRows($this->service->projectLinks([$order->project])[$order->project] ?? []),
-            ...($this->service->canKit() ? [['label' => __('Kind', 'taxmod-manufacturing'), 'control' => $text($order->kit ? __('Kit', 'taxmod-manufacturing') : __('Fit', 'taxmod-manufacturing'))]] : []),
-            ['label' => _n('Build plan', 'Build plans', count($order->assemblies), 'taxmod-manufacturing'), 'control' => $boardControl,
+            // Stefan 26.12.2026: the order builds a revision — it leads; the project follows from it and is shown below.
+            ['label' => _n('Revision', 'Revisions', count($order->assemblies), 'taxmod-manufacturing'), 'control' => $boardControl,
                 // D-1463: the revision's status as its first order says it, read here, kept nowhere.
                 'hint' => implode(' · ', array_map(static fn (int $rev, array $status): string => sprintf(__('Status of revision %1$s: %2$s', 'taxmod-manufacturing'), $named[$rev] ?? '#' . $rev, $status['label']),
                     array_keys($statuses), $statuses))],
+            ['label' => __('Project', 'taxmod-manufacturing'), 'control' => '<strong>' . self::linkTo(ProjectPages::projectUrl($order->project), $labels[$order->project] ?? '#' . $order->project) . '</strong>'],
+            ...self::jumpRows($this->service->projectLinks([$order->project])[$order->project] ?? []),
+            ...($this->service->canKit() ? [['label' => __('Kind', 'taxmod-manufacturing'), 'control' => $text($order->kit ? __('Kit', 'taxmod-manufacturing') : __('Fit', 'taxmod-manufacturing'))]] : []),
             // Stefan 24.12.: schematic and assembly plan of the revision, each in a new window.
             ...$this->planRows($order, $named),
             ['label' => __('Pieces', 'taxmod-manufacturing'), 'for' => $fixed ? '' : $id . '-count', 'control' => $fixed
@@ -2504,22 +2508,12 @@ final class OrdersPage
 
         $suffix = ($project > 0 ? '-p' . $project : '') . ($box > 0 ? '-' . $box : '');
         $formId = 'taxmod-mf-new-form' . $suffix;
-        // His word 2026-11-15: «nimm … tree chooser der hat das ja alles schon und schränke auf die projekte ein» — the modeller's
-        // record chooser, limited to the projects; its choice is a radio «project», which the board parts below follow (D-1311).
-        $chooser = $project === 0 && has_filter('taxmod_record_chooser')
-            ? (string) apply_filters('taxmod_record_chooser', '', [
-                'name'       => 'project',
-                'node'       => $this->service->structure()->node('project'),
-                'label_field' => $this->service->structure()->field('label'),
-                'unpickable' => array_keys(array_diff_key($this->projects, $this->boards)),
-                'form'       => $formId,
-                // His word 2026-11-15: the chooser inline in the dialog, not a second dialog on top of it (D-1084/D-1090 switch).
-                'inline'     => true,
-            ])
-            : '';
-        $picker = $chooser !== '' ? $chooser
-            : SelectMarkup::of('project', $projects, $project > 0 ? (string) $project : null, attributes: ['required' => 'required'], nothingWord: __('— choose project —', 'taxmod-manufacturing'));
-        $body   = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Project', 'taxmod-manufacturing') . '<br>' . $picker . '</div>'
+        // Stefan 26.12.2026: «wir produzieren kein Projekt, sondern eine Revision» — the dialog chooses one revision in the standard
+        // chooser (D-1488), grouped by project and plan; the project follows from it and is only shown. On a project's row its
+        // only plan comes with its newest revision chosen.
+        $tree    = $this->service->revisionTree(array_keys(array_intersect_key($projects, $this->boards)));
+        $only    = $project > 0 && count($this->boards[$project] ?? []) === 1 ? (int) array_key_first($this->boards[$project]) : null;
+        $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . RecordPick::field('revision', $tree, $only, $formId, false) . '</div>'
             . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Number of pieces', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
 
         // D-1428: «Bestücken» by default; «Kit» packs board and parts for sale.
@@ -2528,18 +2522,18 @@ final class OrdersPage
                 . ListPage::field(InputKind::Choice, 'art', 'fitting', ['choices' => ['fitting' => __('Fit', 'taxmod-manufacturing'), 'kit' => __('Kit (board + parts for sale)', 'taxmod-manufacturing')]]) . '</div>';
         }
 
-        // D-1311: the boards of the chosen project show in the dialog itself; the server still takes only that project's.
-        // Live-Check 21.11.: with many projects every single board came ticked in its hidden part (28 ticks sent); only a
-        // dialog for one project ticks its single board.
-        $shown = array_intersect_key($this->boards, $projects);
-
         // e2e 14.12. (D-1766): with «Planung überspringen» the order starts in «Bereitstellung», where the head is fixed — so the
-        // box is chosen here, its project's only box filled in. Hidden parts post too, so each project names its own field.
+        // box is chosen here, its project's only box filled in. Stefan 26.12.2026: the chosen revision shows its project and that
+        // project's boxes; hidden parts are disabled, so only the chosen revision's box is sent.
+        $shown   = array_intersect_key($this->boards, $projects);
         $boxesOf = $this->service->boxesOfProjects(array_keys($shown));
+        $revs    = $this->service->revisionsOfProjects(array_keys($shown));
 
-        foreach ($shown as $project => $boards) {
-            $body .= ListPage::shownBy('project', (string) $project, '<fieldset><legend>' . esc_html__('Build plans', 'taxmod-manufacturing') . '</legend>' . $this->boardBoxes($boards, count($shown) === 1) . '</fieldset>'
-                . $this->boxChoice($project, $boxesOf[$project] ?? [], $box));
+        foreach ($revs as $owner => $list) {
+            foreach ($list as $r) {
+                $body .= ListPage::shownBy('revision', (string) $r['revision'], '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Project', 'taxmod-manufacturing') . '<br><strong>'
+                    . esc_html($this->projects[$owner] ?? '#' . $owner) . '</strong></div>' . $this->boxChoice($owner, $boxesOf[$owner] ?? [], $box));
+            }
         }
 
         // Stefan 20.12.: the desired date comes with the order; afterwards only «Planung» changes it.
@@ -2600,7 +2594,7 @@ final class OrdersPage
 
         return '<div class="notice notice-info"><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab(), 'do' => 'create', 'choosing' => '1', 'project' => (string) $project, 'count' => sanitize_text_field(wp_unslash((string) ($_GET['count'] ?? '1')))])
-            . '<p><strong>' . esc_html(sprintf(__('Which build plans of «%s» should be built?', 'taxmod-manufacturing'), $name)) . '</strong></p>'
+            . '<p><strong>' . esc_html(sprintf(__('Which revision of «%s» should be built?', 'taxmod-manufacturing'), $name)) . '</strong></p>'
             . Bar::buttons([
                 // Nacht-Review 12.12. (D-1683): in a bar, so not filled blue.
                 ListPage::button(__('Create', 'taxmod-manufacturing')),
@@ -2618,17 +2612,10 @@ final class OrdersPage
         return ControlMarkup::button(Control::saving('submit', '1', __('Save', 'taxmod-manufacturing'), __('Save', 'taxmod-manufacturing'), form: $form));
     }
 
-    /** @param array<int, string> $boards newest revision id => label; a single board comes ticked when `$tickSingle` */
-    private function boardBoxes(array $boards, bool $tickSingle = true): string
+    /** @param array<int, string> $boards newest revision id => label; Stefan 26.12.2026: one revision per order, a single one chosen */
+    private function boardBoxes(array $boards): string
     {
-        $only  = $tickSingle && count($boards) === 1;
-        $boxes = '';
-
-        foreach ($boards as $revision => $label) {
-            $boxes .= '<p><label>' . ListPage::field(InputKind::Tick, 'boards[]', (string) $revision, ['checked' => (bool) ($only)]) . ' ' . esc_html($label) . '</label></p>';
-        }
-
-        return $boxes;
+        return '<p>' . ListPage::field(InputKind::Choice, 'revision', count($boards) === 1 ? (string) array_key_first($boards) : '', ['choices' => array_map('strval', $boards)]) . '</p>';
     }
 
     /**
@@ -2868,6 +2855,7 @@ final class OrdersPage
             'not_a_revision'           => sprintf(__('#%s is not a revision of a build plan.', 'taxmod-manufacturing'), $error->detail),
             'shortage_without_reason'  => __('Parts are still missing: please give a reason.', 'taxmod-manufacturing'),
             'no_board_chosen'          => __('No build plan chosen.', 'taxmod-manufacturing'),
+            'one_revision_per_order'   => __('An order builds exactly one revision: create one order per revision.', 'taxmod-manufacturing'),
             'project_without_boards'   => __('The project has no build plan with a revision.', 'taxmod-manufacturing'),
             'count_not_positive'       => __('The number of pieces must be a whole number from 1.', 'taxmod-manufacturing'),
             /* translators: %s: the parts the box lacks, «2 × name, …» */
