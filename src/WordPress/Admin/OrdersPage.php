@@ -2889,6 +2889,8 @@ final class OrdersPage
             /* translators: %s: what was typed */
             'not_a_duration'           => sprintf(__('«%s» is not a time the field understands. Examples: 1:30, 90 min, 1,5 h.', 'taxmod-manufacturing'), $error->detail),
             'not_an_amount'            => __('The production time is missing or is not a time from 0 (e.g. 1:30:00, 90 min or 7,5 for minutes).', 'taxmod-manufacturing'),
+            /* translators: %s: the test steps that failed */
+            'steps_failed'             => sprintf(__('Not passed: %s. Please enter the piece as «Rework …»; nothing booked.', 'taxmod-manufacturing'), $error->detail),
             'text_needed'              => $error->detail === 'reason' ? __('Please give a reason for scrapping; nothing booked.', 'taxmod-manufacturing') : __('Please enter what was noticed in the test; nothing booked.', 'taxmod-manufacturing'),
             /* translators: %s: asked > ready */
             'not_ready_to_finish'      => sprintf(__('Not that many pieces are fully fitted and open (%s).', 'taxmod-manufacturing'), $error->detail),

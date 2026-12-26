@@ -2679,6 +2679,8 @@ final class ManufacturingService
     /** D-1419, D-1420: the stock's filters of the step «Test» — read the order's boards, record a result, scrap whole lots. */
     public const TEST_LOTS_FILTER   = 'taxmod_stock_test_lots';
     public const TEST_RESULT_FILTER = 'taxmod_stock_test_result';
+    /** B25/N6 (stock 2.0): test plan, protocols, first article and serial numbers of lots. */
+    public const TEST_PROTOCOLS_FILTER = 'taxmod_stock_test_protocols';
     public const SCRAP_LOTS_FILTER  = 'taxmod_stock_scrap_lots';
 
     public function canTest(): bool
@@ -3318,7 +3320,7 @@ final class ManufacturingService
      * @param list<int> $lots
      * @param array<string, string> $later D-1653: "assembly:position" → 'refill' | 'omit' for each position still «später»
      */
-    public function passBoards(int $order, array $lots, string $today, ?float $testMinutes = null, array $later = []): int
+    public function passBoards(int $order, array $lots, string $today, ?float $testMinutes = null, array $later = [], array $steps = []): int
     {
         $inbound = has_filter('taxmod_stock_production_inbound') ? (int) apply_filters('taxmod_stock_production_inbound', null) : 0;
 
@@ -3330,12 +3332,12 @@ final class ManufacturingService
 
         // D-1624: the price becomes final when the boards pass — the test time joins it, the parts at today's values — in
         // the same act as the move, so one undo takes both back.
-        return $this->inOneAct(function () use ($order, $own, $inbound, $today, $testMinutes, $later): int {
+        return $this->inOneAct(function () use ($order, $own, $inbound, $today, $testMinutes, $later, $steps): int {
             // D-1653: an open «später» is answered first — refilled or not supplied — in the same act.
             $this->settleLater($order, $later, $today);
             // E13b: boards of the same completion passed before keep the test time they share — read before the move.
             $kept = array_values(array_diff(array_keys(array_filter($this->testLots($order), static fn (array $lot): bool => Positions::ofLot($lot['state']) === Positions::DONE && $lot['quantity'] > 0.0)), $own));
-            $act  = $this->moveLots($order, $own, $inbound, 'passed', '', $today);
+            $act  = $this->moveLots($order, $own, $inbound, 'passed', '', $today, $steps);
             // D-1625 (Stefan 12:47 «wenn das in Retest geht oder nochmal bearbeitet wird»): «Fertig» always prices again.
             $this->priceTest($order, $own, $testMinutes, false, $kept);
 
@@ -3724,15 +3726,45 @@ final class ManufacturingService
     }
 
     /** @param list<int> $lots */
-    private function moveLots(int $order, array $lots, int $place, string $result, string $note, string $today): int
+    /** @param array<int, list<array<string, mixed>>> $steps lot → step results (B25), [] for none */
+    private function moveLots(int $order, array $lots, int $place, string $result, string $note, string $today, array $steps = []): int
     {
-        $answer = apply_filters(self::MOVE_LOTS_FILTER, null, ['lots' => $lots, 'place' => $place, 'date' => $today, 'title' => $this->order($order)->label, 'reference' => $order, 'result' => $result, 'note' => $note]);
+        $answer = apply_filters(self::MOVE_LOTS_FILTER, null, ['lots' => $lots, 'place' => $place, 'date' => $today, 'title' => $this->order($order)->label, 'reference' => $order, 'result' => $result, 'note' => $note]
+            + ($steps === [] ? [] : ['steps' => array_intersect_key($steps, array_flip($lots))]));
 
         if (is_wp_error($answer) || ! is_int($answer)) {
             throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not answer.', 'taxmod-manufacturing'));
         }
 
         return $answer;
+    }
+
+    /**
+     * B25/N6: the stock's test data of these boards — the plan of each board's revision, its protocols, the first articles and
+     * serial numbers; null from a stock without it (before 2.0), so the test works as before.
+     *
+     * @param list<int> $lots
+     * @return array{plan: array<int, list<array<string, mixed>>>, protocols: array<int, list<array<string, mixed>>>, first: list<int>, serials: array<int, string>, keeps: bool}|null
+     */
+    public function testProtocols(array $lots): ?array
+    {
+        if ($lots === [] || ! has_filter(self::TEST_PROTOCOLS_FILTER)) {
+            return null;
+        }
+
+        $answer = apply_filters(self::TEST_PROTOCOLS_FILTER, null, ['lots' => array_values($lots)]);
+
+        if (! is_array($answer)) {
+            return null;
+        }
+
+        return [
+            'plan'      => (array) ($answer['plan'] ?? []),
+            'protocols' => (array) ($answer['protocols'] ?? []),
+            'first'     => array_values(array_map('intval', (array) ($answer['first'] ?? []))),
+            'serials'   => array_map('strval', (array) ($answer['serials'] ?? [])),
+            'keeps'     => (bool) ($answer['keeps'] ?? false),
+        ];
     }
 
     /** D-1433 E: the stock's own label button of a board, printed only when pressed (his rule 15.11.); '' without it. */
@@ -3749,9 +3781,11 @@ final class ManufacturingService
      * @param list<int> $lots
      * @param 'passed'|'failed'|'untested' $result
      */
-    public function recordTest(int $order, array $lots, string $result, string $note, string $today): int
+    public function recordTest(int $order, array $lots, string $result, string $note, string $today, array $steps = []): int
     {
-        $answer = apply_filters(self::TEST_RESULT_FILTER, null, ['lots' => $this->ownLots($order, $lots), 'result' => $result, 'note' => $note, 'date' => $today]);
+        $own    = $this->ownLots($order, $lots);
+        $answer = apply_filters(self::TEST_RESULT_FILTER, null, ['lots' => $own, 'result' => $result, 'note' => $note, 'date' => $today, 'reference' => $order]
+            + ($steps === [] ? [] : ['steps' => array_intersect_key($steps, array_flip($own))]));
 
         if (is_wp_error($answer) || ! is_int($answer)) {
             throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not answer.', 'taxmod-manufacturing'));
