@@ -1152,13 +1152,6 @@ final class OrdersPage
         return $unknown === [] ? [] : $this->service->labelsOf($unknown);
     }
 
-    /**
-     * D-1376: the order's fields through the form renderer. Count and the board's revision change while it is «Angelegt»
-     * (one revision per order for now), the box while it is open; the rest is shown.
-     *
-     * @param array<int, string> $labels
-     * @param array<int, list<array{boards: int, position: int, unused: bool}>> $demand assembly → rows, from Demand::of
-     */
     /** «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does. */
     private static function shownStep(BuildOrder $order, array $counts): string
     {
@@ -1187,6 +1180,13 @@ final class OrdersPage
         return $word === '' ? [] : [[__('Status', 'taxmod-manufacturing'), esc_html($word), $s->field('order_status')]];
     }
 
+    /**
+     * D-1376: the order's fields through the form renderer. Count and the board's revision change while it is «Angelegt»
+     * (one revision per order for now), the box while it is open; the rest is shown.
+     *
+     * @param array<int, string> $labels
+     * @param array<int, list<array{boards: int, position: int, unused: bool}>> $demand assembly → rows, from Demand::of
+     */
     private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = []): string
     {
         $planned  = $order->step === 'order_planned';
