@@ -38,6 +38,11 @@ $check('a strip counted in pins shows «Pins»', str_contains($pins, '>' . __('P
 $forced = (string) $counted->invoke($staging, 40.0, 11, true);
 $check('a source row counted in pins says «Pins», not the stock unit', str_contains($forced, '>' . __('Pins', 'taxmod-manufacturing') . '</span>'), $forced);
 
+$countText = $class->getMethod('countText');
+$chip      = (string) $countText->invoke($staging, 2.0, 11);
+$check('a status chip says «2 m», not «2» (R9: «fehlt 2»)', $chip === '2 m', $chip);
+$check('every chip of the supply status counts with its unit', preg_match_all('/\$this->count\(\$(stages|open)\b/', (string) file_get_contents(__DIR__ . '/../../src/WordPress/Admin/StagingSection.php')) === 0);
+
 $staged = (string) file_get_contents(__DIR__ . '/../../src/WordPress/Admin/StagingSection.php');
 $check('no shown count of the staging is left without its unit', preg_match_all('/esc_html\(\$this->count\(\$(line|source|there)\b/', $staged) === 0);
 $orders = (string) file_get_contents(__DIR__ . '/../../src/WordPress/Admin/OrdersPage.php');

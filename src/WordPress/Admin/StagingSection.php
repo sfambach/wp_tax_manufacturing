@@ -334,7 +334,7 @@ final class StagingSection
                 $open = $source['kind'] === 'none' ? $source['quantity'] - $this->held($line['thing']) : 0.0;
 
                 if ($open > 1e-9) {
-                    $list .= '<li>' . esc_html($this->count($open) . ' × ' . ($labels[$line['thing']] ?? '#' . $line['thing'])) . '</li>';
+                    $list .= '<li>' . esc_html($this->countText($open, $line['thing']) . ' × ' . ($labels[$line['thing']] ?? '#' . $line['thing'])) . '</li>';
                 }
             }
         }
@@ -509,21 +509,21 @@ final class StagingSection
         $out    = [];
 
         if ($stages['ordered'] > 1e-9) {
-            $out[] = $chip('info', sprintf(__('ordered %s', 'taxmod-manufacturing'), $this->count($stages['ordered'])), 'bestellt');
+            $out[] = $chip('info', sprintf(__('ordered %s', 'taxmod-manufacturing'), $this->countText($stages['ordered'], $thing)), 'bestellt');
         }
 
         if ($stages['drafted'] > 1e-9) {
-            $out[] = $chip('info', sprintf(__('in order %s', 'taxmod-manufacturing'), $this->count($stages['drafted'])), 'bestellen');
+            $out[] = $chip('info', sprintf(__('in order %s', 'taxmod-manufacturing'), $this->countText($stages['drafted'], $thing)), 'bestellen');
         }
 
         if ($stages['announced'] > 1e-9) {
-            $out[] = $chip('info', sprintf(__('registered %s', 'taxmod-manufacturing'), $this->count($stages['announced'])), 'bedarf');
+            $out[] = $chip('info', sprintf(__('registered %s', 'taxmod-manufacturing'), $this->countText($stages['announced'], $thing)), 'bedarf');
         }
 
         $open = $missing - $this->held($thing);
 
         if ($open > 1e-9) {
-            $out[] = $this->status('warn', sprintf(__('missing %s', 'taxmod-manufacturing'), $this->count($open)));
+            $out[] = $this->status('warn', sprintf(__('missing %s', 'taxmod-manufacturing'), $this->countText($open, $thing)));
         }
 
         return implode('<br>', $out);
@@ -546,7 +546,7 @@ final class StagingSection
         return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-noprint taxmod-mf-inline">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
             . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'tab' => $this->tab, 'do' => 'reorder', 'thing' => (string) $thing])
             /* translators: 1: quantity, 2: material */
-            . ListPage::iconButton('cart', sprintf(__('Register demand: %1$s × %2$s', 'taxmod-manufacturing'), $this->count($open), $labels[$thing] ?? '#' . $thing), '', '', '', '', primary: true)
+            . ListPage::iconButton('cart', sprintf(__('Register demand: %1$s × %2$s', 'taxmod-manufacturing'), $this->countText($open, $thing), $labels[$thing] ?? '#' . $thing), '', '', '', '', primary: true)
             . '</form>';
     }
 
@@ -1253,9 +1253,22 @@ final class StagingSection
      */
     private function counted(float $n, int $thing, ?bool $pins = null): string
     {
-        $unit = ($pins ?? ($this->pinned[$thing] ?? 0) > 0) ? __('Pins', 'taxmod-manufacturing') : trim((string) ($this->units[$thing] ?? ''));
+        $unit = $this->unitOf($thing, $pins);
 
         return esc_html($this->count($n)) . ($unit === '' ? '' : ' <span class="taxmod-quantity-unit">' . esc_html($unit) . '</span>');
+    }
+
+    /** R9 (Earth 26.12.): the same as plain text, for a status chip such as «missing 2 m» — escaped by the chip. */
+    private function countText(float $n, int $thing): string
+    {
+        $unit = $this->unitOf($thing);
+
+        return $this->count($n) . ($unit === '' ? '' : ' ' . $unit);
+    }
+
+    private function unitOf(int $thing, ?bool $pins = null): string
+    {
+        return ($pins ?? ($this->pinned[$thing] ?? 0) > 0) ? __('Pins', 'taxmod-manufacturing') : trim((string) ($this->units[$thing] ?? ''));
     }
 
     private function count(float $n): string
