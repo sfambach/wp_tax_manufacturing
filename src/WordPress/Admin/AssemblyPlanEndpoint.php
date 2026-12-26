@@ -31,8 +31,13 @@ final class AssemblyPlanEndpoint
 
         if ($document === '') {
             // The plan could not be fetched or is no InteractiveHtmlBom page: the board photo in the frame, as without a plan.
+            // A small document of its own, so a photo on another host shows too (a redirect would only allow this host).
             $photo = $service->revisionImage(absint($_GET['revision'] ?? 0), 'large');
-            $photo === '' ? status_header(404) : wp_safe_redirect($photo);
+            $photo === '' && status_header(404);
+            $document = $photo === '' ? '' : '<!DOCTYPE html><html><body><img src="' . esc_url($photo) . '" alt="' . esc_attr__('Board', 'taxmod-manufacturing') . '" width="100%"></body></html>';
+        }
+
+        if ($document === '') {
             exit;
         }
 
