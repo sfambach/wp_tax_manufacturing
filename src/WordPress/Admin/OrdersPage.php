@@ -206,7 +206,8 @@ final class OrdersPage
 
         if ($this->opened !== null) {
             $record            = $this->opened;
-            $record['summary'] = $content . $record['summary'];
+            // Gesamttest 1.9.2: 132 warnings on Revisionen — an opened record without a summary has none to add to.
+            $record['summary'] = $content . ($record['summary'] ?? '');
 
             return Screen::record(__('Manufacturing', 'taxmod-manufacturing'), $record, (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'));
         }
