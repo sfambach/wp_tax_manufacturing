@@ -4,7 +4,6 @@ namespace TaxmodManufacturing\WordPress;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\Core\Renderer\DecimalText;
-use TaxmodManufacturing\Core\AssemblyOrder;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
@@ -56,8 +55,6 @@ final class ManufacturingService
     private static ?array $boxes = null;
 
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
-    /** @var array<string, array{0: array<int, int>, 1: array<int, float>}> D-1762: ranks and heights read in this request, by model state and materials */
-    private static array $ranks = [];
     private static int $stockReadAt = -1;
 
 
@@ -5529,56 +5526,47 @@ final class ManufacturingService
     }
 
     /**
-     * D-1761/D-1762: each material's rank in the fitting order, from the «Bestückregeln» of the one rule book (D-1541). Reads
-     * the rules, their filters, the materials' nodes and values and the material tree once for all materials (CD-7) — the number
-     * of reads does not grow with the materials. Empty while the model has no such rules: the parts list's order stays.
+     * Stefan 26.12.2026 (card «Ja, Stückliste = Reihenfolge»): a revision's positions in their stored order — the one fitting
+     * order — with what the proposal {@see FittingSequence::proposal()} needs: the material, the designators, how it is fitted
+     * and its «Bestückungsklasse» (role `fitting_class`; set at the material group as a live preset, D-1794, and overridden at
+     * a material). Without that field in the model every class is empty. One read each for all positions (CD-7).
      *
-     * Stefan 13.12. «nach Bauteilhöhe»: with it, each material's height in the base unit where a field of the Feldkatalog element
-     * «Höhe» (role `height_element`) holds one — the fields pointing at it in one read, the amounts in one read.
-     *
-     * @param list<int> $things
-     * @return array{0: array<int, int>, 1: array<int, float>} material → rank, material → height
+     * @return list<array{id: int, thing: int, ref: string, method: string, class: int|null}>
      */
-    public function assemblyOrder(array $things): array
+    public function fittingSequence(int $revision): array
     {
-        $things = array_values(array_unique(array_filter(array_map('intval', $things))));
+        // Every position, also one without a material: the stored order must name them all. The packaging lines (D-1618) are
+        // no positions of the list and stay out.
+        $listed    = array_flip($this->positionsOf($revision));
+        $positions = array_values(array_filter($this->partsLists([$revision])[$revision] ?? [], static fn (array $p): bool => isset($listed[$p['id']])));
+        $things    = array_filter(array_column($positions, 'thing', 'id'));
+        $methods   = $this->fittingMethodsOf(array_keys($things), $things);
+        $classes   = $this->fittingClasses(array_values(array_unique($things)));
 
-        if ($things === [] || ! method_exists(ModelDoor::class, 'roles') || ! class_exists(\Taxmod\Core\Rules\RuleBook::class)) {
-            return [[], []];
-        }
-
-        // Staging and the fitting list of one page ask for the same materials: read once per request and model state.
-        $key = ModelDoor::writes() . ':' . implode(',', $things);
-
-        return self::$ranks[$key] ??= [$this->readAssemblyRanks($things), $this->readHeights($things)];
+        return array_map(static fn (array $p): array => ['id' => $p['id'], 'thing' => $p['thing'], 'ref' => $p['ref'], 'method' => $methods[$p['id']] ?? '',
+            'class' => $classes[$p['thing']] ?? null], $positions);
     }
 
     /**
      * @param list<int> $things
-     * @return array<int, float>
+     * @return array<int, int> material → its «Bestückungsklasse», where it has one
      */
-    private function readHeights(array $things): array
+    private function fittingClasses(array $things): array
     {
-        $element = (int) (ModelDoor::roles()->find('nodes', 'height_element') ?? 0);
+        $field = $things === [] || ! method_exists(ModelDoor::class, 'roles') ? 0 : (int) (ModelDoor::roles()->find('fields', 'fitting_class') ?? 0);
 
-        if ($element === 0) {
+        if ($field === 0) {
             return [];
         }
-
-        $door = ModelDoor::shared();
-
-        // Every field pointing at the element, in one read (CD-7; Modeller #754) — never the fields node by node.
-        if (! method_exists($door, 'fieldsPointingAt')) {
-            return [];
-        }
-
-        $fields = array_fill_keys($door->fieldsPointingAt($element), true);
 
         $out = [];
 
-        foreach ($fields === [] ? [] : $door->amountsOf($things, array_keys($fields)) as $thing => $amounts) {
-            if ($amounts !== []) {
-                $out[(int) $thing] = min($amounts);
+        // The values as read carry the live preset of the material's group (D-1794): one read for all materials.
+        foreach ($this->ask(static fn (ModelDoor $door): array => $door->valuesOf($things)) as $thing => $values) {
+            $value = trim((string) (($values[$field] ?? [])[0] ?? ''));
+
+            if ($value !== '' && is_numeric($value)) {
+                $out[(int) $thing] = (int) $value;
             }
         }
 
@@ -5586,106 +5574,21 @@ final class ManufacturingService
     }
 
     /**
-     * @param list<int> $things
-     * @return array<int, int>
+     * Stores the revision's positions in this order (the modeller's `reorder_values`, D-1404): one act, undone under Taxonomy
+     * Modeller › Changes. The order must name every position the revision holds, each once — else the modeller refuses and
+     * nothing is written. Positions without a material stay where the order puts them.
+     *
+     * @param list<int> $order
+     * @return int|null the act's change number
      */
-    private function readAssemblyRanks(array $things): array
+    public function reorderPositions(int $revision, array $order): ?int
     {
-
-        $roles = ModelDoor::roles();
-        $id    = static fn (string $group, string $key): int => (int) ($roles->find($group, $key) ?? 0);
-        $node  = $id('nodes', 'assembly_rule');
-
-        if ($node === 0) {
-            return [];
+        if ($revision <= 0 || ! $this->structure()->hasField('revision_positions')) {
+            throw ManufacturingError::notARevision($revision);
         }
 
-        $door  = ModelDoor::shared();
-        $rules = $door->records($node);
+        $answer = $this->modelWrite([['op' => 'reorder_values', 'record' => $revision, 'field' => $this->structure()->field('revision_positions'), 'order' => array_values(array_map('intval', $order))]]);
 
-        if ($rules === []) {
-            return [];
-        }
-
-        [$ruleNode, $ruleFilters, $position] = [$id('fields', 'rule_node'), $id('fields', 'rule_filters'), $id('fields', 'assembly_rule_position')];
-        [$filterField, $filterValue, $filterOperator, $equals] = [$id('fields', 'filter_field'), $id('fields', 'filter_value'), $id('fields', 'filter_operator'), (string) $id('nodes', 'operator_equals')];
-        $first   = static fn (array $values, int $field): string => trim((string) (($values[$field] ?? [])[0] ?? ''));
-        $pointed = [];
-
-        foreach ($rules as $values) {
-            array_push($pointed, ...array_map('intval', $values[$ruleFilters] ?? []));
-        }
-
-        $filters = $pointed === [] ? [] : $door->valuesOf(array_values(array_unique($pointed)));
-        $book    = [];
-        $fields  = [];
-
-        foreach ($rules as $rule => $values) {
-            $own = [];
-
-            foreach ($values[$ruleFilters] ?? [] as $filter) {
-                $f     = $filters[(int) $filter] ?? [];
-                $field = (int) $first($f, $filterField);
-
-                if ($field > 0) {
-                    $fields[$field] = true;
-                    $operator       = $first($f, $filterOperator);
-                    // As the shipping and print rules: an empty operator is «gleich»; one not built is passed on and never holds (D-1541).
-                    $own[] = ['field' => $field, 'value' => $first($f, $filterValue), 'operator' => $operator === '' || $operator === $equals ? \Taxmod\Core\Rules\RuleBook::EQUALS : $operator];
-                }
-            }
-
-            $at = (int) $first($values, $ruleNode);
-
-            if ($at > 0) {
-                $book[] = ['id' => (int) $rule, 'position' => (int) $first($values, $position), 'conditions' => [AssemblyOrder::NODE => $at], 'filters' => $own];
-            }
-        }
-
-        if ($book === []) {
-            return [];
-        }
-
-        // The material tree once: each material's node with every node above it, and the same for values «liegt unter» asks about.
-        $parent = [];
-        $roots  = class_exists(\TaxmodStock\WordPress\StockService::class) && method_exists(\TaxmodStock\WordPress\StockService::class, 'materialRoots')
-            ? $this->stock()->materialRoots() : array_filter([$id('nodes', 'material_root')]);
-
-        foreach ($roots as $root) {
-            foreach ($door->tree((int) $root) as $at => $row) {
-                $parent[(int) $at] = (int) $row['parent'];
-            }
-        }
-
-        $above = static function (int $at) use ($parent): array {
-            $path = [];
-
-            for (; $at > 0 && count($path) < 32; $at = $parent[$at] ?? 0) {
-                $path[] = $at;
-            }
-
-            return $path;
-        };
-        $nodes  = $door->nodesOf($things);
-        $values = $fields === [] ? [] : $door->valuesOf($things);
-        $paths  = [];
-        $own    = [];
-        $over   = [];
-
-        foreach ($things as $thing) {
-            $paths[$thing] = $above($nodes[$thing] ?? 0);
-            $own[$thing]   = array_intersect_key($values[$thing] ?? [], $fields);
-
-            foreach ($own[$thing] as $list) {
-                foreach ($list as $value) {
-                    if (ctype_digit((string) $value) && isset($parent[(int) $value])) {
-                        $over[(string) $value] = array_map('strval', $above((int) $value));
-                    }
-                }
-            }
-        }
-
-        return AssemblyOrder::ranks($book, $paths, $own, $over);
+        return isset($answer['act']) ? (int) $answer['act'] : null;
     }
-
 }
