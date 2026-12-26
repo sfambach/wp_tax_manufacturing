@@ -58,6 +58,9 @@ final class StagingSection
     /** @var array<int, string> material → its unit word, as the stock names it */
     private array $units = [];
 
+    /** @var array<int, int> material → pins per piece where it is counted in pins (its quantities then carry «Pins») */
+    private array $pinned = [];
+
     /** Whether other projects' boxes are offered in this call ({@see self::FOREIGN}). */
     private bool $foreign = false;
 
@@ -209,6 +212,7 @@ final class StagingSection
         [$refs, $first, $piece, $base, $pieces] = $this->positions($demand, $plain);
         // Stefan 21.11. 15:08 «Mengenfeld schon wieder ohne Einheit»: each material's unit from the stock, read once.
         $this->units = $this->service->unitsOf(array_values(array_unique(array_filter($ids))));
+        $this->pinned = array_map('intval', $piece);
         $rows      = [];
 
         // Stefan 26.12.2026: in the parts list's order — the one fitting order; the bare boards (e2e 13.12.) stay the first lines.
@@ -235,7 +239,7 @@ final class StagingSection
                     '<span class="taxmod-mf-source">' . $this->cutText($source, $this->part((int) $source['thing'], $labels, $order, true), $this->lot((int) $source['thing'], (int) $source['lot'])) . '</span>',
                     $this->where((int) $source['place'], $labels),
                     '', '', '', '',
-                    esc_html($this->count($source['left'])),
+                    $this->counted((float) $source['left'], $line['thing']),
                     $this->quantity('cutqty[' . $key . ']', $this->stored(\TaxmodManufacturing\Core\Staging::cutDefault((float) ($needs[$line['thing']] ?? 0.0), (int) ($source['gives'] ?? 0))),
                         ($piece[$line['thing']] ?? 0) > 0 ? __('Pins', 'taxmod-manufacturing') : ($this->units[$line['thing']] ?? '')),
                     $this->status('free', ($source['whole'] ?? false) ? __('Single strips', 'taxmod-manufacturing') : __('cut to length', 'taxmod-manufacturing')),
@@ -432,10 +436,10 @@ final class StagingSection
                 ) . '</span>' : '')
                 . ($line['missing'] > 1e-9 ? $this->takenBy($line['thing']) : ''),
             '',
-            '<strong>' . esc_html($this->count($line['needed'])) . '</strong>',
-            esc_html($this->count($line['box'])),
-            esc_html($this->count($line['reserved'])),
-            '<strong>' . esc_html($this->count($line['missing'])) . '</strong>',
+            '<strong>' . $this->counted($line['needed'], $line['thing']) . '</strong>',
+            $this->counted($line['box'], $line['thing']),
+            $this->counted($line['reserved'], $line['thing']),
+            '<strong>' . $this->counted($line['missing'], $line['thing']) . '</strong>',
             '',
             '',
             $status,
@@ -656,7 +660,7 @@ final class StagingSection
 
             return [$back ? ListPage::field(InputKind::Tick, 'selected[]', self::NEED . $source['thing'], ['form' => self::FORM]) : '', '',
                 '<span class="taxmod-mf-source">' . esc_html__('at no storage place', 'taxmod-manufacturing') . '</span>', '', '', '', '', '',
-                esc_html($this->count($source['quantity'])), $status,
+                $this->counted((float) $source['quantity'], (int) $source['thing']), $status,
                 $back ? $this->rowAction(self::WITHDRAW, (string) $source['thing'], ListPage::ICON_UNDO, __('Withdraw demand: registered and in order, as long as not ordered', 'taxmod-manufacturing'),
                     __('Withdraw demand? The position is removed from the demand and from supplier drafts, together with the item no. and quantity entered there. «Register demand» creates it again.', 'taxmod-manufacturing')) : ''];
         }
@@ -671,7 +675,7 @@ final class StagingSection
             $name === '' ? '' : '<span class="taxmod-mf-source">' . $name . '</span>',
             $place,
             '', '', '', '',
-            esc_html($this->count($source['there'])),
+            $this->counted((float) $source['there'], (int) $source['thing'], $piece > 0),
             // Stefan 30.11. 19:29 «trotz reserviert ist das mengen feld noch offen?»: a reservation's quantity is shown, not
             // edited; it is changed by «Reservierung aufheben» and reserving anew. The hidden field carries it for «Umbuchen».
             ($held ? $this->shownQuantity('qty[' . $key . ']', $this->stored($source['quantity']),
@@ -731,7 +735,7 @@ final class StagingSection
         $names   = implode(', ', array_map(fn (array $lot): string => $this->lot($source['thing'], $lot['lot']), $lots));
         $test    = $notes !== [] && count($notes) === count($lots) ? null : $this->service->testListUrl();
 
-        return ['', '<span class="taxmod-mf-source">' . $names . '</span>', $place, '', '', '', '', esc_html($this->count($source['there'])), '',
+        return ['', '<span class="taxmod-mf-source">' . $names . '</span>', $place, '', '', '', '', $this->counted((float) $source['there'], (int) $source['thing']), '',
             $this->status('warn', $why),
             $test === null ? '' : ListPage::iconLink('yes-alt', __('Release by a test result (Goods in › Test)', 'taxmod-manufacturing'), $test)];
     }
@@ -824,7 +828,7 @@ final class StagingSection
             '<span class="taxmod-mf-source">' . $this->part($thing, $labels, $order, true) . ' ' . $mark . '</span>',
             $where,
             '', '', '', '',
-            esc_html($this->count($there)),
+            $this->counted((float) $there, $thing),
             $this->quantity('qty[' . $key . ']', $this->stored(min($missing, $there)), $this->units[$thing] ?? '')
                 . ($position > 0 ? '<input type="hidden" form="' . self::FORM . '" name="position[' . esc_attr($key) . ']" value="' . esc_attr((string) $position) . '">' : ''),
             $this->status('info', $named ? __('Alternative', 'taxmod-manufacturing') : __('Replacement possible', 'taxmod-manufacturing')),
@@ -1241,6 +1245,17 @@ final class StagingSection
 
         return '<span class="taxmod-quantity">' . esc_html($shown) . ' <span class="taxmod-quantity-unit">' . esc_html($unit) . '</span></span>'
             . '<input type="hidden" form="' . self::FORM . '" name="' . esc_attr($name) . '" value="' . esc_attr($stored) . '">';
+    }
+
+    /**
+     * 2.0 R5 (B14, «Einheit an allen Mengen»): a shown number of the staging with the material's unit — «Pins» where the
+     * material is counted in pins, as its quantity field says; escaped HTML.
+     */
+    private function counted(float $n, int $thing, ?bool $pins = null): string
+    {
+        $unit = ($pins ?? ($this->pinned[$thing] ?? 0) > 0) ? __('Pins', 'taxmod-manufacturing') : trim((string) ($this->units[$thing] ?? ''));
+
+        return esc_html($this->count($n)) . ($unit === '' ? '' : ' <span class="taxmod-quantity-unit">' . esc_html($unit) . '</span>');
     }
 
     private function count(float $n): string
