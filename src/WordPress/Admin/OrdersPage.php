@@ -676,6 +676,7 @@ final class OrdersPage
             'head'      => [
                 'record'   => $order->id,
                 'facts'    => [
+                    ...$this->stepFact($order, $name, $counts),
                     [__('Count', 'taxmod-manufacturing'), esc_html((string) $order->count)],
                     ...($order->due === null || $order->due === '' ? [] : [[__('Desired date', 'taxmod-manufacturing'), esc_html(ListPage::date($order->due) ?: $order->due)]]),
                 ],
@@ -684,7 +685,7 @@ final class OrdersPage
             'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail', 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))]) . '</form>',
             // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
-            'status'    => StatusBar::status($steps, $order->step === 'order_test' && $counts[Positions::TEST] === 0 && $counts[Positions::REWORK] > 0 ? 'order_rework' : $order->step),
+            'status'    => StatusBar::status($steps, self::shownStep($order, $counts)),
             'bar'       => Bar::buttons([$back, $actions, $forward === '' ? '' : '<span class="taxmod-record-forward">' . $forward . '</span>']),
             'details'   => $this->headForm($order, $labels, $missing, $demand),
             'sections'  => $sections,
@@ -1158,6 +1159,34 @@ final class OrdersPage
      * @param array<int, string> $labels
      * @param array<int, list<array{boards: int, position: int, unused: bool}>> $demand assembly → rows, from Demand::of
      */
+    /** «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does. */
+    private static function shownStep(BuildOrder $order, array $counts): string
+    {
+        return $order->step === 'order_test' && ($counts[Positions::TEST] ?? 0) === 0 && ($counts[Positions::REWORK] ?? 0) > 0 ? 'order_rework' : $order->step;
+    }
+
+    /**
+     * R9 2.0 (Earth 26.12., order 144826): the head's «Status» is the step the page shows, derived from the pieces (Positions::derive),
+     * in place of the stored head field — a finished order said «In Bau». Older modellers draw the stored field; then nothing is added.
+     *
+     * @param array<string, string> $name step → its word
+     * @param array<string, int>    $counts
+     * @return list<array{0: string, 1: string, 2: int}>
+     */
+    private function stepFact(BuildOrder $order, array $name, array $counts): array
+    {
+        $s = $this->service->structure();
+
+        if (version_compare(\Taxmod\WordPress\Plugin::VERSION, \TaxmodManufacturing\WordPress\Plugin::HEAD_FACT_MODELLER, '<') || ! $s->hasField('order_status')) {
+            return [];
+        }
+
+        $step = self::shownStep($order, $counts);
+        $word = $name[$step] ?? ($step === 'order_cancelled' ? ($name['cancelled'] ?? '') : '');
+
+        return $word === '' ? [] : [[__('Status', 'taxmod-manufacturing'), esc_html($word), $s->field('order_status')]];
+    }
+
     private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = []): string
     {
         $planned  = $order->step === 'order_planned';
