@@ -97,14 +97,14 @@ final class TestReport
      *
      * @param list<array{instruction: string}> $plan
      * @param array<int, list<array{date: string, result: string, steps: list<array{instruction: string, ok: ?bool, value: ?float, firmware: string}>}>> $protocols lot → protocols, oldest first
-     * @return list<array{instruction: string, passed: int, failed: int, min: ?float, max: ?float, pieces: array<int, string>}>
+     * @return list<array{instruction: string, passed: int, failed: int, min: ?float, max: ?float, pieces: array<int, string>, symbol: string}>
      */
     public static function rows(array $plan, array $protocols): array
     {
         $rows = [];
 
         foreach ($plan as $step) {
-            $rows[$step['instruction']] = ['instruction' => $step['instruction'], 'passed' => 0, 'failed' => 0, 'min' => null, 'max' => null, 'pieces' => []];
+            $rows[$step['instruction']] = ['instruction' => $step['instruction'], 'passed' => 0, 'failed' => 0, 'min' => null, 'max' => null, 'pieces' => [], 'symbol' => trim((string) ($step['symbol'] ?? ''))];
         }
 
         foreach ($protocols as $lot => $list) {
