@@ -2028,7 +2028,7 @@ final class OrdersPage
         $step  = fn (int $i): string => $this->url(['tab' => $this->tab(), 'auftrag' => $order->id, self::FIT_STEP => $assembly->id, 'schritt' => $i]) . '#fit-step';
         $form  = 'taxmod-mf-fitone-' . $assembly->id;
         $count = static fn (float $n): string => ListPage::number($n, 2);
-        $plan  = $this->service->assemblyPlanDocument($assembly->revision, (string) ($refs[$row['position']] ?? ''));
+        $plan  = $this->service->hasAssemblyPlan($assembly->revision) ? AssemblyPlanEndpoint::url($assembly->revision, (string) ($refs[$row['position']] ?? '')) : '';
         $image = $plan === '' ? $this->service->revisionImage($assembly->revision) : '';
         $board = sprintf(__('Board %s', 'taxmod-manufacturing'), $labels[$assembly->revision] ?? '#' . $assembly->revision);
 
@@ -2046,7 +2046,7 @@ final class OrdersPage
             . ($at < count($steps) - 1 ? ' ' . ListPage::button(__('Skip', 'taxmod-manufacturing') . ' →', $step($at + 1)) : '')
             . ' ' . ListPage::button(__('Close', 'taxmod-manufacturing'), $done) . '</p></form>'
             // Stefan 26.12.: the plan in a sandboxed frame (scripts only, no origin of ours): the fetched page can not reach the admin.
-            . ($plan === '' ? '' : '<iframe class="taxmod-mf-fitstep-plan" sandbox="allow-scripts" title="' . esc_attr($board) . '" srcdoc="' . esc_attr($plan) . '"></iframe>')
+            . ($plan === '' ? '' : '<iframe class="taxmod-mf-fitstep-plan" sandbox="allow-scripts" title="' . esc_attr($board) . '" src="' . esc_url($plan) . '"></iframe>')
             // 2.0 item 62 (provisional): a tap opens the board's picture whole, to zoom in on the place with the fingers.
             . ($image === '' ? '' : '<a class="taxmod-mf-fitstep-zoom" href="' . esc_url($this->service->revisionImage($assembly->revision, 'full')) . '" title="' . esc_attr__('Open the board picture whole to zoom in', 'taxmod-manufacturing') . '">'
                 . '<img class="taxmod-mf-fitstep-board" src="' . esc_url($image) . '" alt="' . esc_attr($board) . '"></a>')

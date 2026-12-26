@@ -26,4 +26,11 @@ final class AssemblyPlanFrameTest extends TestCase
         self::assertNull(AssemblyPlanFrame::document('<html><body>PDF viewer</body></html>', ['R1'], 'a.js'));
         self::assertNull(AssemblyPlanFrame::document('var pcbdata = {};', ['R1'], 'a.js'));
     }
+
+    public function testOnlyAnInteractiveHtmlBomPageIsAPlan(): void
+    {
+        self::assertTrue(AssemblyPlanFrame::isPlan('<script>var pcbdata = {};</script><body></body>'));
+        self::assertFalse(AssemblyPlanFrame::isPlan('<body>404</body>'));
+        self::assertFalse(AssemblyPlanFrame::isPlan(''));
+    }
 }
