@@ -63,6 +63,9 @@ final class ProjectPages
             $material[] = self::button($action);
         }
 
+        // Stefan 26.12.2026 (card «Ja, Stückliste = Reihenfolge»): the parts list is the one fitting order; this puts it in order.
+        $material[] = self::button(FittingSequencePage::action($revision));
+
         $others = array_map(self::button(...), array_filter((array) apply_filters(self::REVISION_ACTIONS_FILTER, [], $revision), 'is_array'));
         $groups = [$material, array_values(array_filter($others)), [$createAction]];
         $form   = (string) apply_filters('taxmod_record_editor', '', $revision, self::revisionUrl($revision), $groups);

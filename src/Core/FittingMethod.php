@@ -35,20 +35,4 @@ final class FittingMethod
     {
         return in_array($stored, [self::HAND, self::REFLOW, self::NONE], true) ? $stored : self::preset($words);
     }
-
-    /**
-     * The order of fitting by method: reflow first (paste, place, oven), then by hand — each kept in the order it came in
-     * (the Bestückregeln and the height, D-1762).
-     *
-     * @template T of array{method: string}
-     * @param list<T> $rows
-     * @return list<T>
-     */
-    public static function sort(array $rows): array
-    {
-        $reflow = array_values(array_filter($rows, static fn (array $r): bool => $r['method'] === self::REFLOW));
-        $hand   = array_values(array_filter($rows, static fn (array $r): bool => $r['method'] !== self::REFLOW));
-
-        return [...$reflow, ...$hand];
-    }
 }

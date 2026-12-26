@@ -211,9 +211,9 @@ final class StagingSection
         $this->units = $this->service->unitsOf(array_values(array_unique(array_filter($ids))));
         $rows      = [];
 
-        // D-1762: in the order parts are fitted (Bestückregeln); a strip piece counts as the parts list's material it is cut for.
-        $lines = \TaxmodManufacturing\Core\AssemblyOrder::sort($lines, fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'],
-            ...[...$this->service->assemblyOrder(array_map(fn (array $line): int => $this->bomPieces[$line['thing']] ?? $line['thing'], $lines)), $this->boards]);
+        // Stefan 26.12.2026: in the parts list's order — the one fitting order; the bare boards (e2e 13.12.) stay the first lines.
+        $isBoard = fn (array $line): bool => in_array($line['thing'], $this->boards, true);
+        $lines   = [...array_values(array_filter($lines, $isBoard)), ...array_values(array_filter($lines, static fn (array $line): bool => ! $isBoard($line)))];
 
         foreach ($lines as $band => $line) {
             $from   = count($rows);

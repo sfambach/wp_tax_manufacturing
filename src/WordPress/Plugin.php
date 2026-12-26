@@ -89,7 +89,7 @@ final class Plugin
                 $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'boxes', 'render' => static fn (): string => (new OrdersPage())->render()];
             }
 
-            return Admin\MadeMaterialPage::logisticsPage(Admin\BareBoardPage::logisticsPage($pages));
+            return Admin\FittingSequencePage::logisticsPage(Admin\MadeMaterialPage::logisticsPage(Admin\BareBoardPage::logisticsPage($pages)));
         });
 
         // Stefan 04.12.2026: a build order's steps over MCP (OrderAbility), the same service as the page's buttons.
@@ -114,6 +114,8 @@ final class Plugin
         // D-1572, D-1600: the pages behind «Platinenmaterial / Fertigmaterial / Kit-Material erzeugen» on a revision's page.
         Admin\BareBoardPage::boot();
         Admin\MadeMaterialPage::boot();
+        // Stefan 26.12.2026: «Nach Bestückung sortieren» — the parts list is the one fitting order.
+        Admin\FittingSequencePage::boot();
 
         // D-1629: the order fields' times move to the modeller's time entries once, on the first admin page after both are there.
         // ⚠️ *Only for somebody who may manufacture (CD-5): an anonymous admin-ajax heartbeat runs admin_init too, and wrote the acts without

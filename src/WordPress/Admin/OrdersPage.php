@@ -14,7 +14,6 @@ use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\WordPress\Admin\Screen;
 use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Admin\RecordPick;
-use TaxmodManufacturing\Core\AssemblyOrder;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\Demand;
@@ -2008,8 +2007,9 @@ final class OrdersPage
     }
 
     /**
-     * The rows of a fitting in the order they are fitted: D-1762 Bestückregeln, then height; the board (position 0) first;
-     * stage 1.4 question 6 reflow before by hand. Each row carries its 'method'.
+     * The rows of a fitting in the order they are fitted: the parts list's order (Stefan 26.12.2026, card «Ja, Stückliste =
+     * Reihenfolge» — the parts list is the one fitting order, no view sorts by rules of its own); the board (position 0) first.
+     * Each row carries its 'method' (stage 1.4 question 6), shown under the designators.
      *
      * @param list<array<string, mixed>> $rows
      * @param list<array<string, mixed>> $positions
@@ -2017,17 +2017,11 @@ final class OrdersPage
      */
     private function fittingRows(array $rows, array $positions): array
     {
-        // D-1762: the same fitting order as staging and the pick list (Bestückregeln, then height).
-        // e2e 13.12.: the bare board (position 0) stays the first row.
-        $rows   = AssemblyOrder::sort($rows, static fn (array $row): int => (int) $row['thing'],
-            ...[...$this->service->assemblyOrder(array_map(static fn (array $row): int => (int) $row['thing'], $rows)), array_values(array_map(static fn (array $row): int => (int) $row['thing'], array_filter($rows, static fn (array $row): bool => $row['position'] === 0)))]);
-        // Stage 1.4, Frage 6 (Stefan 23.12. «Ja, je Position»): reflow first, then by hand — the board stays first; each kept in
-        // the order above. The method stands under the designators.
         $methods = $this->service->fittingMethodsOf(array_column($positions, 'id'), array_column($positions, 'thing', 'id'));
         $board   = array_values(array_filter($rows, static fn (array $row): bool => $row['position'] === 0));
-        $rows    = [...$board, ...\TaxmodManufacturing\Core\FittingMethod::sort(array_map(static fn (array $row): array => $row + ['method' => $methods[$row['position']] ?? ''], array_values(array_filter($rows, static fn (array $row): bool => $row['position'] !== 0))))];
+        $parts   = array_values(array_filter($rows, static fn (array $row): bool => $row['position'] !== 0));
 
-        return $rows;
+        return [...$board, ...array_map(static fn (array $row): array => $row + ['method' => $methods[$row['position']] ?? ''], $parts)];
     }
 
     /**
