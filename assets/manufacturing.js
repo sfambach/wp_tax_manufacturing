@@ -37,7 +37,7 @@
 
         // Only the row ticks: a row's other boxes open dialogs (Live-Check 21.11.: 15 dialogs, «Etikett drucken» among them).
         // Each box announces its change, so the bulk bar counts at the first click.
-        all.closest('table').querySelectorAll('tbody input[type="checkbox"]:is([name="selected[]"], [name="pick_deal[]"])').forEach(function (box) {
+        all.closest('table').querySelectorAll('tbody input[type="checkbox"]:is([name="selected[]"], [name="pick_deal[]"], [name="scrap_deal[]"], [name="pick[]"], [name="refill_deal[]"])').forEach(function (box) {
             if (box.disabled || box.checked === all.checked) {
                 return;
             }

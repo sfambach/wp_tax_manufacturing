@@ -97,7 +97,8 @@ $_GET = ['page' => 'taxmod-lager-modul', 'module' => OrdersPage::SLUG, 'auftrag'
 $html = (new OrdersPage($service))->render();
 $pruefe(str_contains($html, 'später bestücken'), 'the fitting marks the position «später bestücken»');
 $pruefe(str_contains($html, 'value="' . OrdersPage::BULK_LATER . '"') && str_contains($html, 'value="' . OrdersPage::BULK_NOW . '"'), 'the bulk choice offers «Später bestücken» and «Doch jetzt bestücken»');
-$pruefe(str_contains($html, 'Nachbestückung'), 'the head shows «Nachbestückung»');
+$pruefe(str_contains($html, 'Nachbestückung') && str_contains($html, 'ansicht=' . OrdersPage::TAB_LATER), 'the head counts «Nachbestückung» as a link to its tab');
+$pruefe(str_contains($html, 'data-taxmod-mf-panel="' . OrdersPage::TAB_LATER . '"') && str_contains($html, 'Nachbestücken ('), 'the open position stands in the tab «Nachbestücken» (Stefan 26.12.)');
 
 // E23: «Bestanden»/«Fertigstellen» with a position still open answered nothing — the radio was `required`, the browser
 // blocked the submit without a word. The question is never required now; the service refuses and names the positions.
