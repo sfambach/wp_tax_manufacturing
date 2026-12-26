@@ -26,11 +26,12 @@ final class AssemblyPlanFrame
     }
 
     /**
-     * The plan's HTML with the marking script added before </body>; null when the page is no InteractiveHtmlBom plan.
+     * The plan's HTML with the marking script (by its address, the references in its data) added before </body>; null when
+     * the page is no InteractiveHtmlBom plan.
      *
      * @param list<string> $references
      */
-    public static function document(string $plan, array $references, string $script): ?string
+    public static function document(string $plan, array $references, string $scriptUrl): ?string
     {
         $end = strripos($plan, '</body>');
 
@@ -38,8 +39,8 @@ final class AssemblyPlanFrame
             return null;
         }
 
-        $refs  = json_encode(array_values($references), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
-        $added = '<script>window.taxmodPlanRefs = ' . $refs . ";\n" . str_ireplace('</script', '<\/script', $script) . '</script>';
+        $refs  = (string) json_encode(array_values($references), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $added = '<script src="' . htmlspecialchars($scriptUrl, ENT_QUOTES) . '" data-refs="' . htmlspecialchars($refs, ENT_QUOTES) . '"></script>';
 
         return substr($plan, 0, $end) . $added . substr($plan, $end);
     }

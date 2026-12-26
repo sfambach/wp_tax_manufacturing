@@ -16,16 +16,14 @@ final class AssemblyPlanFrameTest extends TestCase
 
     public function testScriptAndReferencesStandBeforeBodyEnd(): void
     {
-        $doc = AssemblyPlanFrame::document('<html><head><script>var pcbdata = {};</script></head><body><p>x</p></body></html>', ['R1', '</script>'], 'run();');
+        $doc = AssemblyPlanFrame::document('<html><head><script>var pcbdata = {};</script></head><body><p>x</p></body></html>', ['R1', '"><b>'], 'https://x.org/a.js?v=1&b=2');
 
-        self::assertNotNull($doc);
-        self::assertStringEndsWith('run();</script></body></html>', $doc);
-        self::assertStringContainsString('window.taxmodPlanRefs = ["R1","\u003C\/script\u003E"]', $doc);
+        self::assertSame('<html><head><script>var pcbdata = {};</script></head><body><p>x</p><script src="https://x.org/a.js?v=1&amp;b=2" data-refs="[&quot;R1&quot;,&quot;\\&quot;&gt;&lt;b&gt;&quot;]"></script></body></html>', $doc);
     }
 
     public function testNoPlanWithoutBoardData(): void
     {
-        self::assertNull(AssemblyPlanFrame::document('<html><body>PDF viewer</body></html>', ['R1'], 'run();'));
-        self::assertNull(AssemblyPlanFrame::document('var pcbdata = {};', ['R1'], 'run();'));
+        self::assertNull(AssemblyPlanFrame::document('<html><body>PDF viewer</body></html>', ['R1'], 'a.js'));
+        self::assertNull(AssemblyPlanFrame::document('var pcbdata = {};', ['R1'], 'a.js'));
     }
 }

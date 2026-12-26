@@ -4118,9 +4118,9 @@ final class ManufacturingService
     {
         $urls = array_column(array_filter($this->revisionPlans([$revision])[$revision] ?? [], static fn (array $p): bool => $p['kind'] === RevisionPlans::ASSEMBLY), 'url');
         $plan = $urls === [] ? '' : $this->fetchedPlan((string) $urls[0]);
-        $js   = $plan === '' ? false : file_get_contents(dirname(__DIR__, 2) . '/assets/assembly-plan.js');
+        $js   = add_query_arg('ver', (string) TAXMOD_MANUFACTURING_VERSION, plugins_url('assets/assembly-plan.js', dirname(__DIR__, 2) . '/wp_tax_manufacturing.php'));
 
-        return $js === false ? '' : (AssemblyPlanFrame::document($plan, AssemblyPlanFrame::references($designators), $js) ?? '');
+        return $plan === '' ? '' : (AssemblyPlanFrame::document($plan, AssemblyPlanFrame::references($designators), $js) ?? '');
     }
 
     /** The plan page's HTML, fetched once and kept; '' on failure (kept shortly, so a step does not wait on it again). */
