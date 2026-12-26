@@ -2066,19 +2066,12 @@ final class OrdersPage
             . '</form>';
     }
 
-    /** D-1615: the dialog's lines — pieces and reason, three of them — and the tick for the replacement. */
+    /** D-1615, Stefan 26.12. «einmal Anzahl, Grund würde reichen»: count and reason once, and the tick for the replacement. */
     private function scrapBody(string $form, ?float $outside, bool $replace): string
     {
-        $list  = 'taxmod-mf-scrap-reasons';
-        $lines = [];
-
-        for ($i = 0; $i < 3; ++$i) {
-            $lines[] = [ListPage::field(InputKind::Number, 'scrap_qty[' . $i . ']', '', ['form' => $form, 'label' => __('Count', 'taxmod-manufacturing'), 'min' => '0', 'step' => '1', 'size' => 4]),
-                ListPage::field(InputKind::Line, 'scrap_reason[' . $i . ']', '', ['form' => $form, 'label' => __('Reason', 'taxmod-manufacturing'), 'size' => 30, 'list' => $list])];
-        }
-
-        return Table::plain([[__('Count', 'taxmod-manufacturing')], [__('Reason', 'taxmod-manufacturing')]], $lines, '', 'taxmod-mf-scrap-lines')
-            . '<p class="description">' . esc_html__('One row per reason; empty rows do not count. «Fitted» stays as it is.', 'taxmod-manufacturing') . '</p>'
+        return '<p><label>' . esc_html__('Count', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Number, 'scrap_qty[0]', '', ['form' => $form, 'min' => '0', 'step' => '1', 'size' => 4]) . '</label> '
+            . '<label>' . esc_html__('Reason', 'taxmod-manufacturing') . ' ' . ListPage::field(InputKind::Line, 'scrap_reason[0]', '', ['form' => $form, 'size' => 30, 'list' => 'taxmod-mf-scrap-reasons']) . '</label></p>'
+            . '<p class="description">' . esc_html__('«Fitted» stays as it is.', 'taxmod-manufacturing') . '</p>'
             . '<p><label>' . ListPage::field(InputKind::Tick, 'replace', '1', ['form' => $form, 'checked' => $replace]) . ' '
             . esc_html($outside === null
                 ? __('Transfer replacement from stock into the container', 'taxmod-manufacturing')
