@@ -899,6 +899,8 @@ final class OrdersPage
     {
         $form    = 'taxmod-mf-pickcancel-' . $order->id;
         $things  = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), [...$picks, ...$bookings])))));
+        // 2.0 R5 (B14): each quantity of the log with its material's unit, read once with the names.
+        $units   = $this->service->unitsOf(array_map('intval', array_keys($things)));
         $can     = current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
         $many    = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
         $words   = [
@@ -966,7 +968,8 @@ final class OrdersPage
                     $first ? self::day($e['date']) : '',
                     $first ? '<strong>' . esc_html($words[$e['kind']]) . '</strong>' : '',
                     $e['cancelled'] ? '<del>' . $part . '</del>' : $part,
-                    '<span class="taxmod-mf-signed ' . ($quantity < 0 ? 'is-out' : 'is-in') . '">' . esc_html(($quantity < 0 ? '−' : '+') . ListPage::number(abs((float) $quantity))) . '</span>',
+                    '<span class="taxmod-mf-signed ' . ($quantity < 0 ? 'is-out' : 'is-in') . '">' . esc_html(($quantity < 0 ? '−' : '+') . ListPage::number(abs((float) $quantity)))
+                        . (($units[(int) $thing] ?? '') === '' ? '' : ' <span class="taxmod-quantity-unit">' . esc_html($units[(int) $thing]) . '</span>') . '</span>',
                     $first ? self::bookedState($e['cancelled']) : '',
                     $first ? $this->logUndo($e, $form, $cutHere, $order->step) : '',
                 ];
