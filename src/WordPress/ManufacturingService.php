@@ -361,7 +361,86 @@ final class ManufacturingService
     }
 
     /**
-     * @param list<int>|null $chosen revisions to build; null builds every board of the project (D-1300)
+     * D-1830 (Stefan 26.12.2026): an order builds one revision; its project follows from the revision's build plan and is only shown.
+     * An empty title takes the revision's name ({@see self::orderTitle()}), so two plans of one project tell apart.
+     *
+     * @return int the new order's id
+     */
+    public function createForRevision(int $revision, string $count, ?int $box, string $title = '', bool $kit = false, ?string $due = null): int
+    {
+        $project = $this->projectOfRevision($revision);
+
+        if ($project === 0) {
+            throw ManufacturingError::projectWithoutBoards(0);
+        }
+
+        return $this->create($project, $count, $box, trim($title) === '' ? $this->orderTitle($revision, $kit) : $title, [$revision], $kit, $due);
+    }
+
+    /** Stefan 26.12.2026: the project an order of this revision belongs to — revision → build plan → project; 0 when none. */
+    public function projectOfRevision(int $revision): int
+    {
+        return $revision > 0 ? $this->projectOfBoard($this->boardsOfRevisions([$revision])[$revision] ?? 0) : 0;
+    }
+
+    /** Stefan 26.12.2026: «Fertigung <Bauplan> · <Revision>, <Tag>» (a kit «Kit …»), the revision's name and not the project's. */
+    public function orderTitle(int $revision, bool $kit = false): string
+    {
+        $name = $this->revisionName($revision);
+
+        return $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $name, current_time('Y-m-d')) : sprintf(__('Manufacturing %1$s, %2$s', 'taxmod-manufacturing'), $name, current_time('Y-m-d'));
+    }
+
+    /** «<Bauplan> · <Revision>», as the plan choosers show it; the revision alone when its name already starts with the plan's. */
+    public function revisionName(int $revision): string
+    {
+        $board  = $this->boardsOfRevisions([$revision])[$revision] ?? 0;
+        $labels = $this->labelsOf(array_values(array_filter([$board, $revision])));
+        $own    = (string) ($labels[$revision] ?? '#' . $revision);
+        $plan   = (string) ($labels[$board] ?? '');
+
+        return $plan === '' || str_starts_with($own, $plan) ? $own : $plan . ' · ' . $own;
+    }
+
+    /**
+     * Stefan 26.12.2026: the revisions a new order may build, for the standard chooser (D-1488) — each project a row, its plans
+     * below it with their revisions, newest last; only revisions are picked. The tables are read once, the labels in one read (CD-7).
+     *
+     * @param list<int> $projects
+     * @return list<array{depth: int, name: string, records: array<int, string>}>
+     */
+    public function revisionTree(array $projects): array
+    {
+        $byProject = $this->revisionsOfProjects($projects);
+        $names     = $projects === [] ? [] : $this->labelsOf($projects);
+        $rows      = [];
+
+        foreach ($projects as $project) {
+            $plans = [];
+
+            foreach ($byProject[$project] ?? [] as $r) {
+                $plans[$r['board']]['name']                   = $r['board_label'];
+                $plans[$r['board']]['records'][$r['revision']] = $r['board_label'] . ' · ' . $r['revision_label'];
+            }
+
+            if ($plans === []) {
+                continue;
+            }
+
+            if (count($projects) > 1) {
+                $rows[] = ['depth' => 0, 'name' => (string) ($names[$project] ?? '#' . $project), 'records' => []];
+            }
+
+            foreach ($plans as $plan) {
+                $rows[] = ['depth' => count($projects) > 1 ? 1 : 0, 'name' => $plan['name'], 'records' => $plan['records']];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param list<int>|null $chosen the revision to build (one, Stefan 26.12.2026); null builds the project's only board (D-1300)
      * @return int the new order's id
      */
     public function create(int $project, string $count, ?int $box, string $title, ?array $chosen = null, bool $kit = false, ?string $due = null): int
@@ -370,7 +449,12 @@ final class ManufacturingService
         $revisions = $changes->revisionsOf($project, $this->table('project'), $this->table('board'));
 
         if ($chosen !== null) {
-            $revisions = array_values(array_intersect($revisions, $chosen));
+            if (count(array_unique(array_filter($chosen))) > 1) {
+                throw ManufacturingError::oneRevisionPerOrder($project);
+            }
+
+            // Stefan 26.12.2026: any revision of the project's plans may be built, not only the newest (D-1373 chooses them too).
+            $revisions = array_values(array_intersect(array_column($this->revisionsOfProjects([$project])[$project] ?? [], 'revision'), $chosen));
 
             if ($revisions === []) {
                 throw ManufacturingError::noBoardChosen($project);

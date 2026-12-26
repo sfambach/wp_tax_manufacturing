@@ -373,7 +373,9 @@ final class OrderActions
     /** @param array<string, string|int> $back */
     private function create(array &$back): string
     {
-        $project = absint($_POST['project'] ?? 0);
+        // Stefan 26.12.2026: the dialog chooses the revision; its project follows and is only shown.
+        $revision = absint($_POST['revision'] ?? 0);
+        $project  = $revision > 0 ? $this->service->projectOfRevision($revision) : absint($_POST['project'] ?? 0);
 
         if ($project === 0) {
             throw ManufacturingError::projectWithoutBoards(0);
@@ -381,21 +383,36 @@ final class OrderActions
 
         $count = sanitize_text_field(wp_unslash((string) ($_POST['count'] ?? '1')));
 
-        if (! isset($_POST['choosing'])) {
+        if ($revision === 0 && ! isset($_POST['choosing'])) {
             $back['neu']   = $project;
             $back['count'] = $count;
 
             return '';
         }
 
-        $chosen = array_values(array_filter(array_map('absint', (array) wp_unslash($_POST['boards'] ?? []))));
-        $label  = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
+        if ($revision === 0) {
+            // Older forms ticked plans: one tick is one revision, more are refused by the one-revision rule.
+            $chosen   = array_values(array_unique(array_filter(array_map('absint', (array) wp_unslash($_POST['boards'] ?? [])))));
+            $revision = count($chosen) === 1 ? $chosen[0] : 0;
+
+            if (count($chosen) > 1) {
+                throw ManufacturingError::oneRevisionPerOrder($project);
+            }
+
+            if ($revision === 0) {
+                throw ManufacturingError::noBoardChosen($project);
+            }
+
+            if ($this->service->projectOfRevision($revision) !== $project) {
+                throw ManufacturingError::noBoardChosen($project);
+            }
+        }
+
         // e2e 14.12. (D-1766): the dialog names the box per project; «box» stays for older forms.
         $box    = absint($_POST[OrdersPage::boxField($project)] ?? $_POST['box'] ?? 0);
         $kit    = sanitize_key(wp_unslash((string) ($_POST['art'] ?? ''))) === 'kit';
-        $title  = $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d')) : sprintf(__('Manufacturing %1$s, %2$s', 'taxmod-manufacturing'), $label, current_time('Y-m-d'));
         $due    = sanitize_text_field(wp_unslash((string) ($_POST['due'] ?? '')));
-        $id     = $this->service->create($project, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, $title, $chosen, $kit, $due === '' ? null : $due);
+        $id     = $this->service->createForRevision($revision, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, '', $kit, $due === '' ? null : $due);
 
         $back['auftrag'] = $id;
         $back['tab']     = 'open';
