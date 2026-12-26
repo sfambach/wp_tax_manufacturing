@@ -5554,12 +5554,11 @@ final class ManufacturingService
      */
     private function fittingClasses(array $things): array
     {
-        if ($things === [] || ! method_exists(ModelDoor::class, 'roles')) {
-            return [];
-        }
-
-        $roles  = ModelDoor::roles();
-        $fields = array_filter([FittingMethod::REFLOW => (int) ($roles->find('fields', 'fitting_class_smd') ?? 0), FittingMethod::HAND => (int) ($roles->find('fields', 'fitting_class_tht') ?? 0)]);
+        $s      = $this->structure();
+        $fields = $things === [] ? [] : array_filter([
+            FittingMethod::REFLOW => $s->hasField('fitting_class_smd') ? $s->field('fitting_class_smd') : 0,
+            FittingMethod::HAND   => $s->hasField('fitting_class_tht') ? $s->field('fitting_class_tht') : 0,
+        ]);
 
         if ($fields === []) {
             return [];
