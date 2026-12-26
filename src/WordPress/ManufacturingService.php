@@ -4,6 +4,7 @@ namespace TaxmodManufacturing\WordPress;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\Core\Renderer\DecimalText;
+use TaxmodManufacturing\Core\AssemblyPlanFrame;
 use TaxmodManufacturing\Core\AssemblyOrder;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
@@ -4102,6 +4103,91 @@ final class ManufacturingService
         }
 
         return $out;
+    }
+
+    /** How long a fetched assembly plan is kept (it changes only with a new revision), and a failed fetch. */
+    private const PLAN_KEEP  = 12 * HOUR_IN_SECONDS;
+    private const PLAN_RETRY = 10 * MINUTE_IN_SECONDS;
+    private const PLAN_LIMIT = 8 * MB_IN_BYTES;
+
+    /**
+     * Stefan 26.12.: whether the revision names an interactive assembly plan — read from its sources only, nothing fetched,
+     * so the step appears at once; the frame's endpoint fetches the plan (the board photo there when that fails).
+     */
+    public function hasAssemblyPlan(int $revision): bool
+    {
+        return $this->assemblyPlanUrl($revision) !== '';
+    }
+
+    private function assemblyPlanUrl(int $revision): string
+    {
+        $urls = array_column(array_filter($this->revisionPlans([$revision])[$revision] ?? [], static fn (array $p): bool => $p['kind'] === RevisionPlans::ASSEMBLY), 'url');
+
+        return (string) ($urls[0] ?? '');
+    }
+
+    /**
+     * Stefan 26.12.: the revision's interactive assembly plan as its own document, the given parts marked; '' without a plan,
+     * when it can not be fetched or is no InteractiveHtmlBom page.
+     */
+    public function assemblyPlanDocument(int $revision, string $designators): string
+    {
+        $file = $this->assemblyPlanFile($revision);
+        $plan = $file === null ? false : file_get_contents($file);
+        $js   = add_query_arg('ver', (string) TAXMOD_MANUFACTURING_VERSION, plugins_url('assets/assembly-plan.js', dirname(__DIR__, 2) . '/wp_tax_manufacturing.php'));
+
+        return $plan === false ? '' : (AssemblyPlanFrame::document($plan, AssemblyPlanFrame::references($designators), $js) ?? '');
+    }
+
+    /**
+     * The kept copy of the revision's plan page, fetched when missing or old; null without a plan. Kept as a file under
+     * uploads/taxmod-cache like the modeller's snapshots, not as an option row (a plan is 0.3–3 MB). A failed fetch leaves an
+     * empty file, so a step does not wait on it again for a while.
+     */
+    private function assemblyPlanFile(int $revision): ?string
+    {
+        $url = $this->assemblyPlanUrl($revision);
+        $dir = $url === '' ? null : self::cacheDir();
+
+        if ($dir === null) {
+            return null;
+        }
+
+        $file = $dir . '/assembly-plan-' . md5($url) . '.html';
+        $age  = is_file($file) ? time() - (int) filemtime($file) : PHP_INT_MAX;
+        $size = is_file($file) ? (int) filesize($file) : 0;
+
+        if ($age > ($size > 0 ? self::PLAN_KEEP : self::PLAN_RETRY)) {
+            $answer = wp_safe_remote_get($url, ['timeout' => 8, 'limit_response_size' => self::PLAN_LIMIT]);
+            $html   = ! is_wp_error($answer) && wp_remote_retrieve_response_code($answer) === 200 ? (string) wp_remote_retrieve_body($answer) : '';
+            $html   = AssemblyPlanFrame::isPlan($html) ? $html : '';
+            $size   = file_put_contents($file, $html) === false ? 0 : strlen($html);
+        }
+
+        return $size > 0 ? $file : null;
+    }
+
+    /** uploads/taxmod-cache, made once with the modeller's guards (no web access); null when it can not be written. */
+    private static function cacheDir(): ?string
+    {
+        $base = wp_upload_dir(null, false);
+
+        if (! empty($base['error']) || ! is_string($base['basedir'] ?? null) || $base['basedir'] === '') {
+            return null;
+        }
+
+        $dir = rtrim($base['basedir'], '/') . '/taxmod-cache';
+
+        if (! is_dir($dir) && ! wp_mkdir_p($dir)) {
+            return null;
+        }
+
+        if (! is_file($dir . '/.htaccess')) {
+            file_put_contents($dir . '/.htaccess', "Require all denied\nDeny from all\n");
+            file_put_contents($dir . '/index.php', "<?php // Silence is golden.\n");
+        }
+
+        return is_writable($dir) ? $dir : null;
     }
 
     /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */

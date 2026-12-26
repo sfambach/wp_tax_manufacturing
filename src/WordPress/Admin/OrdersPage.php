@@ -2028,7 +2028,8 @@ final class OrdersPage
 
     /**
      * Stage 2.0 item 62 (provisional): the fitting of one assembly one position at a time — reference, material, place and
-     * count large, the board's picture below; «Fitted, next» saves the count of this position only (op fit_one) and opens the
+     * count large, the board below — the revision's interactive assembly plan with this position's parts marked (Stefan 26.12.),
+     * the board's picture only without a plan; «Fitted, next» saves the count of this position only (op fit_one) and opens the
      * next one. The steps are the open positions in the fitting order; the board, left-out and later ones are no step.
      *
      * @param array<int, string>          $labels
@@ -2053,7 +2054,9 @@ final class OrdersPage
         $step  = fn (int $i): string => $this->url(['tab' => $this->tab(), 'auftrag' => $order->id, self::FIT_STEP => $assembly->id, 'schritt' => $i]) . '#fit-step';
         $form  = 'taxmod-mf-fitone-' . $assembly->id;
         $count = static fn (float $n): string => ListPage::number($n, 2);
-        $image = $this->service->revisionImage($assembly->revision);
+        $plan  = $this->service->hasAssemblyPlan($assembly->revision) ? AssemblyPlanEndpoint::url($assembly->revision, (string) ($refs[$row['position']] ?? '')) : '';
+        $image = $plan === '' ? $this->service->revisionImage($assembly->revision) : '';
+        $board = sprintf(__('Board %s', 'taxmod-manufacturing'), $labels[$assembly->revision] ?? '#' . $assembly->revision);
 
         return '<div class="taxmod-mf-fitstep">'
             . '<p class="taxmod-mf-fitstep-count">' . esc_html(sprintf(__('Step %1$d of %2$d · %3$d open', 'taxmod-manufacturing'), $at + 1, count($steps), count($open))) . '</p>'
@@ -2068,9 +2071,11 @@ final class OrdersPage
             . ($at > 0 ? ' ' . ListPage::button('← ' . __('Previous', 'taxmod-manufacturing'), $step($at - 1)) : '')
             . ($at < count($steps) - 1 ? ' ' . ListPage::button(__('Skip', 'taxmod-manufacturing') . ' →', $step($at + 1)) : '')
             . ' ' . ListPage::button(__('Close', 'taxmod-manufacturing'), $done) . '</p></form>'
+            // Stefan 26.12.: the plan in a sandboxed frame (scripts only, no origin of ours): the fetched page can not reach the admin.
+            . ($plan === '' ? '' : '<iframe class="taxmod-mf-fitstep-plan" sandbox="allow-scripts" title="' . esc_attr($board) . '" src="' . esc_url($plan) . '"></iframe>')
             // 2.0 item 62 (provisional): a tap opens the board's picture whole, to zoom in on the place with the fingers.
             . ($image === '' ? '' : '<a class="taxmod-mf-fitstep-zoom" href="' . esc_url($this->service->revisionImage($assembly->revision, 'full')) . '" title="' . esc_attr__('Open the board picture whole to zoom in', 'taxmod-manufacturing') . '">'
-                . '<img class="taxmod-mf-fitstep-board" src="' . esc_url($image) . '" alt="' . esc_attr(sprintf(__('Board %s', 'taxmod-manufacturing'), $labels[$assembly->revision] ?? '#' . $assembly->revision)) . '"></a>')
+                . '<img class="taxmod-mf-fitstep-board" src="' . esc_url($image) . '" alt="' . esc_attr($board) . '"></a>')
             . '</div>';
     }
 
