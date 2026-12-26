@@ -2825,15 +2825,15 @@ final class OrdersPage
             'test_failed'   => __('Rework entered; the piece waits for rework and a new test.', 'taxmod-manufacturing'),
             'scrapped'      => __('Scrapped (defect/scrap in stock). Back via «Cancel» at the piece.', 'taxmod-manufacturing'),
             // Nacht-Review 12.12. (fertigung-a 26): the Storno stands in the head's row «Ausschuss», not under «Gebucht».
-            'scrapped_parts'    => __('Scrap booked (defect/scrap from the container). «Cancel» is in the header in the row «Scrap».', 'taxmod-manufacturing'),
-            'scrapped_replaced' => __('Scrap booked and replacement transferred into the container. «Cancel» in the header in the row «Scrap» undoes both.', 'taxmod-manufacturing'),
+            'scrapped_parts'    => __('Scrap booked (defect/scrap from the container). «Cancel» is in the tab «Scrap».', 'taxmod-manufacturing'),
+            'scrapped_replaced' => __('Scrap booked and replacement transferred into the container. «Cancel» in the tab «Scrap» undoes both.', 'taxmod-manufacturing'),
             /* translators: %s: pieces for which no replacement was found in stock */
             'scrapped_short'    => sprintf(__('Scrap booked; no replacement found in stock for %s pieces.', 'taxmod-manufacturing'), ListPage::number((float) DecimalText::typed(sanitize_text_field(wp_unslash((string) ($_GET['ohne'] ?? '0')))))),
             'alternative_remembered' => __('Noted as alternative: the positions with this material now allow it. Undo with «No longer keep as alternative».', 'taxmod-manufacturing'),
             'alternative_forgotten'  => __('No longer kept as alternative.', 'taxmod-manufacturing'),
             'scrap_cancelled'   => __('Scrap cancelled, replacement back to its place.', 'taxmod-manufacturing'),
             'deferred'          => __('Fit later noted. «Done» works without these positions.', 'taxmod-manufacturing'),
-            'refilled'          => __('Fitted later: consumption booked for the finished pieces, note removed. Back via «Cancel» in the header in the row «Later fitting».', 'taxmod-manufacturing'),
+            'refilled'          => __('Fitted later: consumption booked for the finished pieces, note removed. Back via «Cancel» in the tab «Later fitting».', 'taxmod-manufacturing'),
             'refill_cancelled'  => __('Later fitting cancelled; the positions are «fit later» again.', 'taxmod-manufacturing'),
             'passed_moved'  => __('Passed: done and transferred to «Production goods in». Back via «← Back to test» at the piece.', 'taxmod-manufacturing'),
             'retested'      => __('Rework done: the piece is back in test, untested.', 'taxmod-manufacturing'),
