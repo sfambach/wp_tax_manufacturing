@@ -4111,12 +4111,19 @@ final class ManufacturingService
     private const PLAN_LIMIT = 8 * MB_IN_BYTES;
 
     /**
-     * Stefan 26.12.: whether the revision has an interactive assembly plan that can be shown — fetched and kept on first ask,
-     * so the step's frame finds it ready. The board photo stands in otherwise.
+     * Stefan 26.12.: whether the revision names an interactive assembly plan — read from its sources only, nothing fetched,
+     * so the step appears at once; the frame's endpoint fetches the plan (the board photo there when that fails).
      */
     public function hasAssemblyPlan(int $revision): bool
     {
-        return $this->assemblyPlanFile($revision) !== null;
+        return $this->assemblyPlanUrl($revision) !== '';
+    }
+
+    private function assemblyPlanUrl(int $revision): string
+    {
+        $urls = array_column(array_filter($this->revisionPlans([$revision])[$revision] ?? [], static fn (array $p): bool => $p['kind'] === RevisionPlans::ASSEMBLY), 'url');
+
+        return (string) ($urls[0] ?? '');
     }
 
     /**
@@ -4139,19 +4146,19 @@ final class ManufacturingService
      */
     private function assemblyPlanFile(int $revision): ?string
     {
-        $urls = array_column(array_filter($this->revisionPlans([$revision])[$revision] ?? [], static fn (array $p): bool => $p['kind'] === RevisionPlans::ASSEMBLY), 'url');
-        $dir  = $urls === [] ? null : self::cacheDir();
+        $url = $this->assemblyPlanUrl($revision);
+        $dir = $url === '' ? null : self::cacheDir();
 
         if ($dir === null) {
             return null;
         }
 
-        $file = $dir . '/assembly-plan-' . md5((string) $urls[0]) . '.html';
+        $file = $dir . '/assembly-plan-' . md5($url) . '.html';
         $age  = is_file($file) ? time() - (int) filemtime($file) : PHP_INT_MAX;
         $size = is_file($file) ? (int) filesize($file) : 0;
 
         if ($age > ($size > 0 ? self::PLAN_KEEP : self::PLAN_RETRY)) {
-            $answer = wp_safe_remote_get((string) $urls[0], ['timeout' => 8, 'limit_response_size' => self::PLAN_LIMIT]);
+            $answer = wp_safe_remote_get($url, ['timeout' => 8, 'limit_response_size' => self::PLAN_LIMIT]);
             $html   = ! is_wp_error($answer) && wp_remote_retrieve_response_code($answer) === 200 ? (string) wp_remote_retrieve_body($answer) : '';
             $html   = AssemblyPlanFrame::isPlan($html) ? $html : '';
             $size   = file_put_contents($file, $html) === false ? 0 : strlen($html);

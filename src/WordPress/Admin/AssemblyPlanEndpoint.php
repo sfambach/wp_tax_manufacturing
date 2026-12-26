@@ -30,7 +30,9 @@ final class AssemblyPlanEndpoint
         $document = $service->assemblyPlanDocument(absint($_GET['revision'] ?? 0), sanitize_text_field(wp_unslash((string) ($_GET['refs'] ?? ''))));
 
         if ($document === '') {
-            status_header(404);
+            // The plan could not be fetched or is no InteractiveHtmlBom page: the board photo in the frame, as without a plan.
+            $photo = $service->revisionImage(absint($_GET['revision'] ?? 0), 'large');
+            $photo === '' ? status_header(404) : wp_safe_redirect($photo);
             exit;
         }
 
