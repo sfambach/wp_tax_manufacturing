@@ -70,12 +70,6 @@ final class ManufacturingError extends \RuntimeException
         return new self('boards_fixed', (string) $order);
     }
 
-    /** Prüftor 21.11.: a plan does not leave an order holding reservations; they are given free first, never silently. */
-    public static function boardsReserved(int $order): self
-    {
-        return new self('boards_reserved', (string) $order);
-    }
-
     /** D-1373: a step back only until the first booking; after it, back is «Storno». */
     public static function noStepBack(int $order): self
     {
