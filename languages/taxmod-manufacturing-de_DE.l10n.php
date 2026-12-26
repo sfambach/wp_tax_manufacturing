@@ -408,7 +408,7 @@ return [
         'On to «%s»: transfer parts into the container or reserve them there.'         => 'Weiter nach «%s»: dort Teile ins Gebinde umbuchen oder reservieren.',
         'one kit'                                                                        => 'ein Kit',
         'one piece'                                                                      => 'ein Stück',
-        'One row per reason; empty rows do not count. «Fitted» stays as it is.'        => 'Je Grund eine Zeile; leere Zeilen zählen nicht. «Bestückt» bleibt, wie es ist.',
+        '«Fitted» stays as it is.'        => '«Bestückt» bleibt, wie es ist.',
         'One step back.'                                                                 => 'Einen Schritt zurück.',
         'Only once a piece is fully fitted.'                                             => 'Erst wenn ein Stück voll bestückt ist.',
         'Only once every piece has passed the test or is scrapped.'                      => 'Erst wenn jedes Stück den Test bestanden hat oder verschrottet ist.',
