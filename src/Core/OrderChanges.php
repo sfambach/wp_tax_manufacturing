@@ -104,7 +104,7 @@ final class OrderChanges
             throw ManufacturingError::projectWithoutBoards($project);
         }
 
-        // Stefan 26.12.2026: «wir produzieren kein Projekt, sondern eine Revision» — one order, one revision (1:1).
+        // D-1830 (Stefan 26.12.2026): «wir produzieren kein Projekt, sondern eine Revision» — one order, one revision (1:1).
         if (count(array_unique($revisions)) > 1) {
             throw ManufacturingError::oneRevisionPerOrder($project);
         }

@@ -357,7 +357,7 @@ final class ManufacturingService
     }
 
     /**
-     * Stefan 26.12.2026: an order builds one revision; its project follows from the revision's build plan and is only shown.
+     * D-1830 (Stefan 26.12.2026): an order builds one revision; its project follows from the revision's build plan and is only shown.
      * An empty title takes the revision's name ({@see self::orderTitle()}), so two plans of one project tell apart.
      *
      * @return int the new order's id
