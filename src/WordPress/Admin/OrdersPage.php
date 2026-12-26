@@ -2982,6 +2982,7 @@ final class OrdersPage
             'boards_fixed'             => __('Build plans can only be changed while the order is in planning.', 'taxmod-manufacturing'),
             'head_fixed'               => __('A completed order keeps its number of pieces.', 'taxmod-manufacturing'),
             'foreign_variant'          => __('This variant does not belong to the board\'s build plan.', 'taxmod-manufacturing'),
+            'not_released'             => __('This revision is not released yet – release it under Entwicklung first.', 'taxmod-manufacturing'),
             'readd_after_use'          => __('Something of this assembly is already consumed; the position can only be added by a later booking.', 'taxmod-manufacturing'),
             'no_step_back'             => __('Back only works while nothing is fitted: first undo the fitting per position (mark positions → «Fitted to 0»).', 'taxmod-manufacturing'),
             'later_after_done'         => __('«Fit later» only works while no piece of this assembly is done yet. First undo the completion.', 'taxmod-manufacturing'),

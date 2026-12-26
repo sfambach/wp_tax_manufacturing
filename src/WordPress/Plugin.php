@@ -40,6 +40,13 @@ final class Plugin
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
 
+    /**
+     * Stefan 26.12.2026: `apply_filters(RELEASED_FILTER, null, ['revisions' => [ids]])` → the released revisions, answered by the
+     * module «Entwicklung»; null (no module, or its switch still off) means every revision, as before. Asked only where a revision
+     * is offered or chosen for a new order — existing orders stay valid.
+     */
+    public const RELEASED_FILTER = 'taxmod_dev_released_revisions';
+
     /** D-1653: material → what its boards are delivered without, read by the Verkauf. */
     public const NOT_SUPPLIED_FILTER = 'taxmod_manufacturing_not_supplied';
 

@@ -371,7 +371,25 @@ final class ManufacturingService
             throw ManufacturingError::projectWithoutBoards(0);
         }
 
+        if ($this->releasedOnly([$revision]) === []) {
+            throw ManufacturingError::notReleased($revision);
+        }
+
         return $this->create($project, $count, $box, trim($title) === '' ? $this->orderTitle($revision, $kit) : $title, [$revision], $kit, $due);
+    }
+
+    /**
+     * Stefan 26.12.2026 (release before building or ordering): of these revisions the ones the module «Entwicklung» has released,
+     * one filter call for all (CD-7); without that module, or with its switch off, every one.
+     *
+     * @param list<int> $revisions
+     * @return list<int>
+     */
+    public function releasedOnly(array $revisions): array
+    {
+        $answer = apply_filters(Plugin::RELEASED_FILTER, null, ['revisions' => $revisions]);
+
+        return is_array($answer) ? array_values(array_intersect($revisions, array_map('intval', $answer))) : $revisions;
     }
 
     /** Stefan 26.12.2026: the project an order of this revision belongs to — revision → build plan → project; 0 when none. */
@@ -409,6 +427,9 @@ final class ManufacturingService
     public function revisionTree(array $projects): array
     {
         $byProject = $this->revisionsOfProjects($projects);
+        // Stefan 26.12.2026: a new order offers only released revisions (module «Entwicklung»; without it, every one).
+        $released  = array_flip($this->releasedOnly(array_values(array_unique(array_merge([], ...array_map(static fn (array $l): array => array_column($l, 'revision'), array_values($byProject)))))));
+        $byProject = array_map(static fn (array $l): array => array_values(array_filter($l, static fn (array $r): bool => isset($released[$r['revision']]))), $byProject);
         $names     = $projects === [] ? [] : $this->labelsOf($projects);
         $rows      = [];
 
