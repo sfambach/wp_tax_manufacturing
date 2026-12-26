@@ -11,6 +11,7 @@ use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
+use TaxmodManufacturing\Core\TestReport;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
 /**
@@ -734,15 +735,60 @@ final class OrderActions
         }
 
         // D-1433 C: «Bestanden» finishes the board and moves it to «Wareneingang Produktion», one act.
+        // B25: the step results of the dialog, laid over each board's plan as the stock reads it.
+        $steps = $this->stepResults($lots, $action === TestSection::PASSED ? TestSection::STEPS_PASSED : TestSection::STEPS_FAILED);
+
         if ($action === TestSection::PASSED) {
-            $back['act'] = $this->service->passBoards($order, $lots, $today, $this->testMinutes(count($lots)), LaterSection::chosen());
+            $failed = array_values(array_unique(array_merge([], ...array_map([TestReport::class, 'failed'], array_values($steps)))));
+
+            if ($failed !== []) {
+                throw ManufacturingError::stepsFailed(implode(', ', $failed));
+            }
+
+            $back['act'] = $this->service->passBoards($order, $lots, $today, $this->testMinutes(count($lots)), LaterSection::chosen(), $steps);
 
             return 'passed_moved';
         }
 
-        $back['act'] = $this->service->recordTest($order, $lots, 'failed', $text, $today);
+        $back['act'] = $this->service->recordTest($order, $lots, 'failed', $text, $today, $steps);
 
         return 'test_failed';
+    }
+
+    /**
+     * B25: per board the step results the dialog sent (`step[n][ok]` ok|nok, `step[n][value]`, `step[n][version]`) over the plan
+     * of its revision (`$prefix` names the dialog's inputs); boards without a plan, or a dialog without a checklist, give nothing.
+     *
+     * @param list<int> $lots
+     * @return array<int, list<array<string, mixed>>>
+     */
+    private function stepResults(array $lots, string $prefix): array
+    {
+        $posted = is_array($_POST[$prefix] ?? null) ? wp_unslash($_POST[$prefix]) : []; // phpcs:ignore WordPress.Security -- each value cleaned below
+        $clean  = [];
+
+        foreach ($posted as $n => $given) {
+            $given       = is_array($given) ? $given : [];
+            $typed       = DecimalText::typed(sanitize_text_field((string) ($given['value'] ?? '')));
+            $clean[absint($n)] = [
+                'ok'      => sanitize_key((string) ($given['ok'] ?? '')),
+                'value'   => $typed === null || ! is_numeric($typed) ? null : (float) $typed,
+                'version' => sanitize_text_field((string) ($given['version'] ?? '')),
+            ];
+        }
+
+        $data = $clean === [] ? null : $this->service->testProtocols($lots);
+        $out  = [];
+
+        foreach ($lots as $lot) {
+            $steps = TestReport::steps((array) ($data['plan'][$lot] ?? []), $clean);
+
+            if ($steps !== []) {
+                $out[$lot] = $steps;
+            }
+        }
+
+        return $out;
     }
 
     /**

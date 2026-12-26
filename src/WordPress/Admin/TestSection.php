@@ -10,6 +10,7 @@ use Taxmod\WordPress\Admin\StatusBar;
 use Taxmod\WordPress\Draw\SelectMarkup;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\Positions;
+use TaxmodManufacturing\Core\TestReport;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
 /**
@@ -43,6 +44,10 @@ final class TestSection
     /** D-1609, D-1645 «Preis neu berechnen»: an incomplete or outdated frozen price, priced again with today's values (D-1425). */
     public const RECALCULATE = 'taxmod_manufacturing_recalculate_cost';
 
+    /** B25: the step inputs of «Bestanden …» and «Nacharbeit …» — apart, as the bar's dialogs share one form. */
+    public const STEPS_PASSED = 'step';
+    public const STEPS_FAILED = 'failstep';
+
     public const ACTIONS = [self::PASSED, self::FAILED, self::SCRAP, self::RETEST, self::RECALCULATE, self::BACK_TEST, self::UNSCRAP];
 
     public function __construct(
@@ -73,6 +78,8 @@ final class TestSection
             return $bar . '<p class="description">' . esc_html__('The stock knows no piece of this order yet.', 'taxmod-manufacturing') . '</p>';
         }
 
+        // B25/N6: the plan of each board's revision, its protocols, the first article and serial numbers — one read.
+        $this->tests = $this->service->testProtocols(array_keys($lots));
         $costs  = $this->service->costOf(array_keys($lots));
         $parts  = array_merge([], ...array_map(static fn (array $cost): array => [...array_column((array) ($cost['parts'] ?? []), 'thing'), ...array_column((array) ($cost['scrap'] ?? []), 'thing')], array_values($costs)));
         $names  = $labels + $this->service->labelsOf(array_values(array_unique([...array_column($lots, 'thing'), ...array_column($lots, 'place'), ...array_map('intval', $parts)])));
@@ -104,7 +111,8 @@ final class TestSection
             $tick   = in_array($status, Positions::OPEN, true) || $back($lot, $row) ? ListPage::field(InputKind::Tick, 'selected[]', (string) $lot, ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) : '';
             $grid[] = [
                 $tick,
-                $this->lot($lot, $row['thing']),
+                // B25/B6: the piece's serial number and, for the first tested piece of its revision, «Erstmuster».
+                $this->lot($lot, $row['thing']) . $this->pieceMarks($lot),
                 // Nacht-Review 12.12. (fertigung-b 15): the piece's material opens its stock; the day as the site writes it (fertigung-a 20).
                 $this->material((int) $row['thing'], $names),
                 $this->place((int) $row['place'], $names),
@@ -123,7 +131,7 @@ final class TestSection
         $note    = static fn (string $name, string $label, string $list = ''): string => '<p><label>' . esc_html($label) . '<br>' . ListPage::field(InputKind::Line, $name, '', ['form' => $form, 'size' => 40, 'list' => $list]) . '</label></p>';
         $dialogs = [
             $form . '-failed' => [__('Rework …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-failed', __('Rework …', 'taxmod-manufacturing'), __('Rework: selected pieces', 'taxmod-manufacturing'),
-                $note('note', __('What was noticed?', 'taxmod-manufacturing'), $findings) . '<p class="description">' . esc_html__('The pieces wait for rework; then back into the test.', 'taxmod-manufacturing') . '</p>', 'action', self::FAILED, __('Enter', 'taxmod-manufacturing'), $form)],
+                $note('note', __('What was noticed?', 'taxmod-manufacturing'), $findings) . $this->checklist($form, $this->planOf(array_keys($lots)), true, self::STEPS_FAILED) . '<p class="description">' . esc_html__('The pieces wait for rework; then back into the test.', 'taxmod-manufacturing') . '</p>', 'action', self::FAILED, __('Enter', 'taxmod-manufacturing'), $form)],
         ];
 
         // E13 (e2e 11.12.): «Nacharbeit fertig» is the step of boards in «Nacharbeit» only — named apart from the way back of «Fertig»
@@ -138,7 +146,7 @@ final class TestSection
         // D-1624: «Bestanden» asks the test time of all ticked boards; the price becomes final with it.
         $open    = array_keys(array_filter($lots, static fn (array $row): bool => in_array(Positions::ofLot($row['state']), Positions::OPEN, true)));
         $dialogs = [$form . '-passed' => [__('Passed …', 'taxmod-manufacturing'), ListPage::dialogAction($form . '-passed', __('Passed …', 'taxmod-manufacturing'), __('Passed: selected pieces', 'taxmod-manufacturing'),
-            $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form) . '<p class="description">' . esc_html__('The pieces are done and go to «Production goods in». Back via «← Back to test» at the piece.', 'taxmod-manufacturing') . '</p>',
+            $this->checklist($form, $this->planOf($open), count($open) > 1) . $this->testTime($form, $open, (int) ($lots[$open[0] ?? 0]['thing'] ?? 0), true, $order->id) . $this->later()->choices($order, $form) . '<p class="description">' . esc_html__('The pieces are done and go to «Production goods in». Back via «← Back to test» at the piece.', 'taxmod-manufacturing') . '</p>',
             'action', self::PASSED, __('Passed', 'taxmod-manufacturing'), $form)]] + $dialogs;
         // D-1611: the ways back in the bar too.
         if (array_filter($lots, static fn (array $row): bool => Positions::ofLot($row['state']) === Positions::DONE && $row['quantity'] > 0.0) !== []) {
@@ -167,7 +175,7 @@ final class TestSection
             ...($priced ? [[__('Price per piece', 'taxmod-manufacturing')]] : []),
             // Nacht-Review 12.12. (fertigung-a 15): the column of the row's buttons has its name, as in the fitting.
             [__('Functions', 'taxmod-manufacturing')],
-        ], $grid, __('No piece in this status.', 'taxmod-manufacturing'), 'taxmod-mf-ticks');
+        ], $grid, __('No piece in this status.', 'taxmod-manufacturing'), 'taxmod-mf-ticks') . $this->report($lots);
     }
 
     /**
@@ -215,9 +223,9 @@ final class TestSection
         $inner  = match ($status) {
             // Nacht-Review 12.12. (fertigung-b 12): the opener asks in a dialog, so it reads «Bestanden …» like the bar's choice.
             Positions::TEST => $form($base, $act($base, __('Passed …', 'taxmod-manufacturing'), sprintf(__('Passed: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $this->testTime($base, [$lot], $thing, false, $order->id) . $this->later()->choices($order, $base), self::PASSED, __('Passed', 'taxmod-manufacturing')))
+                    $this->checklist($base, $this->planOf([$lot]), false) . $this->testTime($base, [$lot], $thing, false, $order->id) . $this->later()->choices($order, $base), self::PASSED, __('Passed', 'taxmod-manufacturing')))
                 . $form($base . '-failed', $act($base . '-failed', __('Rework …', 'taxmod-manufacturing'), sprintf(__('Rework: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
-                    $text($base . '-failed', 'note', __('Finding', 'taxmod-manufacturing'), $note, __('The piece waits for rework; then back into the test.', 'taxmod-manufacturing'), true, $findings), self::FAILED, __('Enter', 'taxmod-manufacturing'))),
+                    $text($base . '-failed', 'note', __('Finding', 'taxmod-manufacturing'), $note, __('The piece waits for rework; then back into the test.', 'taxmod-manufacturing'), true, $findings) . $this->checklist($base . '-failed', $this->planOf([$lot]), false, self::STEPS_FAILED), self::FAILED, __('Enter', 'taxmod-manufacturing'))),
             // Nacht-Review 12.12. (fertigung-b 11, E13): the row says «Nacharbeit fertig …» like the bar — «Zurück in Test» is the way back of «Fertig».
             Positions::REWORK => $form($base . '-retest', $act($base . '-retest', __('Rework done …', 'taxmod-manufacturing'), sprintf(__('Rework done: lot #%1$d, %2$s', 'taxmod-manufacturing'), $lot, $board),
                     $text($base . '-retest', 'retest_note', __('What was reworked? (optional)', 'taxmod-manufacturing'), '', __('The piece comes back into the test untested.', 'taxmod-manufacturing'), false), self::RETEST, __('Back to test', 'taxmod-manufacturing')))
@@ -289,6 +297,127 @@ final class TestSection
      * the server with a message far up the page.
      */
     private ?LaterSection $later = null;
+
+    /** @var array{plan: array<int, list<array<string, mixed>>>, protocols: array<int, list<array<string, mixed>>>, first: list<int>, serials: array<int, string>, keeps: bool}|null B25: read once per render */
+    private ?array $tests = null;
+
+    private function pieceMarks(int $lot): string
+    {
+        $serial = (string) ($this->tests['serials'][$lot] ?? '');
+        $first  = in_array($lot, $this->tests['first'] ?? [], true);
+
+        return ($serial === '' ? '' : '<br><span class="description">' . esc_html($serial) . '</span>')
+            . ($first ? '<br><strong>' . esc_html__('First article', 'taxmod-manufacturing') . '</strong>' : '');
+    }
+
+    /**
+     * B25: the test plan of the first of these boards that has one — an order builds one revision (D-1830), so its boards share it.
+     *
+     * @param list<int> $lots
+     * @return list<array<string, mixed>>
+     */
+    private function planOf(array $lots): array
+    {
+        foreach ($lots as $lot) {
+            if (($this->tests['plan'][$lot] ?? []) !== []) {
+                return array_values($this->tests['plan'][$lot]);
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * B25 (Entwicklung §4): the revision's test steps to fill in — ok / not ok, the measured value of a measuring point (with
+     * target ± tolerance) or measurement, the firmware version. Empty stays «not entered»; a failed step refuses «Bestanden».
+     * Nothing while the stock keeps no protocols or the revision has no steps.
+     *
+     * @param list<array<string, mixed>> $plan
+     */
+    private function checklist(string $form, array $plan, bool $several, string $prefix = self::STEPS_PASSED): string
+    {
+        if ($plan === [] || ! ($this->tests['keeps'] ?? false)) {
+            return '';
+        }
+
+        $rows = [];
+
+        foreach ($plan as $n => $step) {
+            $name  = $prefix . '[' . $n . ']';
+            $kind  = (string) ($step['kind'] ?? 'check');
+            $soll  = match ($kind) {
+                // translators: 1: target value, 2: tolerance
+                'point' => $step['target'] === null ? '' : sprintf(__('Target %1$s ± %2$s', 'taxmod-manufacturing'), ListPage::number((float) $step['target']), ListPage::number((float) ($step['tolerance'] ?? 0.0))),
+                default => '',
+            };
+            $input = match ($kind) {
+                'point', 'measure' => ListPage::field(InputKind::Decimal, $name . '[value]', '', ['form' => $form, 'size' => 8, 'label' => (string) $step['instruction']]) . ($soll === '' ? '' : ' <span class="description">' . esc_html($soll) . '</span>'),
+                'firmware'         => ListPage::field(InputKind::Line, $name . '[version]', (string) ($step['firmware'] ?? ''), ['form' => $form, 'size' => 16, 'label' => (string) $step['instruction']]),
+                default            => '',
+            };
+            $tick  = ListPage::field(InputKind::Choice, $name . '[ok]', '', ['form' => $form, 'choices' => ['ok' => __('ok', 'taxmod-manufacturing'), 'nok' => __('not ok', 'taxmod-manufacturing')]]);
+            $rows[] = [esc_html((string) $step['instruction']) . (($step['firmware'] ?? '') !== '' && $kind !== 'firmware' ? ' <span class="description">(' . esc_html((string) $step['firmware']) . ')</span>' : ''), $tick, $input];
+        }
+
+        return '<h4>' . esc_html__('Test steps', 'taxmod-manufacturing') . '</h4>'
+            . Table::plain([[__('Step', 'taxmod-manufacturing')], [__('Result', 'taxmod-manufacturing')], [__('Value', 'taxmod-manufacturing')]], $rows)
+            . '<p class="description">' . esc_html($several
+                ? __('Applies to every selected piece. Different measured values per piece: use the piece\'s own button. Empty = not entered.', 'taxmod-manufacturing')
+                : __('Empty = not entered. A step outside its tolerance or «not ok» is no pass — then «Rework …».', 'taxmod-manufacturing')) . '</p>';
+    }
+
+    /**
+     * B25/B27 (Stefan 23.12. «Prüfbericht ohne Nr. am Auftrag, mit Nr. am Stück»): the order's test report from each piece's latest
+     * protocol — per step how many passed and failed and the measured range; with serial numbers a column per piece. The first
+     * article is named. Nothing until a protocol with steps exists.
+     *
+     * @param array<int, array<string, mixed>> $lots
+     */
+    private function report(array $lots): string
+    {
+        $data = $this->tests;
+
+        if ($data === null || ! $data['keeps']) {
+            return '';
+        }
+
+        $plan      = $this->planOf(array_keys($lots));
+        $protocols = array_intersect_key($data['protocols'], $lots);
+        $tested    = array_filter($protocols, static fn (array $list): bool => $list !== []);
+
+        if ($tested === []) {
+            return '';
+        }
+
+        $rows    = TestReport::rows($plan, $protocols);
+        $serials = array_filter(array_intersect_key($data['serials'], $tested), static fn (string $s): bool => $s !== '');
+        $first   = array_values(array_intersect($data['first'], array_keys($lots)));
+        $number  = static fn (string $cell): string => is_numeric($cell) ? ListPage::number((float) $cell) : $cell;
+        $grid    = [];
+
+        if ($serials !== []) {
+            $pieces = array_keys($tested);
+            $head   = [[__('Step', 'taxmod-manufacturing')], ...array_map(static fn (int $lot): array => [($serials[$lot] ?? '') !== '' ? $serials[$lot] : '#' . $lot], $pieces)];
+
+            foreach ($rows as $row) {
+                $grid[] = [esc_html($row['instruction']), ...array_map(static fn (int $lot): string => esc_html($number($row['pieces'][$lot] ?? '—')), $pieces)];
+            }
+        } else {
+            $head = [[__('Step', 'taxmod-manufacturing')], [__('Passed', 'taxmod-manufacturing')], [__('Failed', 'taxmod-manufacturing')], [__('Measured', 'taxmod-manufacturing')]];
+
+            foreach ($rows as $row) {
+                $range  = $row['min'] === null ? '—' : ListPage::number($row['min']) . ($row['max'] !== $row['min'] ? ' – ' . ListPage::number((float) $row['max']) : '');
+                $grid[] = [esc_html($row['instruction']), esc_html((string) $row['passed']), esc_html((string) $row['failed']), esc_html($range)];
+            }
+        }
+
+        $firstText = $first === [] ? '' : '<p>' . esc_html__('First article:', 'taxmod-manufacturing') . ' ' . implode(', ', array_map(fn (int $lot): string => $this->lot($lot, (int) ($lots[$lot]['thing'] ?? 0)), $first)) . '</p>';
+        /* translators: 1: pieces tested, 2: tests in all */
+        $count     = sprintf(__('%1$d pieces tested, %2$d tests in all.', 'taxmod-manufacturing'), count($tested), array_sum(array_map('count', $tested)));
+
+        return '<h3>' . esc_html__('Test report', 'taxmod-manufacturing') . '</h3>' . $firstText . '<p class="description">' . esc_html($count) . '</p>'
+            . ($plan === [] ? '' : Table::plain($head, $grid));
+    }
 
     /** D-1653: «Bestanden» asks each position still «später» — refilled or not supplied. */
     private function later(): LaterSection

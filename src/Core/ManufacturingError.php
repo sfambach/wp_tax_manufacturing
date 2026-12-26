@@ -118,6 +118,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('text_needed', $field);
     }
 
+    /** B25: «Bestanden» with a test step that failed — the steps, joined. */
+    public static function stepsFailed(string $steps): self
+    {
+        return new self('steps_failed', $steps);
+    }
+
     /** D-1300: the wished date is a day, Y-m-d. */
     public static function dueNotDate(string $given): self
     {
