@@ -90,3 +90,5 @@
 .taxmod-mf-fitstep-buttons .button { min-height: 44px; font-size: 1.1rem; margin-bottom: 0.5em; }
 .taxmod-mf-fitstep-board { display: block; max-width: 100%; height: auto; margin-top: 1em; }
 .taxmod-mf-fitstep-zoom { display: block; cursor: zoom-in; }
+/* Stefan 26.12.: the interactive assembly plan instead of the photo; the plan draws to the frame's size. */
+.taxmod-mf-fitstep-plan { display: block; width: 100%; height: 22rem; margin-top: 1em; border: 1px solid #dcdcde; }

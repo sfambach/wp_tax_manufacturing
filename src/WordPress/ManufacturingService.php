@@ -4,6 +4,7 @@ namespace TaxmodManufacturing\WordPress;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\Core\Renderer\DecimalText;
+use TaxmodManufacturing\Core\AssemblyPlanFrame;
 use TaxmodManufacturing\Core\AssemblyOrder;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
@@ -4102,6 +4103,41 @@ final class ManufacturingService
         }
 
         return $out;
+    }
+
+    /** How long a fetched assembly plan is kept (it changes only with a new revision), and a failed fetch. */
+    private const PLAN_KEEP   = 12 * HOUR_IN_SECONDS;
+    private const PLAN_RETRY  = 10 * MINUTE_IN_SECONDS;
+    private const PLAN_LIMIT  = 8 * MB_IN_BYTES;
+
+    /**
+     * Stefan 26.12.: the revision's interactive assembly plan as a document for a sandboxed frame, the given parts marked;
+     * '' without a plan, when it can not be fetched or is no InteractiveHtmlBom page — the step then shows the board photo.
+     */
+    public function assemblyPlanDocument(int $revision, string $designators): string
+    {
+        $urls = array_column(array_filter($this->revisionPlans([$revision])[$revision] ?? [], static fn (array $p): bool => $p['kind'] === RevisionPlans::ASSEMBLY), 'url');
+        $plan = $urls === [] ? '' : $this->fetchedPlan((string) $urls[0]);
+        $js   = $plan === '' ? false : file_get_contents(dirname(__DIR__, 2) . '/assets/assembly-plan.js');
+
+        return $js === false ? '' : (AssemblyPlanFrame::document($plan, AssemblyPlanFrame::references($designators), $js) ?? '');
+    }
+
+    /** The plan page's HTML, fetched once and kept; '' on failure (kept shortly, so a step does not wait on it again). */
+    private function fetchedPlan(string $url): string
+    {
+        $key  = 'taxmod_mf_plan_' . md5($url);
+        $kept = get_transient($key);
+
+        if (is_string($kept)) {
+            return $kept;
+        }
+
+        $answer = wp_safe_remote_get($url, ['timeout' => 8, 'limit_response_size' => self::PLAN_LIMIT]);
+        $html   = ! is_wp_error($answer) && wp_remote_retrieve_response_code($answer) === 200 ? (string) wp_remote_retrieve_body($answer) : '';
+        set_transient($key, $html, $html === '' ? self::PLAN_RETRY : self::PLAN_KEEP);
+
+        return $html;
     }
 
     /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */
