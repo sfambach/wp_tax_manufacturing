@@ -31,6 +31,9 @@ final class Plugin
 
     public const STOCK_VERSION = '1.9.0'; // Logistik 1.9.0 (2.0): kit filter and building without a box need stock 1.9.0. Before: Logistik 1.0: manufacturing 1.0 runs with stock 1.0 only. Before: 0.64.120.
 
+    /** R9 2.0: from this modeller on a head fact may stand for a head field (wp-taxonomy-modeler#1003); older ones draw both. */
+    public const HEAD_FACT_MODELLER = '1.9.7';
+
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
