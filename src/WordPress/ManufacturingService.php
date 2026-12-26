@@ -102,7 +102,7 @@ final class ManufacturingService
      * N21: the fittings with «Menge» as the number each unit-value part holds (prefix applied), so {@see BuildOrders} reads
      * numbers as before. Plain numbers stay as they are. One read for the parts, one for the few prefixes (CD-7).
      */
-    private function fittingPiecesFolded(Table $table): Table
+    private function fittingPiecesFolded(Table $table, bool $whole = true): Table
     {
         if (! $this->fittingAmount()) {
             return $table;
@@ -124,7 +124,7 @@ final class ManufacturingService
 
         // The unit the fittings already hold (the act gave them all «Stück»): a new fitting takes it where the stock names none.
         foreach ($parts as $part) {
-            if ((int) ($part['unit'] ?? 0) > 0) {
+            if ($whole && (int) ($part['unit'] ?? 0) > 0) {
                 $this->heldUnit ??= (int) $part['unit'];
             }
         }
@@ -181,7 +181,47 @@ final class ManufacturingService
 
     public function order(int $id): BuildOrder
     {
-        return (new BuildOrders($this->structure()))->one($id, $this->table('order'), $this->table('assembly'), $this->table('fitting'), $this->bareBoards(), $this->workedSeconds([$id]), $this->revisionVariants(), $this->revisionPackingArts());
+        [$orders, $assemblies, $fittings] = $this->orderTables($id);
+
+        return (new BuildOrders($this->structure()))->one($id, $orders, $assemblies, $fittings, $this->bareBoards(), $this->workedSeconds([$id]), $this->revisionVariants(), $this->revisionPackingArts());
+    }
+
+    /**
+     * R8 load time (G7, Slot 4 26.12.: «Zurück in Bau» ≈ 1 s): one order, its assemblies and their fittings only — read along the
+     * order's own references, not three whole nodes, and «Menge» folded for these fittings only. Every write of an action reads
+     * the order again; whole, that read every fitting's unit-value part of every order each time (4 × 20 ms on Slot 4 alone).
+     * A record of another node is absent, as in the whole node.
+     *
+     * @return array{0: Table, 1: Table, 2: Table}
+     */
+    private function orderTables(int $id): array
+    {
+        $s          = $this->structure();
+        $orders     = $this->recordsAt('order', [$id]);
+        $assemblies = $this->recordsAt('assembly', array_map('intval', $orders->all($id, $s->field('order_assemblies'))));
+        $fitted     = [];
+
+        foreach ($assemblies->ids() as $part) {
+            array_push($fitted, ...array_map('intval', $assemblies->all($part, $s->field('assembly_fitted'))));
+        }
+
+        $fittings = $this->recordsAt('fitting', $fitted);
+
+        return [$orders, $assemblies, $this->fittingPiecesFolded($fittings, false)];
+    }
+
+    /**
+     * Only those of these records that are records of `$node` itself, as its whole table would hold them.
+     *
+     * @param list<int> $records
+     */
+    private function recordsAt(string $node, array $records): Table
+    {
+        $at      = $this->structure()->node($node);
+        $records = array_values(array_unique(array_filter($records)));
+        $own     = array_keys(array_filter($this->modelNodesOf($records), static fn (int $of): bool => $of === $at));
+
+        return $this->modelRecords($own);
     }
 
     /**
@@ -4858,7 +4898,16 @@ final class ManufacturingService
     public function partsLists(array $revisions): array
     {
         $s         = $this->structure();
-        $positions = $this->table('bom_position');
+        // R8 load time (G7, Slot 4 26.12.): these revisions and their positions only — every write of «Zurück in Bau» or
+        // «Bestücken» asks again, and whole that read every parts list of every board each time.
+        $held      = $this->recordsAt('board_revision', $revisions);
+        $listed    = [];
+
+        foreach ($revisions as $revision) {
+            $listed[$revision] = array_map('intval', $held->all($revision, $s->field('revision_positions')));
+        }
+
+        $positions = $this->recordsAt('bom_position', array_merge(...array_values($listed) ?: [[]]));
         $fitting   = static fn (?string $value): string => match (true) {
             $value !== null && $s->hasValue('fitting_optional') && (string) $s->value('fitting_optional') === $value => 'optional',
             $value !== null && $s->hasValue('fitting_no') && (string) $s->value('fitting_no') === $value              => 'no',
@@ -4867,7 +4916,7 @@ final class ManufacturingService
             default                                                                                                     => '',
         };
         $out    = [];
-        $all    = array_merge(...array_map(fn (int $r): array => $this->positionsOf($r), $revisions) ?: [[]]);
+        $all    = array_merge(...array_map(static fn (int $r): array => $listed[$r], $revisions) ?: [[]]);
         $partOf = [];
 
         foreach ($all as $position) {
@@ -4889,7 +4938,7 @@ final class ManufacturingService
         $perStrip = Demand::piecesPerStrip($poles, array_map(static fn (int $part): int => $partRows[$part] ?? 1, array_intersect_key($partOf, $poles)), $partOf, $partPins, $partRows, $inPins, $stripLoss);
 
         foreach ($revisions as $revision) {
-            foreach ($this->positionsOf($revision) as $position) {
+            foreach ($listed[$revision] as $position) {
                 $piece            = $poles[$position] ?? 0;
                 $strips           = $perStrip[$position] ?? 0.0;
                 $out[$revision][] = [
