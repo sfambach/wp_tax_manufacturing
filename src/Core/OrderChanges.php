@@ -104,6 +104,11 @@ final class OrderChanges
             throw ManufacturingError::projectWithoutBoards($project);
         }
 
+        // D-1830 (Stefan 26.12.2026): «wir produzieren kein Projekt, sondern eine Revision» — one order, one revision (1:1).
+        if (count(array_unique($revisions)) > 1) {
+            throw ManufacturingError::oneRevisionPerOrder($project);
+        }
+
         if (preg_match('/^\d+$/', trim($count)) !== 1 || (int) $count < 1) {
             throw ManufacturingError::countNotPositive($count);
         }
@@ -481,6 +486,11 @@ final class OrderChanges
 
         if ($revisions === []) {
             throw ManufacturingError::noBoardChosen($order->project);
+        }
+
+        // Stefan 26.12.2026: one revision per order; an old order with several may only come down to one.
+        if (count($revisions) > 1 && count($revisions) > count($order->assemblies)) {
+            throw ManufacturingError::oneRevisionPerOrder($order->project);
         }
 
         $s       = $this->s;

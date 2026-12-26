@@ -195,6 +195,9 @@ final class Plugin
 
         // ⚠️ *Only where admin-post.php answers: `OrdersPage::ACTIONS` alone compiled the orders page on every page view (D-1187).*
         if (self::handlesAdminActions()) {
+            // Stefan 26.12.: the step-by-step fitting's assembly plan, a document of its own — read only, no booking.
+            add_action('admin_post_' . Admin\AssemblyPlanEndpoint::ACTION, static fn () => Admin\AssemblyPlanEndpoint::serve());
+
             foreach (OrdersPage::ACTIONS as $action) {
                 // D-1147: a manufacturing step books through the stock, so it waits for the stock's other bookings like they wait for each other.
                 add_action('admin_post_' . $action, static fn () => class_exists(\TaxmodStock\WordPress\Plugin::class) && method_exists(\TaxmodStock\WordPress\Plugin::class, 'serially')

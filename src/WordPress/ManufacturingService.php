@@ -4,6 +4,7 @@ namespace TaxmodManufacturing\WordPress;
 
 use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\Core\Renderer\DecimalText;
+use TaxmodManufacturing\Core\AssemblyPlanFrame;
 use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
@@ -53,6 +54,9 @@ final class ManufacturingService
     /** Review F1: the one stock service of this request, and the stock's write count it was made at. */
     /** @var array{0: int, 1: array<int, array{project: int, label: string, pieces: float|null}>}|null {@see self::projectBoxes()} */
     private static ?array $boxes = null;
+
+    /** @var array{0: int, 1: array<int, array{project: int, label: string, pieces: float|null}>}|null {@see self::projectOfBox()}, without pieces */
+    private static ?array $owners = null;
 
     private static ?\TaxmodStock\WordPress\StockService $stock = null;
     private static int $stockReadAt = -1;
@@ -354,7 +358,86 @@ final class ManufacturingService
     }
 
     /**
-     * @param list<int>|null $chosen revisions to build; null builds every board of the project (D-1300)
+     * D-1830 (Stefan 26.12.2026): an order builds one revision; its project follows from the revision's build plan and is only shown.
+     * An empty title takes the revision's name ({@see self::orderTitle()}), so two plans of one project tell apart.
+     *
+     * @return int the new order's id
+     */
+    public function createForRevision(int $revision, string $count, ?int $box, string $title = '', bool $kit = false, ?string $due = null): int
+    {
+        $project = $this->projectOfRevision($revision);
+
+        if ($project === 0) {
+            throw ManufacturingError::projectWithoutBoards(0);
+        }
+
+        return $this->create($project, $count, $box, trim($title) === '' ? $this->orderTitle($revision, $kit) : $title, [$revision], $kit, $due);
+    }
+
+    /** Stefan 26.12.2026: the project an order of this revision belongs to — revision → build plan → project; 0 when none. */
+    public function projectOfRevision(int $revision): int
+    {
+        return $revision > 0 ? $this->projectOfBoard($this->boardsOfRevisions([$revision])[$revision] ?? 0) : 0;
+    }
+
+    /** Stefan 26.12.2026: «Fertigung <Bauplan> · <Revision>, <Tag>» (a kit «Kit …»), the revision's name and not the project's. */
+    public function orderTitle(int $revision, bool $kit = false): string
+    {
+        $name = $this->revisionName($revision);
+
+        return $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $name, current_time('Y-m-d')) : sprintf(__('Manufacturing %1$s, %2$s', 'taxmod-manufacturing'), $name, current_time('Y-m-d'));
+    }
+
+    /** «<Bauplan> · <Revision>», as the plan choosers show it; the revision alone when its name already starts with the plan's. */
+    public function revisionName(int $revision): string
+    {
+        $board  = $this->boardsOfRevisions([$revision])[$revision] ?? 0;
+        $labels = $this->labelsOf(array_values(array_filter([$board, $revision])));
+        $own    = (string) ($labels[$revision] ?? '#' . $revision);
+        $plan   = (string) ($labels[$board] ?? '');
+
+        return $plan === '' || str_starts_with($own, $plan) ? $own : $plan . ' · ' . $own;
+    }
+
+    /**
+     * Stefan 26.12.2026: the revisions a new order may build, for the standard chooser (D-1488) — each project a row, its plans
+     * below it with their revisions, newest last; only revisions are picked. The tables are read once, the labels in one read (CD-7).
+     *
+     * @param list<int> $projects
+     * @return list<array{depth: int, name: string, records: array<int, string>}>
+     */
+    public function revisionTree(array $projects): array
+    {
+        $byProject = $this->revisionsOfProjects($projects);
+        $names     = $projects === [] ? [] : $this->labelsOf($projects);
+        $rows      = [];
+
+        foreach ($projects as $project) {
+            $plans = [];
+
+            foreach ($byProject[$project] ?? [] as $r) {
+                $plans[$r['board']]['name']                   = $r['board_label'];
+                $plans[$r['board']]['records'][$r['revision']] = $r['board_label'] . ' · ' . $r['revision_label'];
+            }
+
+            if ($plans === []) {
+                continue;
+            }
+
+            if (count($projects) > 1) {
+                $rows[] = ['depth' => 0, 'name' => (string) ($names[$project] ?? '#' . $project), 'records' => []];
+            }
+
+            foreach ($plans as $plan) {
+                $rows[] = ['depth' => count($projects) > 1 ? 1 : 0, 'name' => $plan['name'], 'records' => $plan['records']];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param list<int>|null $chosen the revision to build (one, Stefan 26.12.2026); null builds the project's only board (D-1300)
      * @return int the new order's id
      */
     public function create(int $project, string $count, ?int $box, string $title, ?array $chosen = null, bool $kit = false, ?string $due = null): int
@@ -363,7 +446,12 @@ final class ManufacturingService
         $revisions = $changes->revisionsOf($project, $this->table('project'), $this->table('board'));
 
         if ($chosen !== null) {
-            $revisions = array_values(array_intersect($revisions, $chosen));
+            if (count(array_unique(array_filter($chosen))) > 1) {
+                throw ManufacturingError::oneRevisionPerOrder($project);
+            }
+
+            // Stefan 26.12.2026: any revision of the project's plans may be built, not only the newest (D-1373 chooses them too).
+            $revisions = array_values(array_intersect(array_column($this->revisionsOfProjects([$project])[$project] ?? [], 'revision'), $chosen));
 
             if ($revisions === []) {
                 throw ManufacturingError::noBoardChosen($project);
@@ -1018,10 +1106,28 @@ final class ManufacturingService
         return $out;
     }
 
-    /** D-1582: the project a box belongs to, 0 for none. */
+    /**
+     * D-1582: the project a box belongs to, 0 for none. Asks the stock without pieces where the boxes were not read yet:
+     * profiled 26.12. live, each reserve read the whole book only to count pieces this never looks at.
+     */
     public function projectOfBox(?int $box): int
     {
-        return $box === null ? 0 : (int) ($this->projectBoxes()[$box]['project'] ?? 0);
+        if ($box === null) {
+            return 0;
+        }
+
+        $writes = ModelDoor::writes();
+        $boxes  = self::$boxes !== null && self::$boxes[0] === $writes ? self::$boxes[1] : null;
+
+        if ($boxes === null) {
+            if (self::$owners === null || self::$owners[0] !== $writes) {
+                self::$owners = [$writes, $this->projectBoxesNow(false)];
+            }
+
+            $boxes = self::$owners[1];
+        }
+
+        return (int) ($boxes[$box]['project'] ?? 0);
     }
 
     /**
@@ -4101,6 +4207,91 @@ final class ManufacturingService
         return $out;
     }
 
+    /** How long a fetched assembly plan is kept (it changes only with a new revision), and a failed fetch. */
+    private const PLAN_KEEP  = 12 * HOUR_IN_SECONDS;
+    private const PLAN_RETRY = 10 * MINUTE_IN_SECONDS;
+    private const PLAN_LIMIT = 8 * MB_IN_BYTES;
+
+    /**
+     * Stefan 26.12.: whether the revision names an interactive assembly plan — read from its sources only, nothing fetched,
+     * so the step appears at once; the frame's endpoint fetches the plan (the board photo there when that fails).
+     */
+    public function hasAssemblyPlan(int $revision): bool
+    {
+        return $this->assemblyPlanUrl($revision) !== '';
+    }
+
+    private function assemblyPlanUrl(int $revision): string
+    {
+        $urls = array_column(array_filter($this->revisionPlans([$revision])[$revision] ?? [], static fn (array $p): bool => $p['kind'] === RevisionPlans::ASSEMBLY), 'url');
+
+        return (string) ($urls[0] ?? '');
+    }
+
+    /**
+     * Stefan 26.12.: the revision's interactive assembly plan as its own document, the given parts marked; '' without a plan,
+     * when it can not be fetched or is no InteractiveHtmlBom page.
+     */
+    public function assemblyPlanDocument(int $revision, string $designators): string
+    {
+        $file = $this->assemblyPlanFile($revision);
+        $plan = $file === null ? false : file_get_contents($file);
+        $js   = add_query_arg('ver', (string) TAXMOD_MANUFACTURING_VERSION, plugins_url('assets/assembly-plan.js', dirname(__DIR__, 2) . '/wp_tax_manufacturing.php'));
+
+        return $plan === false ? '' : (AssemblyPlanFrame::document($plan, AssemblyPlanFrame::references($designators), $js) ?? '');
+    }
+
+    /**
+     * The kept copy of the revision's plan page, fetched when missing or old; null without a plan. Kept as a file under
+     * uploads/taxmod-cache like the modeller's snapshots, not as an option row (a plan is 0.3–3 MB). A failed fetch leaves an
+     * empty file, so a step does not wait on it again for a while.
+     */
+    private function assemblyPlanFile(int $revision): ?string
+    {
+        $url = $this->assemblyPlanUrl($revision);
+        $dir = $url === '' ? null : self::cacheDir();
+
+        if ($dir === null) {
+            return null;
+        }
+
+        $file = $dir . '/assembly-plan-' . md5($url) . '.html';
+        $age  = is_file($file) ? time() - (int) filemtime($file) : PHP_INT_MAX;
+        $size = is_file($file) ? (int) filesize($file) : 0;
+
+        if ($age > ($size > 0 ? self::PLAN_KEEP : self::PLAN_RETRY)) {
+            $answer = wp_safe_remote_get($url, ['timeout' => 8, 'limit_response_size' => self::PLAN_LIMIT]);
+            $html   = ! is_wp_error($answer) && wp_remote_retrieve_response_code($answer) === 200 ? (string) wp_remote_retrieve_body($answer) : '';
+            $html   = AssemblyPlanFrame::isPlan($html) ? $html : '';
+            $size   = file_put_contents($file, $html) === false ? 0 : strlen($html);
+        }
+
+        return $size > 0 ? $file : null;
+    }
+
+    /** uploads/taxmod-cache, made once with the modeller's guards (no web access); null when it can not be written. */
+    private static function cacheDir(): ?string
+    {
+        $base = wp_upload_dir(null, false);
+
+        if (! empty($base['error']) || ! is_string($base['basedir'] ?? null) || $base['basedir'] === '') {
+            return null;
+        }
+
+        $dir = rtrim($base['basedir'], '/') . '/taxmod-cache';
+
+        if (! is_dir($dir) && ! wp_mkdir_p($dir)) {
+            return null;
+        }
+
+        if (! is_file($dir . '/.htaccess')) {
+            file_put_contents($dir . '/.htaccess', "Require all denied\nDeny from all\n");
+            file_put_contents($dir . '/index.php', "<?php // Silence is golden.\n");
+        }
+
+        return is_writable($dir) ? $dir : null;
+    }
+
     /** N19c with N10 (2.0, provisional): the stock's workplaces — places with the function «Arbeitsplatz». */
     public const WORKPLACES_FILTER = 'taxmod_stock_places_with_function';
 
@@ -4242,10 +4433,10 @@ final class ManufacturingService
     }
 
     /** @return array<int, array{project: int, label: string, pieces: float|null}> */
-    private function projectBoxesNow(): array
+    private function projectBoxesNow(bool $pieces = true): array
     {
         if (has_filter(self::PROJECT_BOXES_FILTER)) {
-            $answer = apply_filters(self::PROJECT_BOXES_FILTER, null, []);
+            $answer = apply_filters(self::PROJECT_BOXES_FILTER, null, $pieces ? [] : ['pieces' => false]);
             $out    = [];
 
             foreach (is_array($answer) ? $answer : [] as $place => $box) {

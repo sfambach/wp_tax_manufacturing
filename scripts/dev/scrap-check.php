@@ -74,7 +74,7 @@ $_GET  = ['page' => 'taxmod-lager-modul', 'module' => OrdersPage::SLUG, 'auftrag
 $html  = (new OrdersPage($service))->render();
 
 $pruefe(str_contains($html, '>Funktionen<'), 'the fitting has the column «Funktionen»');
-$pruefe(str_contains($html, 'value="' . OrdersPage::BULK_SCRAP . '"') && str_contains($html, 'scrap_qty[2]') && str_contains($html, 'name="replace"'), 'a position opens «Ausschuss …» with three lines and the replacement tick');
+$pruefe(str_contains($html, 'value="' . OrdersPage::BULK_SCRAP . '"') && str_contains($html, 'scrap_qty[0]') && ! str_contains($html, 'scrap_qty[1]') && str_contains($html, 'name="replace"'), 'a position opens «Ausschuss …» with count and reason once and the replacement tick');
 $pruefe(! str_contains($html, 'Grund Ausschuss') && ! str_contains($html, 'name="scrap['), 'neither the head field nor the scrap column is left');
 $pruefe(substr_count($html, 'id="taxmod-mf-scrap-reasons"') === 1, 'the reasons are offered once on the page');
 $pruefe(! $service->canPick() || str_contains($html, 'value="add_stock"'), '«Bestand hinzufügen …» stands beside it');
