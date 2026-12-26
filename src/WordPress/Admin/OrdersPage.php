@@ -1165,7 +1165,9 @@ final class OrdersPage
             // its choosers until it comes down to one.
             $plans        = $chosen === [] ? [null] : $chosen;
             $names        = self::planNames(count($plans));
-            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field($name, $tree, $rev) . '</div>', $names, $plans));
+            // Gesamttest 2.0 (26.12.): the chooser's dialog and search are named by the field, not by the tree's first group.
+            $label        = __('Revision', 'taxmod-manufacturing');
+            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field($name, $tree, $rev, '', true, $label) . '</div>', $names, $plans));
         } else {
             // Nacht-Review 12.12. (fertigung-b 14): each plan opens its revision.
             $boardControl = '<strong>' . implode(', ', array_map(static fn (Assembly $a): string => self::linkTo(ProjectPages::revisionUrl($a->revision), $board($a->revision)), $order->assemblies)) . '</strong>';
@@ -2530,7 +2532,7 @@ final class OrdersPage
         // only plan comes with its newest revision chosen.
         $tree    = $this->service->revisionTree(array_keys(array_intersect_key($projects, $this->boards)));
         $only    = $project > 0 && count($this->boards[$project] ?? []) === 1 ? (int) array_key_first($this->boards[$project]) : null;
-        $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . RecordPick::field('revision', $tree, $only, $formId, false) . '</div>'
+        $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing')) . '</div>'
             . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Number of pieces', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
 
         // D-1428: «Bestücken» by default; «Kit» packs board and parts for sale.
