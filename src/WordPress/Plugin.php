@@ -181,6 +181,9 @@ final class Plugin
         // D-1612: the modeller's ▶/⏸ event asks the module whether its clock may run now.
         add_filter('taxmod_stopwatch_allowed', static fn (mixed $given, mixed $record, mixed $field): mixed => (new ManufacturingService())->stopwatchAllowed($given, (int) $record, (int) $field), 10, 3);
 
+        // Stefan 26.12.2026: the module «Entwicklung» shows a project's plans and revisions and links back to the pages here.
+        add_filter(Admin\ProjectPages::PROJECT_PARTS_FILTER, static fn (mixed $given, mixed $project): mixed => is_array($given) ? $given : Admin\ProjectPages::partsOf(new ManufacturingService(), (int) $project), 10, 2);
+
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.
         add_filter(self::REVISION_STATUS_FILTER, static fn (mixed $given, mixed $revisions): array => (new ManufacturingService())->revisionStatuses(array_values(array_filter(array_map('intval', (array) $revisions)))), 10, 2);
 
