@@ -336,6 +336,54 @@ final class Demand
     }
 
     /**
+     * Stefan 26.12.2026 (D-1837, card «Behalten, Abgleich jetzt vor 1.0»): back in planning an order keeps its reservations; after a
+     * change there (count, variant, options, revision, build plan) only what no longer fits is given free. A line chosen for a
+     * position the build no longer has — another variant, left out, another revision — goes; the rest goes as surplus
+     * ({@see surplusReservations()}). A reservation lies where it lies (D-1302), so a changed box gives nothing free.
+     *
+     * @param array<int, list<array{position: int, thing: int, open: float, needed?: float}>> $demand from {@see of()} after the change
+     * @param array<int, float> $box thing → pieces in the box, without the reservations
+     * @param list<array{line: int, thing: int, quantity: float, position?: int}> $lines the order's reservations
+     * @return list<int> the lines to release
+     */
+    public static function unfittingReservations(array $demand, array $box, array $lines): array
+    {
+        $built = [];
+
+        foreach ($demand as $rows) {
+            foreach ($rows as $row) {
+                if ($row['position'] > 0 && ($row['needed'] ?? $row['open']) > 0.0) {
+                    $built[$row['position']] = $row;
+                }
+            }
+        }
+
+        $gone  = [];
+        $kept  = [];
+        // D-1387: a line chosen for a built position with another material (a stand-in) counts as that position's need of its
+        // material, so the surplus check does not give it free as «not needed».
+        $extra = [];
+
+        foreach ($lines as $line) {
+            $position = (int) ($line['position'] ?? 0);
+
+            if ($position > 0 && ! isset($built[$position])) {
+                $gone[] = $line['line'];
+
+                continue;
+            }
+
+            if ($position > 0 && $built[$position]['thing'] !== $line['thing'] && ! isset($extra[$position . ':' . $line['thing']])) {
+                $extra[$position . ':' . $line['thing']] = ['thing' => $line['thing'], 'open' => $built[$position]['open']];
+            }
+
+            $kept[] = $line;
+        }
+
+        return [...$gone, ...self::surplusReservations([...$demand, array_values($extra)], $box, $kept)];
+    }
+
+    /**
      * D-1300: after the count falls, the reservations the order no longer needs — whole lines, largest first, as long as what
      * stays reserved plus what lies in the box still covers what is left to fit. A line that is only partly surplus stays.
      *

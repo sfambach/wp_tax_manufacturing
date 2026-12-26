@@ -106,6 +106,8 @@ final class OrderActions
                 }
 
                 $back['msg'] = $refused === [] ? 'reopened' : 'reopen_refused';
+            } elseif ($action === OrdersPage::BULK_RELEASE) {
+                $back['msg'] = $this->releaseBulk(array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $back);
             } elseif ($action === OrdersPage::BULK_BACK_TEST || $action === OrdersPage::BULK_BACK_BUILD) {
                 $back['msg'] = $this->backBulk($action, array_values(array_filter(array_map('absint', (array) ($_POST['selected'] ?? [])))), $today, $back);
             } elseif ($action === OrdersPage::BULK_FINISH_ALL) {
@@ -184,6 +186,7 @@ final class OrderActions
                     'head'     => $this->head($order, $today, $back),
                     'readd'    => $this->readd($order, $today, $back),
                     'back'     => $this->stepBack($order, $back),
+                    'release_all' => $this->releaseAll($order, $back),
                     'assign'   => $this->assign($order, $today, $back),
                     'add_stock' => $this->addStock($order, $today, $back),
                     'reorder'  => $this->reorder($order, $back),
@@ -1245,6 +1248,8 @@ final class OrderActions
             $back['act'] = (int) $answer['act'];
         }
 
+        $this->releaseUnfitting($order, $built, $back);
+
         // Stefan 01.12. 14:53 «löscht das Feld anstatt hinzuzufügen»: ▶/⏸ sit in the head's form, so a time typed beside them
         // is saved first (the act above) and the stopwatch then adds to it (its own act), instead of a reload losing it.
         $watch = sanitize_key((string) ($_POST[self::STOPWATCH] ?? ''));
@@ -1267,13 +1272,6 @@ final class OrderActions
             $due      = isset($_POST['due']) ? sanitize_text_field(wp_unslash((string) $_POST['due'])) : null;
             $count    = $planned && isset($_POST['count']) ? sanitize_text_field(wp_unslash((string) $_POST['count'])) : (string) $built->count;
             $this->service->setHead($order, $count, $revision > 0 ? $revision : null, $due);
-            $after = $this->service->order($order);
-
-            // D-1300: a smaller count gives what it no longer needs free; the box keeps what was moved into it.
-            if ($after->count < $built->count && $this->service->canReserve()) {
-                [$lists] = $this->page->context([$after]);
-                $this->service->releaseSurplus($after, $this->service->assignedLists($after, $lists));
-            }
         }
 
         // Live 20.12. (Auftrag 138338): in «Bereitstellung» a box is set once, where none was (planning skipped without one).
@@ -1338,6 +1336,39 @@ final class OrderActions
             $ticked   = array_map('absint', (array) ($built[$assembly] ?? []));
             $this->service->updateAssembly($order, absint($assembly), [], array_values(array_diff($optional, $ticked)), null, null, null, $today);
         }
+    }
+
+    /**
+     * D-1300 and Stefan 26.12.2026: after the head's 💾 in «Planung» the reservations the order no longer
+     * fits are given free — after the act, as a reservation's way back is its Storno (D-1701), which an act cannot undo. The
+     * page names what went (`released`), so nothing goes silently.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function releaseUnfitting(int $order, BuildOrder $before, array &$back): void
+    {
+        if ($before->step !== 'order_planned' || ! $this->service->canRelease()) {
+            return;
+        }
+
+        $after = $this->service->order($order);
+
+        // Only a change of what is built moves the demand: count, plans, revision, variant, options. A 💾 of the due date alone
+        // reads nothing more.
+        if ($after->count === $before->count && serialize($after->assemblies) === serialize($before->assemblies)) {
+            return;
+        }
+
+        [$lists] = $this->page->context([$after]);
+        $gone    = $this->service->releaseUnfitting($after, $this->service->assignedLists($after, $lists));
+
+        if ($gone === []) {
+            return;
+        }
+
+        $names = $this->service->labelsOf(array_values(array_unique(array_column($gone, 'thing'))));
+        $back['unfit'] = count($gone);
+        ReleasedNote::remember(array_map(static fn (array $line): string => ListPage::number($line['quantity'], 2) . ' × ' . ($names[$line['thing']] ?? '#' . $line['thing']), $gone));
     }
 
     /** @param array<string, string|int> $back */
@@ -1574,14 +1605,68 @@ final class OrderActions
         return 'finished_all_bulk';
     }
 
-    /** Back to «Planung»: the order's reservations are given free; the box keeps what was moved (D-1384). */
+    /**
+     * Back to «Planung»: Stefan 26.12.2026 (D-1837, card «Behalten, Abgleich jetzt vor 1.0», replacing his word of 30.11.) — the order
+     * keeps its reservations; what a change in planning no longer fits is given free when it is saved ({@see head()}). The box
+     * keeps what was moved (D-1384).
+     */
     private function backOne(BuildOrder $order): void
     {
         $this->service->stepBack($order->id);
+    }
 
-        if ($order->step === 'order_staging' && $this->service->canRelease()) {
-            $this->service->release($order->id, null);
+    /**
+     * Stefan 26.12.2026: kept reservations hold stock for the order, so planning has its way to give them all free — at the
+     * order's page and row («Reservierungen lösen»), as one Storno.
+     *
+     * @param array<string, string|int> $back
+     */
+    private function releaseAll(int $order, array &$back): string
+    {
+        $built = $this->service->order($order);
+
+        if (! in_array($built->step, ['order_planned', 'order_staging'], true)) {
+            throw ManufacturingError::unknownStatus('release_all');
         }
+
+        $this->service->release($order, null);
+        $this->backToPage($order, $back);
+
+        return 'released_all';
+    }
+
+    /**
+     * The same for the ticked orders of «Planung»; each its own Storno, those that may not (a later step) stay and are named.
+     *
+     * @param list<int> $selected
+     * @param array<string, string|int> $back
+     */
+    private function releaseBulk(array $selected, array &$back): string
+    {
+        $short = [];
+
+        foreach ($selected as $order) {
+            try {
+                $built = $this->service->order($order);
+
+                if (! in_array($built->step, ['order_planned', 'order_staging'], true)) {
+                    throw ManufacturingError::unknownStatus('release_all');
+                }
+
+                $this->service->release($order, null);
+            } catch (ManufacturingError $error) {
+                $short[$order] = $this->page->message($error);
+            }
+        }
+
+        if ($short === []) {
+            return 'released_all';
+        }
+
+        $back['short'] = implode(',', array_keys($short));
+        BulkReport::remember(__('Release reservations: not every order', 'taxmod-manufacturing'), $short);
+
+        return 'release_refused';
     }
 
     /** @param array<string, string|int> $back */

@@ -1221,6 +1221,28 @@ final class ManufacturingService
         return $out;
     }
 
+    /**
+     * Stefan 26.12.2026: how many reservation lines each of these orders holds — an order in planning keeps them, the list says
+     * so; one read for all (CD-7), the same the list's other reservation reads share.
+     *
+     * @param list<int> $orders
+     * @return array<int, int> order → lines with pieces
+     */
+    public function reservationCounts(array $orders): array
+    {
+        if ($orders === [] || ! has_filter(self::RESERVATIONS_FILTER)) {
+            return [];
+        }
+
+        $out = [];
+
+        foreach ((array) $this->reservationLines($orders) as $order => $lines) {
+            $out[(int) $order] = count(array_filter(is_array($lines) ? $lines : [], static fn (mixed $line): bool => is_array($line) && (float) ($line['quantity'] ?? 0) > 0.0));
+        }
+
+        return $out;
+    }
+
     /** Whether reservations can be given free (D-1301). */
     public function canRelease(): bool
     {
@@ -5258,8 +5280,8 @@ final class ManufacturingService
     }
 
     /**
-     * Stefan 21.11. 10:34: the order builds these plans (see {@see OrderChanges::setBoards()}). Prüftor 21.11.: an order holding
-     * reservations does not change its plans; they are given free first, never silently.
+     * Stefan 21.11. 10:34: the order builds these plans (see {@see OrderChanges::setBoards()}). Stefan 26.12.2026: an order holding
+     * reservations may change them too; what no longer fits is given free afterwards ({@see releaseUnfitting()}), named on the page.
      *
      * @param list<int> $revisions
      */
@@ -5270,10 +5292,6 @@ final class ManufacturingService
 
         if (array_diff($have, $revisions) === [] && array_diff($revisions, $have) === []) {
             return;
-        }
-
-        if (array_diff($have, $revisions) !== [] && $this->reservationRows($order) !== []) {
-            throw ManufacturingError::boardsReserved($order);
         }
 
         $this->modelWrite($this->orderChanges()->setBoards($built, $revisions, $this->boardsOfRevisions(array_values(array_unique([...$have, ...$revisions])))));
@@ -5288,32 +5306,34 @@ final class ManufacturingService
     public const RELEASE_FILTER = 'taxmod_stock_release';
 
     /**
-     * D-1300: after the count fell, the reservations beyond what is left to fit are given free in one Storno; what was moved
-     * into the box stays until «Box leer räumen».
+     * D-1300 and Stefan 26.12.2026 (D-1837, card «Behalten, Abgleich jetzt vor 1.0»): after a change of the order — count, variant,
+     * options, revision, build plan — the reservations it no longer fits are given free in one Storno, never silently: the
+     * lines given free come back so the page names them. What was moved into the box stays until «Box leer räumen».
      *
      * @param array<int, list<array<string, mixed>>> $lists revision → positions, with what is assigned to them
-     * @return int how many reservation lines were released
+     * @return list<array{thing: int, quantity: float}> the lines given free
      */
-    public function releaseSurplus(BuildOrder $order, array $lists): int
+    public function releaseUnfitting(BuildOrder $order, array $lists): array
     {
         if (! has_filter(self::RESERVATIONS_FILTER) || ! has_filter(self::RELEASE_FILTER)) {
-            return 0;
+            return [];
         }
 
-        $answer = apply_filters(self::RESERVATIONS_FILTER, null, ['subjects' => [$order->id]]);
-        $lines  = [];
+        $lines = [];
 
-        foreach (is_array($answer[$order->id] ?? null) ? $answer[$order->id] : [] as $line) {
-            if (is_array($line) && (int) ($line['line'] ?? 0) > 0 && (int) ($line['thing'] ?? 0) > 0) {
-                $lines[] = ['line' => (int) $line['line'], 'thing' => (int) $line['thing'], 'quantity' => (float) ($line['quantity'] ?? 0)];
-            }
+        foreach ($this->reservationRows($order->id) as $row) {
+            $lines[$row['line']] = ['line' => $row['line'], 'thing' => $row['thing'], 'quantity' => $row['quantity'], 'position' => $row['position']];
+        }
+
+        if ($lines === []) {
+            return [];
         }
 
         $box     = $this->presentIn($order->box);
-        $release = Demand::surplusReservations(Demand::of($order->assemblies, $lists, $order->count, $box), $box, $lines);
+        $release = Demand::unfittingReservations(Demand::of($order->assemblies, $lists, $order->count, $box), $box, array_values($lines));
 
         if ($release === []) {
-            return 0;
+            return [];
         }
 
         $done = apply_filters(self::RELEASE_FILTER, null, ['subject' => $order->id, 'lines' => $release]);
@@ -5323,7 +5343,7 @@ final class ManufacturingService
             throw ManufacturingError::stockRefused($done->get_error_message());
         }
 
-        return count($release);
+        return array_map(static fn (int $line): array => ['thing' => $lines[$line]['thing'], 'quantity' => $lines[$line]['quantity']], $release);
     }
 
     /**

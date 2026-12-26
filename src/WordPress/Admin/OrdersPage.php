@@ -98,6 +98,9 @@ final class OrdersPage
     public const BULK_BUILDING = 'taxmod_manufacturing_to_building';
 
     public const BULK_BACK = 'taxmod_manufacturing_back';
+    /** Stefan 26.12.2026: an order back in planning keeps its reservations; this gives them all free, ticked orders at once. */
+    public const BULK_RELEASE = 'taxmod_manufacturing_release_all';
+    private const ICON_RELEASE = 'unlock';
     /** Stefan 01.12. 06:40 «Es gibt keinen Weg, um zurück nach Tests zu gehen. Weder als Mehrfachaktion noch als Button.» */
     public const BULK_BACK_TEST = 'taxmod_manufacturing_back_test';
     /** Stefan 01.12. 06:59: the row's steps as icons — dashicons, each with its tooltip. */
@@ -151,7 +154,7 @@ final class OrdersPage
     /** Stefan 19.12.: the Storno of one «Ablängen» from the order's log. */
     public const CANCEL_CUT = 'taxmod_manufacturing_cancel_cut';
 
-    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, StagingSection::WITHDRAW, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, self::CANCEL_CUT, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
+    public const ACTIONS = [self::ACTION, self::BULK_DELETE, self::BULK_RELEASE, self::BULK_REOPEN, self::BULK_BACK_TEST, self::BULK_BACK_BUILD, self::BULK_FIT_FINISH, self::BULK_FINISH_ALL, ...self::STEPPING, StagingSection::PICK, StagingSection::RESERVE, StagingSection::CHANGE, StagingSection::RELEASE, StagingSection::REMEMBER, StagingSection::FORGET, StagingSection::WITHDRAW, ...self::FITTING, ...TestSection::ACTIONS, self::BULK_SCRAP, self::CANCEL_SCRAP, self::CANCEL_CUT, StagingSection::CANCEL_PICK, ...LaterSection::ACTIONS];
 
     public const NONCE = 'taxmod_manufacturing';
 
@@ -188,6 +191,9 @@ final class OrdersPage
 
     /** @var array<int, ?int> revision → its board material, as the list read them once (D-1616) */
     private array $materials = [];
+
+    /** @var array<int, int> order → its reservation lines, read once for the list (CD-7) */
+    private array $held = [];
 
     public function __construct(private readonly ManufacturingService $service = new ManufacturingService())
     {
@@ -375,6 +381,8 @@ final class OrdersPage
         $building        = array_filter($shown, static fn (BuildOrder $o): bool => $o->step === 'order_building' && ! $o->kit);
         $this->materials = $building === [] || ! $this->service->canReceive() ? [] : $this->service->existingMaterials(array_values(array_unique(array_merge([], ...array_map(static fn (BuildOrder $o): array => array_column($o->assemblies, 'revision'), $building)))));
 
+        $this->held      = $this->service->reservationCounts($ids);
+
         foreach ($shown as $order) {
             $rows .= $this->row($order, $labels, $made, $own[$order->id], Demand::of($order->assemblies, $own[$order->id], $order->count, $this->service->available($order, $reserved[$order->id] ?? [], $shares[$order->id] ?? [])));
         }
@@ -468,7 +476,8 @@ final class OrdersPage
             default                                         => '',
         };
         // His word 16.11. «wenn was reserviert ist kann ich das nicht mehr ändern, selbst wenn ich es zurück in angelegt schiebe»:
-        // back to «Angelegt» gives the order's reservations free (D-1384: picking belongs to «Bereitstellung»); the box keeps its parts.
+        // Stefan 26.12.2026 (D-1837, card «Behalten, Abgleich jetzt vor 1.0»): back in «Planung» the reservations stay and everything can be
+        // changed; what no longer fits is given free when it is saved (D-1384: the box keeps its parts).
         // Nacht-Review 12.12. (Rückwege, D-1611): in «Test» with a piece tested (passed, in rework or scrapped) the way back to
         // «Bau» stays visible, greyed out with its reason — it was hidden or replaced by «← Übersicht», while the list's row offered it.
         $noBuild = self::refused('← ' . __('Back to build', 'taxmod-manufacturing'), __('Back to build only works while all pieces lie untested on «Test»: finished pieces first «← Back to test», pieces in rework first «Rework done …», scrapped ones first cancel.', 'taxmod-manufacturing'));
@@ -489,11 +498,11 @@ final class OrdersPage
             $order->step === 'order_building' && $fitted          => self::refused('← ' . $name[$staging ? 'order_staging' : 'order_planned'], __('Back only works while nothing is fitted: first undo the fitting per position (mark positions → «Fitted to 0»).', 'taxmod-manufacturing')),
             // Nacht-Review 12.12. (fertigung-a 21): without a step back the page's own «← Aufträge» is the one way to the list.
             $previous === ''                                       => '',
-            // Stefan 30.11. 20:04: «wenn der auf in Planung zurückklickt, dann soll irgendwie ein Hinweisdialog kommen, alle
-            // Reservierungen werden gelöscht und müssen später neu zugeordnet werden»; what lies in the box is named (D-1384).
+            // Stefan 30.11. 20:04: «wenn der auf in Planung zurückklickt, dann soll irgendwie ein Hinweisdialog kommen»; since
+            // 26.12.2026 it says the reservations stay; what lies in the box is named (D-1384).
             $previous === 'order_planned' && $order->step === 'order_staging' => $this->dialogForm('back', $order, '← ' . $name[$previous], sprintf(__('Back to «%s»', 'taxmod-manufacturing'), $name[$previous]),
                 esc_html(self::backNote(count($held), count(array_filter($share, static fn (float $q): bool => $q > 0.0)))),
-                tooltip: __('Back to planning; the reservations are released.', 'taxmod-manufacturing')),
+                tooltip: __('Back to planning; the reservations stay.', 'taxmod-manufacturing')),
             // Nacht-Review 12.12. (fertigung-b 23): out of «Bau» the page asks like the list's row does.
             default                                                => $this->dialogForm('back', $order, '← ' . $name[$previous], sprintf(__('Back to «%s»', 'taxmod-manufacturing'), $name[$previous]),
                 esc_html__('The order goes one step back; reservations and container stay.', 'taxmod-manufacturing'), tooltip: sprintf(__('Back to «%s».', 'taxmod-manufacturing'), $name[$previous])),
@@ -550,6 +559,11 @@ final class OrdersPage
 
         // Stefan 05.12.2026: «Löschen» instead of «Abbrechen» — only out of «Planung» or «Bereitstellung» (or an old «Abgebrochen»);
         // in «Bau», «Test» and «Nacharbeit» it stays greyed out with the way back as its reason (D-1611).
+        // Stefan 26.12.2026: back in planning the order keeps its reservations; they hold stock, so they can all be given free here.
+        if ($order->step === 'order_planned' && $held !== []) {
+            $actions[] = $this->releaseDialog($order, count($held), '');
+        }
+
         if (in_array($order->step, ManufacturingService::DELETABLE, true)) {
             $actions[] = $this->deleteDialog($order, '');
         } elseif (! $order->isClosed()) {
@@ -570,6 +584,12 @@ final class OrdersPage
 
         if ($picks !== '') {
             $sections[] = ['title' => __('Stage material', 'taxmod-manufacturing'), 'html' => $picks, 'open' => ! $started, 'slug' => 'stage'];
+        }
+
+        // Stefan 26.12.2026: back in planning the order keeps its reservations; before a change the page names them and says
+        // that what no longer fits is released when saving — nothing goes silently.
+        if ($order->step === 'order_planned' && $held !== []) {
+            $sections[] = ['title' => __('Kept reservations', 'taxmod-manufacturing'), 'html' => $this->keptReservations($held), 'open' => true, 'slug' => 'kept'];
         }
 
         // His word 2026-11-15: at «Angelegt» only the build options are chosen; everything else happens from «Bereitstellung» on.
@@ -1306,7 +1326,12 @@ final class OrdersPage
 
         }
 
-        return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        // Stefan 26.12.2026 (card «… mit Dialog»): in planning an order holding reservations asks before its 💾 — what the save no
+        // longer fits is released (Storno) and named afterwards; the shared confirm dialog (D-804), no `window.confirm`.
+        $kept    = $planned ? count($this->service->reservationRows($order->id)) : 0;
+        $confirm = $kept === 0 ? '' : ListPage::confirm(sprintf(_n('This order keeps %d reservation. If this save changes pieces, variant, options, revision or build plan, the reservations that no longer fit are released (Storno, not undone with the change) and named afterwards. Save?', 'This order keeps %d reservations. If this save changes pieces, variant, options, revision or build plan, the reservations that no longer fit are released (Storno, not undone with the change) and named afterwards. Save?', $kept, 'taxmod-manufacturing'), $kept));
+
+        return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . $confirm . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))])
             . ListPage::form($rows)
             . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-mf-box-new">' . $boxForm . '</div>');
@@ -1712,7 +1737,11 @@ final class OrdersPage
             __('The completion is undone: the pieces leave stock, the consumed parts come back into the container. Only while no piece is tested; the other orders stay and are named.', 'taxmod-manufacturing')]];
 
         return match ($tab) {
-            'order_planned' => [...($this->service->structure()->hasValue('order_staging') ? [self::BULK_STAGING => $name['order_staging'] . ' →'] : []), self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
+            'order_planned' => [...($this->service->structure()->hasValue('order_staging') ? [self::BULK_STAGING => $name['order_staging'] . ' →'] : []), self::BULK_BUILDING => $name['order_building'] . ' →',
+                // Stefan 26.12.2026: kept reservations given free for the ticked orders at once.
+                self::BULK_RELEASE => [__('Release reservations', 'taxmod-manufacturing'), $right,
+                    __('All reservations of the orders are cancelled (Storno); the stock is free for others again. Orders outside planning stay and are named.', 'taxmod-manufacturing')],
+                ...$cancel],
             'order_staging' => [...$toPlan, self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
             'order_building' => [self::BULK_BACK => ['← ' . $name[$this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned'], $right,
                 __('The orders go one step back; reservations and container stay. Orders already fitted stay and are named.', 'taxmod-manufacturing')]],
@@ -1763,7 +1792,7 @@ final class OrdersPage
      */
     private static function backNote(?int $reservations, ?int $inBox): string
     {
-        $note = __('All reservations are deleted and must be assigned again later.', 'taxmod-manufacturing');
+        $note = __('The reservations stay. Whatever no longer fits after a change in planning is released when saving, and named.', 'taxmod-manufacturing');
 
         if ($reservations !== null) {
             $note .= ' ' . sprintf(_n('Affects %d reservation.', 'Affects %d reservations.', $reservations, 'taxmod-manufacturing'), $reservations);
@@ -1776,6 +1805,33 @@ final class OrdersPage
                 : __('Nothing lies in the container for this order yet.', 'taxmod-manufacturing')));
 
         return $note . ' ' . __('Pieces and container can then be changed in planning.', 'taxmod-manufacturing');
+    }
+
+    /**
+     * Stefan 26.12.2026: the reservations an order in planning keeps — material, pieces, place — with what a change does to them.
+     *
+     * @param list<array{line: int, thing: int, quantity: float, places: array<int, float>, position: int}> $held
+     */
+    private function keptReservations(array $held): string
+    {
+        $names = $this->service->labelsOf(array_values(array_unique([...array_column($held, 'thing'), ...array_merge([], ...array_map(static fn (array $row): array => array_keys($row['places']), $held))])));
+        $items = '';
+
+        foreach ($held as $row) {
+            $where  = implode(', ', array_map(static fn (int $place): string => $names[$place] ?? '#' . $place, array_keys($row['places'])));
+            $items .= '<li>' . esc_html(ListPage::number($row['quantity'], 2) . ' × ' . ($names[$row['thing']] ?? '#' . $row['thing']) . ($where === '' ? '' : ' · ' . $where)) . '</li>';
+        }
+
+        return '<p class="taxmod-mf-status taxmod-mf-status-info">' . esc_html(sprintf(_n('%d reservation is kept for this order and holds its stock. Whatever no longer fits after a change (pieces, variant, options, revision, build plan) is released when saving (💾) and named; reserved parts stay valid where they lie, also with another container.', '%d reservations are kept for this order and hold their stock. Whatever no longer fits after a change (pieces, variant, options, revision, build plan) is released when saving (💾) and named; reserved parts stay valid where they lie, also with another container.', count($held), 'taxmod-manufacturing'), count($held))) . '</p>'
+            . '<ul>' . $items . '</ul>';
+    }
+
+    /** Stefan 26.12.2026: «Reservierungen lösen» — all reservations of an order in planning given free in one Storno. */
+    private function releaseDialog(BuildOrder $order, int $lines, string $icon): string
+    {
+        return $this->dialogForm('release_all', $order, __('Release reservations', 'taxmod-manufacturing'), __('Release reservations', 'taxmod-manufacturing'),
+            esc_html(sprintf(_n('%d reservation of this order is cancelled (Storno); the stock is free for others again. What lies in the container stays there.', '%d reservations of this order are cancelled (Storno); the stock is free for others again. What lies in the container stays there.', $lines, 'taxmod-manufacturing'), $lines)),
+            $icon, tooltip: sprintf(_n('%d reservation held: release it', '%d reservations held: release them', $lines, 'taxmod-manufacturing'), $lines));
     }
 
     /**
@@ -1795,7 +1851,12 @@ final class OrdersPage
         // way back (10:31: «man kann nicht zurück ins Projektgebinde»).
         if ($order->step === 'order_staging') {
             $buttons .= $this->dialogForm('back', $order, '← ' . $name['order_planned'], sprintf(__('Back to «%s»', 'taxmod-manufacturing'), $name['order_planned']),
-                esc_html(self::backNote(null, null)), self::ICON_BACK, tooltip: sprintf(__('Back to «%s»; the reservations are released.', 'taxmod-manufacturing'), $name['order_planned']));
+                esc_html(self::backNote(null, null)), self::ICON_BACK, tooltip: sprintf(__('Back to «%s»; the reservations stay.', 'taxmod-manufacturing'), $name['order_planned']));
+        }
+
+        // Stefan 26.12.2026: an order in planning that holds reservations can give them free from its row too (D-1611: row, bulk, page).
+        if ($order->step === 'order_planned' && ($this->held[$order->id] ?? 0) > 0) {
+            $buttons .= $this->releaseDialog($order, $this->held[$order->id], self::ICON_RELEASE);
         }
 
         // D-1611: back out of «Bau» while nothing is fitted; once fitted, refused with its reason.
@@ -2763,6 +2824,8 @@ final class OrdersPage
             'options'   => __('Build options saved.', 'taxmod-manufacturing'),
             'readded'   => __('Position added again.', 'taxmod-manufacturing'),
             'stepped_back' => __('One step back.', 'taxmod-manufacturing'),
+            'released_all' => __('Reservations released (Storno); the stock is free for others again.', 'taxmod-manufacturing'),
+            'release_refused' => __('Reservations not released (only in planning or staging), please open one by one:', 'taxmod-manufacturing'),
             'stepped'      => __('The chosen orders are moved forward.', 'taxmod-manufacturing'),
             'stepped_back_fitted' => __('Already fitted, not moved back; first set the fitting to 0:', 'taxmod-manufacturing'),
             'back_refused'  => __('Not moved back, please open one by one, the reason is at the button:', 'taxmod-manufacturing'),
@@ -2852,6 +2915,15 @@ final class OrdersPage
                 . ($url === null ? '' : ' ' . self::linkTo($url, __('Open new material', 'taxmod-manufacturing')));
         }
 
+        // Stefan 26.12.2026: what a change gave free is named, never silently; undoing the change does not bring it back.
+        $unfit = absint($_GET['unfit'] ?? 0);
+
+        if ($text !== '' && $unfit > 0) {
+            $lines = ReleasedNote::take();
+            $tail .= ' ' . esc_html(sprintf(_n('%d reservation no longer fit and was released (Storno, not undone with the change):', '%d reservations no longer fit and were released (Storno, not undone with the change):', $unfit, 'taxmod-manufacturing'), $unfit)
+                . ($lines === [] ? '' : ' ' . implode(', ', $lines) . '.'));
+        }
+
         // Prüftor 21.11. (b): the orders a bulk «In Bau» left standing, each linked to its own page, where it is given its reason.
         $short = array_filter(array_map('absint', explode(',', (string) ($_GET['short'] ?? ''))));
 
@@ -2906,7 +2978,6 @@ final class OrdersPage
             'position_not_on_revision' => __('Only optional positions of the parts list can be left out.', 'taxmod-manufacturing'),
             'no_production_inbound'    => __('No place for «Production goods in» is set in the stock. Please choose one under Stock › Basic settings; then «Passed» works.', 'taxmod-manufacturing'),
             'boards_fixed'             => __('Build plans can only be changed while the order is in planning.', 'taxmod-manufacturing'),
-            'boards_reserved'          => __('The order has reservations. First release them, then remove a build plan.', 'taxmod-manufacturing'),
             'head_fixed'               => __('A completed order keeps its number of pieces.', 'taxmod-manufacturing'),
             'foreign_variant'          => __('This variant does not belong to the board\'s build plan.', 'taxmod-manufacturing'),
             'readd_after_use'          => __('Something of this assembly is already consumed; the position can only be added by a later booking.', 'taxmod-manufacturing'),
@@ -2927,6 +2998,12 @@ final class OrdersPage
 
         if ($order->step === 'order_building' && $order->shortageReason !== '' && $missing > 0) {
             $html .= ' <strong title="' . esc_attr($order->shortageReason) . '">' . esc_html__('Missing parts', 'taxmod-manufacturing') . '</strong>';
+        }
+
+        // Stefan 26.12.2026: an order in planning keeps its reservations, which hold stock for it — the list says so.
+        if ($order->step === 'order_planned' && ($this->held[$order->id] ?? 0) > 0) {
+            $html .= ' <strong title="' . esc_attr__('Held for this order; free for others only after «Release reservations».', 'taxmod-manufacturing') . '">'
+                . esc_html(sprintf(_n('%d reserved', '%d reserved', $this->held[$order->id], 'taxmod-manufacturing'), $this->held[$order->id])) . '</strong>';
         }
 
         return $html;

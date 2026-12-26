@@ -19,7 +19,7 @@ final class OrderAbility
     public const NAME = 'taxmod-manufacturing/order';
 
     /** step → what the call needs besides `order` */
-    public const ACTIONS = ['read', 'create', 'set_box', 'staging', 'building', 'back', 'fit_finish', 'finish', 'pass', 'back_to_test', 'back_to_build', 'done', 'delete', 'reopen', 'reserve'];
+    public const ACTIONS = ['read', 'create', 'set_box', 'staging', 'building', 'back', 'release_all', 'fit_finish', 'finish', 'pass', 'back_to_test', 'back_to_build', 'done', 'delete', 'reopen', 'reserve'];
 
     public function register(): void
     {
@@ -31,7 +31,7 @@ final class OrderAbility
 
         wp_register_ability(self::NAME, [
             'label'               => __('Build order (Fertigung)', 'taxmod-manufacturing'),
-            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (revision — the one revision built, its project follows (Stefan 26.12.2026); or project with its only plan —, count, box — left out: the only box of the project —, title — left out: «Fertigung <plan> · <revision>, <day>» —, kit, due; starts in Bereitstellung while the setting «Planung überspringen» is on, then only with a box), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back, reservations freed), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
+            'description'         => __('Runs one step of a build order as the buttons of Logistik › Fertigung do. action: read (order), create (revision — the one revision built, its project follows (Stefan 26.12.2026); or project with its only plan —, count, box — left out: the only box of the project —, title — left out: «Fertigung <plan> · <revision>, <day>» —, kit, due; starts in Bereitstellung while the setting «Planung überspringen» is on, then only with a box), set_box (order, box), staging (order: Planung → Bereitstellung), building (order, reason when parts are missing), back (order: one step back; reservations are kept), release_all (order in Planung/Bereitstellung: all its reservations cancelled by Storno), fit_finish (order: every position fully fitted and boards completed, parts consumed from the box; boards, minutes, categories assembly→Material-Kategorie), finish (order, boards, minutes, categories; kits too go onto Test), pass (order, optional lots, test_minutes: boards passed into Wareneingang Produktion), back_to_test, back_to_build, done, delete (order out of Planung/Bereitstellung or an old Abgebrochen: reservations cancelled by Storno, the order removed; its act brings the order back without reservations), reopen, reserve (order, lines: [{thing, place, quantity, position}] — «Aus Bestand wählen»: reserves a material where it lies, consumed there at «Fertig» (D-1302); position keeps the line for a position whose material differs, D-1387). read lists missing: the positions still short (position, thing, missing). Answers the order as read afterwards, with its act where one was written.', 'taxmod-manufacturing'),
             'category'            => 'taxmod',
             'input_schema'        => [
                 'type'       => 'object',
@@ -164,12 +164,15 @@ final class OrderAbility
                 $service->setStep($order, 'order_building', $today, $this->missing($service, $order), trim((string) ($input['reason'] ?? '')));
                 break;
             case 'back':
-                $built = $service->order($order);
+                // Stefan 26.12.2026: back in planning the order keeps its reservations, as the page's «←» does.
                 $service->stepBack($order);
-
-                if ($built->step === 'order_staging' && $service->canRelease()) {
-                    $service->release($order, null);
+                break;
+            case 'release_all':
+                if (! in_array($service->order($order)->step, ['order_planned', 'order_staging'], true)) {
+                    throw ManufacturingError::unknownStatus('release_all');
                 }
+
+                $service->release($order, null);
                 break;
             case 'fit_finish':
                 $built = $service->order($order);

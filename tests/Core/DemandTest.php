@@ -195,6 +195,34 @@ final class DemandTest extends TestCase
         self::assertSame([2, 5], Demand::surplusReservations($demand, [305 => 1.0], $lines));
     }
 
+    /** Stefan 26.12.2026: back in planning the reservations stay; a change gives free only what no longer fits. */
+    public function testAChangeInPlanningReleasesOnlyTheReservationsThatNoLongerFit(): void
+    {
+        // After a variant change position 11 is no longer built (needed 0); 10 needs 4 of 305, 12 needs 2 of 306 with a stand-in 309.
+        $demand = [1 => [
+            ['position' => 10, 'thing' => 305, 'needed' => 4.0, 'open' => 4.0],
+            ['position' => 11, 'thing' => 307, 'needed' => 0.0, 'open' => 0.0],
+            ['position' => 12, 'thing' => 306, 'needed' => 2.0, 'open' => 2.0],
+        ]];
+        $lines  = [
+            ['line' => 1, 'thing' => 305, 'quantity' => 4.0, 'position' => 0],
+            ['line' => 2, 'thing' => 307, 'quantity' => 3.0, 'position' => 11],
+            ['line' => 3, 'thing' => 309, 'quantity' => 2.0, 'position' => 12],
+            ['line' => 4, 'thing' => 308, 'quantity' => 1.0, 'position' => 0],
+            ['line' => 5, 'thing' => 305, 'quantity' => 2.0, 'position' => 99],
+        ];
+
+        // 2 and 5 name positions no longer built; 4 is not needed at all; 1 is needed; 3 is the stand-in of a built position.
+        self::assertSame([2, 5, 4], Demand::unfittingReservations($demand, [], $lines));
+    }
+
+    public function testNothingIsReleasedWhenEveryReservationStillFits(): void
+    {
+        $demand = [1 => [['position' => 10, 'thing' => 305, 'needed' => 4.0, 'open' => 4.0]]];
+
+        self::assertSame([], Demand::unfittingReservations($demand, [], [['line' => 1, 'thing' => 305, 'quantity' => 4.0, 'position' => 10]]));
+    }
+
     /** Stefan 22.11., card «Nur echte Zuweisungen»: the box is not split by age — what is not assigned is open to every order. */
     public function testABoxIsNotSplitByAge(): void
     {
