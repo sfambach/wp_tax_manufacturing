@@ -76,21 +76,29 @@ final class LaterSection
     }
 
     /**
-     * The head's row «Nachbestückung»: each deferred position with its state, each refill with its Storno; the ticks and
-     * buttons belong to a form of their own (forms do not nest).
+     * Stefan 26.12. «Ausschuss und Nachbestücken sollten eigene Tabs sein … das sind Positionen»: the tab «Nachbestücken» — each
+     * deferred position and each refill as a row of one table, refills with their Storno; ticks and buttons belong to the
+     * tab's own form.
      *
      * @param array<int, list<array<string, mixed>>> $lists
      * @param array<int, string> $labels
-     * @return array{0: ?array{label: string, control: string, hint: string}, 1: string} the row, and the form it sends
+     * @return array{0: string, 1: int} the tab ('' when nothing is deferred or refilled), and how many rows it counts
      */
-    public function headRow(BuildOrder $order, array $lists, array $labels): array
+    public function tab(BuildOrder $order, array $lists, array $labels): array
     {
         if (! $this->service->canDefer()) {
-            return [null, ''];
+            return ['', 0];
         }
 
         $refills = array_values(array_filter($this->service->refillsOf($order), static fn (array $r): bool => ! $r['cancelled']));
         $open    = [];
+        $refRows = [];
+
+        foreach ($lists as $rows) {
+            foreach ($rows as $row) {
+                $refRows[(int) $row['id']] = (string) $row['ref'];
+            }
+        }
 
         foreach ($order->assemblies as $part) {
             foreach ($lists[$part->revision] ?? [] as $row) {
@@ -103,44 +111,48 @@ final class LaterSection
         }
 
         if ($open === [] && $refills === []) {
-            return [null, ''];
+            return ['', 0];
         }
 
         $form  = 'taxmod-mf-later-' . $order->id;
         $live  = ! in_array($order->step, ['order_cancelled', 'order_failed'], true);
         $names = $labels + $this->service->labelsOf(array_values(array_unique([...array_column($open, 3), ...array_merge([], ...array_map(static fn (array $r): array => array_keys($r['lines']), $refills))])));
-        $tick  = static fn (string $name, string $value): string => ListPage::field(InputKind::Tick, $name . '[]', $value, ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) . ' ';
-        $items = '';
+        $tick  = static fn (string $name, string $value): string => ListPage::field(InputKind::Tick, $name . '[]', $value, ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]);
         // D-1693: the refills are taken back as the ticked ones — a Storno of many, both rights; without them no tick, no button.
         $cancelMany = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
-        // Nacht-Review 12.12. (Rückwege, fertigung-a 1; D-1611, D-1693): each refill has its own Storno in its row, with the
-        // right to cancel alone — as scrap and picks have. It was missing, so the role «Fertigung» had no way back at all.
+        // Nacht-Review 12.12. (Rückwege, fertigung-a 1; D-1611, D-1693): each refill has its own Storno in its row.
         $cancelOne  = $this->service->canCancelScrap() && current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
+        $badge      = static fn (string $kind, string $text): string => '<span class="taxmod-mf-status taxmod-mf-status-' . $kind . '">' . esc_html($text) . '</span>';
+        $rows       = [];
 
         foreach ($open as [$part, $position, $ref, $thing, $omitted]) {
-            $items .= '<li>' . ($live ? $tick('pick', $part->id . ':' . $position) : '')
-                . '<strong>' . esc_html($ref === '' ? '#' . $position : $ref) . '</strong> ' . esc_html($names[$thing] ?? '#' . $thing) . ' '
-                . '<span class="taxmod-mf-status taxmod-mf-status-' . ($omitted ? 'info' : 'warn') . '">' . esc_html($omitted ? __('not included', 'taxmod-manufacturing') : __('fit later', 'taxmod-manufacturing')) . '</span></li>';
-        }
-
-        $refRows = [];
-
-        foreach ($lists as $rows) {
-            foreach ($rows as $row) {
-                $refRows[(int) $row['id']] = (string) $row['ref'];
-            }
+            $rows[] = [
+                $live ? $tick('pick', $part->id . ':' . $position) : '',
+                '<strong>' . esc_html($ref === '' ? '#' . $position : $ref) . '</strong>',
+                esc_html($names[$thing] ?? '#' . $thing),
+                '',
+                $omitted ? $badge('info', __('not included', 'taxmod-manufacturing')) : $badge('warn', __('fit later', 'taxmod-manufacturing')),
+                '',
+            ];
         }
 
         foreach ($refills as $refill) {
-            $parts  = implode(', ', array_map(static fn (int $thing, float $qty): string => ($names[$thing] ?? '#' . $thing) . ' ' . ListPage::number(abs($qty)), array_keys($refill['lines']), $refill['lines']));
-            $items .= '<li>' . ($live && $cancelMany ? $tick('refill_deal', (string) $refill['deal']) : '')
-                . '<strong>' . esc_html(($refRows[$refill['position']] ?? '') ?: '#' . $refill['position']) . '</strong> '
-                // Nacht-Review 12.12. (fertigung-a 20): the day as the site writes it.
-                . esc_html(sprintf(__('fitted later on %1$s: %2$s', 'taxmod-manufacturing'), ListPage::date((string) $refill['date']) ?: (string) $refill['date'], $parts))
-                . ($live && $cancelOne ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: book the later fitting back, the position is «fit later» again', 'taxmod-manufacturing'), '', 'action', self::CANCEL_REFILL, $form, '',
-                    add_query_arg('row', (string) $refill['deal'], admin_url('admin-post.php')),
-                    attributes: OrdersPage::asks(__('Cancel the later fitting? The consumption is booked back, the position is «fit later» again.', 'taxmod-manufacturing'))) : '')
-                . '</li>';
+            $first = true;
+
+            foreach ($refill['lines'] as $thing => $qty) {
+                $rows[] = [
+                    $first && $live && $cancelMany ? $tick('refill_deal', (string) $refill['deal']) : '',
+                    $first ? '<strong>' . esc_html(($refRows[$refill['position']] ?? '') ?: '#' . $refill['position']) . '</strong>' : '',
+                    esc_html($names[$thing] ?? '#' . $thing) . ' ' . esc_html(ListPage::number(abs((float) $qty))),
+                    // Nacht-Review 12.12. (fertigung-a 20): the day as the site writes it.
+                    $first ? esc_html(ListPage::date((string) $refill['date']) ?: (string) $refill['date']) : '',
+                    $first ? $badge('ok', __('fitted later', 'taxmod-manufacturing')) : '',
+                    $first && $live && $cancelOne ? ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: book the later fitting back, the position is «fit later» again', 'taxmod-manufacturing'), '', 'action', self::CANCEL_REFILL, $form, '',
+                        add_query_arg('row', (string) $refill['deal'], admin_url('admin-post.php')),
+                        attributes: OrdersPage::asks(__('Cancel the later fitting? The consumption is booked back, the position is «fit later» again.', 'taxmod-manufacturing'))) : '',
+                ];
+                $first = false;
+            }
         }
 
         // Stage 2.0 item 61 (Nacht-Review 12.12., fertigung-a 17): the actions on the ticked rows stand in one bar, as every list has them.
@@ -150,10 +162,15 @@ final class LaterSection
         ]))]);
 
         $formHtml = ! $live ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field($this->nonce, '_wpnonce', true, false)
-            . '<input type="hidden" name="order" value="' . esc_attr((string) $order->id) . '"><input type="hidden" name="tab" value="' . esc_attr($this->tab) . '"></form>';
+            . '<input type="hidden" name="order" value="' . esc_attr((string) $order->id) . '"><input type="hidden" name="tab" value="' . esc_attr($this->tab) . '">'
+            . '<input type="hidden" name="ansicht" value="' . esc_attr(OrdersPage::TAB_LATER) . '"></form>';
 
-        return [['label' => __('Later fitting', 'taxmod-manufacturing'), 'control' => '<ul class="taxmod-mf-booked">' . $items . '</ul>' . $buttons,
-            'hint' => __('«Fit later» does not block Done and Test. On finishing, every open position is fitted later or noted as «not included».', 'taxmod-manufacturing')], $formHtml];
+        return [$formHtml
+            . '<p class="description">' . esc_html__('«Fit later» does not block Done and Test. On finishing, every open position is fitted later or noted as «not included».', 'taxmod-manufacturing') . '</p>'
+            . $buttons
+            . Table::plain([[__('Select all', 'taxmod-manufacturing')], [__('Reference', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Date', 'taxmod-manufacturing')], [__('Status', 'taxmod-manufacturing')], [__('Functions', 'taxmod-manufacturing')]],
+                $rows, '', 'taxmod-mf-ledger' . ($live ? ' taxmod-mf-ticks' : '')),
+            count($open) + count($refills)];
     }
 
     /**

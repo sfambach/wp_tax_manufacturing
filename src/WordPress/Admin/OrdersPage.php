@@ -84,6 +84,11 @@ final class OrdersPage
     /** Stefan 19.12.: the order's tab «Log» (Lager-Umbuchungen and Buchungen), named in the address as `ansicht`. */
     public const LEDGER_LOG = 'log';
 
+    /** Stefan 26.12. «Ausschuss und Nachbestücken sollten eigene Tabs sein»: the tabs of both, beside «Log». */
+    public const TAB_SCRAP = 'scrap';
+
+    public const TAB_LATER = 'later';
+
     public const BULK_DELETE = 'taxmod_manufacturing_delete';
 
     public const BULK_REOPEN = 'taxmod_manufacturing_reopen';
@@ -169,6 +174,11 @@ final class OrdersPage
      * @var array<string, mixed>|null
      */
     private ?array $opened = null;
+
+    /** Stefan 26.12.: what the tabs «Ausschuss» and «Nachbestücken» count, for the head's lines. */
+    private int $scrapCount = 0;
+
+    private int $laterCount = 0;
 
     private ?array $projects = null;
 
@@ -618,6 +628,20 @@ final class OrdersPage
         $showPicks    = in_array($order->step, ['order_staging', 'order_building', 'order_test', 'order_done', 'order_failed', 'order_cancelled'], true) && has_filter(ManufacturingService::CANCEL_TRANSFER_FILTER);
         $bookings     = $showBookings ? $this->service->bookingsOf($order->id) : [];
         $transfers    = $showPicks ? $this->service->picksOf($order->id) : [];
+        // Stefan 26.12.: «Ausschuss» and «Nachbestücken» are positions — each in a tab of its own, the head only counts them.
+        $scraps = array_values(array_filter($bookings, static fn (array $b): bool => $b['kind'] === 'scrap'));
+
+        if ($scraps !== []) {
+            [$html, $this->scrapCount] = $this->scrapTab($order, $scraps);
+            $sections[] = ['title' => sprintf(__('Scrap (%d)', 'taxmod-manufacturing'), $this->scrapCount), 'html' => $html, 'open' => false, 'slug' => self::TAB_SCRAP];
+        }
+
+        [$html, $this->laterCount] = (new LaterSection($this->service, self::NONCE, $this->tab()))->tab($order, $this->service->partsLists(array_column($order->assemblies, 'revision')), $labels);
+
+        if ($html !== '') {
+            $sections[] = ['title' => sprintf(__('Later fitting (%d)', 'taxmod-manufacturing'), $this->laterCount), 'html' => $html, 'open' => false, 'slug' => self::TAB_LATER];
+        }
+
         $sections     = $order->step === 'order_planned' ? $sections : $this->ledgerTabs($order, $sections, $transfers, $bookings, $showPicks, $showBookings);
 
         // Stefan 20.11. 20:39 «oben wieder Fertigung, Aufträge und da kommt dann der Name hin»: D-1665/D-1675 the modeller's
@@ -642,7 +666,7 @@ final class OrdersPage
             // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
             'status'    => StatusBar::status($steps, $order->step === 'order_test' && $counts[Positions::TEST] === 0 && $counts[Positions::REWORK] > 0 ? 'order_rework' : $order->step),
             'bar'       => Bar::buttons([$back, $actions, $forward === '' ? '' : '<span class="taxmod-record-forward">' . $forward . '</span>']),
-            'details'   => $this->headForm($order, $labels, $missing, $demand, $bookings),
+            'details'   => $this->headForm($order, $labels, $missing, $demand),
             'sections'  => $sections,
         ];
 
@@ -790,13 +814,13 @@ final class OrdersPage
     }
 
     /**
-     * D-1615, D-1611: the order's scraps in the head — date, part, pieces, reason, replacement — each with «Stornieren», and ticked
-     * ones together. The ticks and buttons belong to a form of their own beside the head's (forms do not nest).
+     * D-1615, D-1611, Stefan 26.12. (tab «Ausschuss»): the order's scraps as a table — date, material, pieces, reason,
+     * replacement, status — each with «Stornieren», ticked ones together. The form stands in the tab, beside no other.
      *
      * @param list<array{deal: int, date: string, lines: array<int, float>, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}> $scraps
-     * @return array{0: string, 1: string} the lines, and the form they send
+     * @return array{0: string, 1: int} the tab, and how many scraps it counts
      */
-    private function scrapLines(BuildOrder $order, array $scraps): array
+    private function scrapTab(BuildOrder $order, array $scraps): array
     {
         $form   = 'taxmod-mf-scrapcancel-' . $order->id;
         $things = $this->service->labelsOf(array_values(array_unique(array_merge([], ...array_map(static fn (array $b): array => array_keys($b['lines']), $scraps)))));
@@ -804,30 +828,41 @@ final class OrdersPage
         $can    = $this->service->canCancelScrap() && current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL);
         $many   = \TaxmodManufacturing\WordPress\ManufacturingRights::mayCancelMany();
         $open   = 0;
-        // Nacht-Review 12.12. (fertigung-b 14): each material opens its stock.
-        $parts  = fn (array $lines): string => implode(', ', array_map(fn (int $thing, float $qty): string => $this->part($thing, $things, $order) . ' ' . esc_html(ListPage::number(abs($qty))), array_keys($lines), $lines));
-        $items  = '';
+        $rows   = [];
 
         foreach ($scraps as $scrap) {
             $replaced = array_sum(array_map(static fn (array $r): float => $r['cancelled'] ? 0.0 : array_sum($r['lines']), $scrap['replacements']));
             $live     = $can && ! $scrap['cancelled'];
             $open    += $live ? 1 : 0;
-            $items   .= '<li>'
-                . ($live && $many ? ListPage::field(InputKind::Tick, 'scrap_deal[]', (string) $scrap['deal'], ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) . ' ' : '')
-                . '<strong>' . esc_html(ListPage::dateCell($scrap['date']) !== '' ? wp_strip_all_tags(ListPage::dateCell($scrap['date'])) : $scrap['date']) . ':</strong> '
-                . $parts($scrap['lines']) . esc_html($scrap['reason'] === '' ? '' : ' · ' . $scrap['reason'])
-                . ($replaced > 0.0 ? ' · ' . esc_html(sprintf(__('Replacement %s transferred', 'taxmod-manufacturing'), ListPage::number($replaced))) : '')
-                . ($scrap['cancelled'] ? ' <span class="taxmod-mf-status taxmod-mf-status-info">' . esc_html__('cancelled', 'taxmod-manufacturing') . '</span>' : '')
-                . ($live ? ' ' . ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: scrap back into the container, replacement back to its place', 'taxmod-manufacturing'), '', 'action', self::CANCEL_SCRAP, $form, '', add_query_arg('row', (string) $scrap['deal'], admin_url('admin-post.php')),
-                    attributes: self::asks(__('Cancel the scrap? The scrap comes back into the container, the replacement back to its place.', 'taxmod-manufacturing'))) : '')
-                . '</li>';
+            $first    = true;
+
+            foreach ($scrap['lines'] as $thing => $quantity) {
+                // Nacht-Review 12.12. (fertigung-b 14): each material opens its stock.
+                $part   = $this->part((int) $thing, $things, $order);
+                $rows[] = [
+                    $first && $live && $many ? ListPage::field(InputKind::Tick, 'scrap_deal[]', (string) $scrap['deal'], ['form' => $form, 'label' => __('Select', 'taxmod-manufacturing')]) : '',
+                    $first ? self::day($scrap['date']) : '',
+                    $scrap['cancelled'] ? '<del>' . $part . '</del>' : $part,
+                    esc_html(ListPage::number(abs((float) $quantity))),
+                    $first ? esc_html($scrap['reason']) : '',
+                    $first && $replaced > 0.0 ? esc_html(ListPage::number($replaced)) : '',
+                    $first ? self::bookedState($scrap['cancelled']) : '',
+                    $first && $live ? ListPage::iconButton(ListPage::ICON_UNDO, __('Cancel: scrap back into the container, replacement back to its place', 'taxmod-manufacturing'), '', 'action', self::CANCEL_SCRAP, $form, '', add_query_arg('row', (string) $scrap['deal'], admin_url('admin-post.php')),
+                        attributes: self::asks(__('Cancel the scrap? The scrap comes back into the container, the replacement back to its place.', 'taxmod-manufacturing'))) : '',
+                ];
+                $first  = false;
+            }
         }
 
-        $bulk = $open > 1 && $many ? Bar::buttons([[ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Cancel the ticked scrap entries with their replacements in one step.', 'taxmod-manufacturing')])]]) : '';
+        $bulk = $open > 1 && $many ? '<div class="taxmod-mf-ledger-bar">' . ListPage::button(__('Cancel selected', 'taxmod-manufacturing'), '', false, 'action', self::CANCEL_SCRAP, $form, ['title' => __('Cancel the ticked scrap entries with their replacements in one step.', 'taxmod-manufacturing')], icon: 'undo') . '</div>' : '';
 
-        return ['<ul class="taxmod-mf-booked">' . $items . '</ul>' . $bulk,
-            $open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
-                . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab()]) . '</form>'];
+        return [($open === 0 ? '' : '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+                . $this->hidden(['order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => self::TAB_SCRAP]) . '</form>')
+            . '<p class="description">' . esc_html__('«Cancel» books the scrap back into the container and the replacement back to its place, in one step.', 'taxmod-manufacturing') . '</p>'
+            . $bulk
+            . Table::plain([[__('Select all', 'taxmod-manufacturing')], [__('Date', 'taxmod-manufacturing')], [__('Material', 'taxmod-manufacturing')], [__('Count', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Reason', 'taxmod-manufacturing')], [__('Replacement', 'taxmod-manufacturing'), GridMarkup::NUMBER], [__('Status', 'taxmod-manufacturing')], [__('Functions', 'taxmod-manufacturing')]],
+                $rows, '', 'taxmod-mf-ledger' . ($open > 0 && $many ? ' taxmod-mf-ticks' : '')),
+            count($scraps)];
     }
 
     /**
@@ -1099,9 +1134,8 @@ final class OrdersPage
      *
      * @param array<int, string> $labels
      * @param array<int, list<array{boards: int, position: int, unused: bool}>> $demand assembly → rows, from Demand::of
-     * @param list<array<string, mixed>> $bookings the order's bookings ({@see ManufacturingService::bookingsOf()}), read once by the page
      */
-    private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = [], array $bookings = []): string
+    private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = []): string
     {
         $planned  = $order->step === 'order_planned';
         $id       = 'taxmod-mf-head-' . $order->id;
@@ -1179,22 +1213,13 @@ final class OrdersPage
             ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
         ];
 
-        // Stefan 19.12.: what the stock booked and what was transferred into the container stand in the tabs «Buchungen» and
-        // «Lager-Umbuchungen» below the head ({@see self::ledgerTabs()}); the scraps stay here with their Storno.
-        $scrapForm = '';
-        $scraps    = array_values(array_filter($bookings, static fn (array $b): bool => $b['kind'] === 'scrap'));
-
-        if ($scraps !== []) {
-            [$control, $scrapForm] = $this->scrapLines($order, $scraps);
-            $rows[] = ['label' => __('Scrap', 'taxmod-manufacturing'), 'control' => $control,
-                'hint' => __('«Cancel» books the scrap back into the container and the replacement back to its place, in one step.', 'taxmod-manufacturing')];
-        }
-
-        // D-1652, D-1653: the positions fitted later or delivered without, with «Nachbestücken» and its Storno.
-        [$laterRow, $laterForm] = (new LaterSection($this->service, self::NONCE, $this->tab()))->headRow($order, $this->service->partsLists(array_column($order->assemblies, 'revision')), $labels);
-
-        if ($laterRow !== null) {
-            $rows[] = $laterRow;
+        // Stefan 19.12.: what the stock booked and what was transferred stand in the tab «Log»; Stefan 26.12.: scrap and later
+        // fitting in tabs of their own too — the head keeps one counting line each, a link to its tab.
+        foreach ([[self::TAB_SCRAP, __('Scrap', 'taxmod-manufacturing'), $this->scrapCount], [self::TAB_LATER, __('Later fitting', 'taxmod-manufacturing'), $this->laterCount]] as [$slug, $label, $count]) {
+            if ($count > 0) {
+                $rows[] = ['label' => $label, 'control' => '<a href="' . esc_url($this->url(['auftrag' => $order->id, 'tab' => $this->tab(), 'ansicht' => $slug])) . '">'
+                    . esc_html(sprintf(_n('%d position', '%d positions', $count, 'taxmod-manufacturing'), $count)) . '</a>'];
+            }
         }
 
         if ($this->service->structure()->hasField('order_due')) {
@@ -1280,7 +1305,7 @@ final class OrdersPage
         return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))])
             . ListPage::form($rows)
-            . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-mf-box-new">' . $boxForm . '</div>') . $scrapForm . $laterForm;
+            . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-mf-box-new">' . $boxForm . '</div>');
     }
 
     /**
