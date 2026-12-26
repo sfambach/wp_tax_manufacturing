@@ -6,6 +6,7 @@ return [
     'language'           => 'de_DE',
     'plural-forms'       => 'nplurals=2; plural=(n != 1);',
     'messages'           => [
+        'This order keeps %d reservation. If this save changes pieces, variant, options, revision or build plan, the reservations that no longer fit are released (Storno, not undone with the change) and named afterwards. Save?' => 'Dieser Auftrag behält %d Reservierung. Ändert dieses Speichern Stück, Variante, Optionen, Revision oder Bauplan, werden die nicht mehr passenden Reservierungen gelöst (Storno, nicht mit der Änderung rückgängig) und danach genannt. Speichern?' . "\0" . 'Dieser Auftrag behält %d Reservierungen. Ändert dieses Speichern Stück, Variante, Optionen, Revision oder Bauplan, werden die nicht mehr passenden Reservierungen gelöst (Storno, nicht mit der Änderung rückgängig) und danach genannt. Speichern?',
         'The reservations stay. Whatever no longer fits after a change in planning is released when saving, and named.' => 'Die Reservierungen bleiben. Was nach einer Änderung in der Planung nicht mehr passt, wird beim Speichern gelöst und genannt.',
         'Back to planning; the reservations stay.' => 'Zurück in die Planung; die Reservierungen bleiben.',
         'Back to «%s»; the reservations stay.' => 'Zurück nach «%s»; die Reservierungen bleiben.',

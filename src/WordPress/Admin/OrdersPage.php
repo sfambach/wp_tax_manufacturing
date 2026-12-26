@@ -1298,7 +1298,12 @@ final class OrdersPage
 
         }
 
-        return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        // Stefan 26.12.2026 (card «… mit Dialog»): in planning an order holding reservations asks before its 💾 — what the save no
+        // longer fits is released (Storno) and named afterwards; the shared confirm dialog (D-804), no `window.confirm`.
+        $kept    = $planned ? count($this->service->reservationRows($order->id)) : 0;
+        $confirm = $kept === 0 ? '' : ListPage::confirm(sprintf(_n('This order keeps %d reservation. If this save changes pieces, variant, options, revision or build plan, the reservations that no longer fit are released (Storno, not undone with the change) and named afterwards. Save?', 'This order keeps %d reservations. If this save changes pieces, variant, options, revision or build plan, the reservations that no longer fit are released (Storno, not undone with the change) and named afterwards. Save?', $kept, 'taxmod-manufacturing'), $kept));
+
+        return '<form method="post" id="' . esc_attr(self::headFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '"' . $confirm . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))])
             . ListPage::form($rows)
             . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-mf-box-new">' . $boxForm . '</div>') . $scrapForm . $laterForm;
