@@ -40,6 +40,13 @@ final class Plugin
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
 
+    /**
+     * Stefan 26.12.2026: `apply_filters(RELEASED_FILTER, null, ['revisions' => [ids]])` → the released revisions, answered by the
+     * module «Entwicklung»; null (no module, or its switch still off) means every revision, as before. Asked only where a revision
+     * is offered or chosen for a new order — existing orders stay valid.
+     */
+    public const RELEASED_FILTER = 'taxmod_dev_released_revisions';
+
     /** D-1653: material → what its boards are delivered without, read by the Verkauf. */
     public const NOT_SUPPLIED_FILTER = 'taxmod_manufacturing_not_supplied';
 
@@ -173,6 +180,9 @@ final class Plugin
 
         // D-1612: the modeller's ▶/⏸ event asks the module whether its clock may run now.
         add_filter('taxmod_stopwatch_allowed', static fn (mixed $given, mixed $record, mixed $field): mixed => (new ManufacturingService())->stopwatchAllowed($given, (int) $record, (int) $field), 10, 3);
+
+        // Stefan 26.12.2026: the module «Entwicklung» shows a project's plans and revisions and links back to the pages here.
+        add_filter(Admin\ProjectPages::PROJECT_PARTS_FILTER, static fn (mixed $given, mixed $project): mixed => is_array($given) ? $given : Admin\ProjectPages::partsOf(new ManufacturingService(), (int) $project), 10, 2);
 
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.
         add_filter(self::REVISION_STATUS_FILTER, static fn (mixed $given, mixed $revisions): array => (new ManufacturingService())->revisionStatuses(array_values(array_filter(array_map('intval', (array) $revisions)))), 10, 2);

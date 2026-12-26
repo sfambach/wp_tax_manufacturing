@@ -30,9 +30,36 @@ final class ProjectPages
         return (new OrdersPage())->url(['tab' => 'revisions', 'revision' => $revision]);
     }
 
-    public static function projectUrl(int $project): string
+    /**
+     * Stefan 26.12.2026 (one project page, nothing kept twice): with the module «Entwicklung» active a project opens its page
+     * there — `apply_filters(PROJECT_URL_FILTER, null, $project)`; `$own` names Fertigung's page itself (boxes and orders).
+     */
+    public static function projectUrl(int $project, bool $own = false): string
     {
-        return (new OrdersPage())->url(['tab' => 'boxes', 'projekt' => $project]);
+        $other = $own ? null : apply_filters(self::PROJECT_URL_FILTER, null, $project);
+
+        return is_string($other) && $other !== '' ? $other : (new OrdersPage())->url(['tab' => 'boxes', 'projekt' => $project]);
+    }
+
+    /** `apply_filters(PROJECT_URL_FILTER, null, $project)` → the project's page of the module «Entwicklung», or null. */
+    public const PROJECT_URL_FILTER = 'taxmod_dev_project_url';
+
+    /**
+     * `apply_filters(PROJECT_PARTS_FILTER, null, $project)` → what the manufacturing holds of a project, for the page of the module
+     * «Entwicklung»: Fertigung's own project page and each revision with its page (the revision page stays here).
+     */
+    public const PROJECT_PARTS_FILTER = 'taxmod_mf_project_parts';
+
+    /** @return array{url: string, revisions: list<array{label: string, url: string}>} */
+    public static function partsOf(ManufacturingService $service, int $project): array
+    {
+        $revisions = [];
+
+        foreach ($service->revisionsOfProjects([$project])[$project] ?? [] as $r) {
+            $revisions[] = ['label' => $r['board_label'] . ' · ' . $r['revision_label'], 'url' => self::revisionUrl($r['revision'])];
+        }
+
+        return ['url' => self::projectUrl($project, true), 'revisions' => $revisions];
     }
 
     /**
@@ -88,7 +115,7 @@ final class ProjectPages
         // Stefan 06.12.: the project's post and links (GitHub …) as buttons beside «Neuer Auftrag», each in a new tab (D-1682).
         $jumps = array_map(static fn (array $l): string => self::button(['label' => $l['kind'] === ProjectLinks::POST ? __('Post', 'taxmod-manufacturing') . ': ' . $l['label'] : $l['label'],
             'url' => $l['url'], 'title' => $l['url'], 'new_tab' => true]), $this->service->projectLinks([$project])[$project] ?? []);
-        $form  = (string) apply_filters('taxmod_record_editor', '', $project, self::projectUrl($project), array_values(array_filter([[$createAction], $jumps])));
+        $form  = (string) apply_filters('taxmod_record_editor', '', $project, self::projectUrl($project, true), array_values(array_filter([[$createAction], $jumps])));
 
         return [
             'kind'      => __('Project', 'taxmod-manufacturing'),
@@ -118,7 +145,7 @@ final class ProjectPages
             $items[] = '<li>' . ($url === null ? esc_html($label) : \Taxmod\WordPress\Admin\Link::to($url, $label)) . '</li>';
         }
 
-        $dialog = (string) apply_filters('taxmod_stock_project_box_dialog', '', ['project' => $project, 'name' => $name, 'origin' => self::projectUrl($project)]);
+        $dialog = (string) apply_filters('taxmod_stock_project_box_dialog', '', ['project' => $project, 'name' => $name, 'origin' => self::projectUrl($project, true)]);
 
         return ($items === [] ? '<p class="description">' . esc_html__('No project box yet.', 'taxmod-manufacturing') . '</p>' : '<ul class="taxmod-flush">' . implode('', $items) . '</ul>')
             . ($dialog === '' ? '' : '<div class="taxmod-space-above-half">' . $dialog . '</div>');

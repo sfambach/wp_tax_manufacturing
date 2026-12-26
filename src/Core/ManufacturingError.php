@@ -30,6 +30,12 @@ final class ManufacturingError extends \RuntimeException
         return new self('foreign_variant', (string) $variant);
     }
 
+    /** Stefan 26.12.2026: a revision is released (module «Entwicklung») before it is built or ordered. */
+    public static function notReleased(int $revision): self
+    {
+        return new self('not_released', (string) $revision);
+    }
+
     /** Stefan 05.12.2026: deleting goes only out of «Planung» or «Bereitstellung». */
     public static function notDeletable(int $order): self
     {
