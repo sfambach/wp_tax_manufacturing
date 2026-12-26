@@ -23,7 +23,7 @@ final class AssemblyPlanEndpoint
     public static function serve(ManufacturingService $service = new ManufacturingService()): never
     {
         if (! current_user_can(ManufacturingRights::MANUFACTURE)) {
-            ListPage::fail(__('You may not do this.', 'taxmod-manufacturing'));
+            ListPage::fail(__('No permission.', 'taxmod-manufacturing'));
         }
 
         ListPage::nonce(self::ACTION);
