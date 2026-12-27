@@ -3647,6 +3647,16 @@ final class ManufacturingService
     }
 
     /**
+     * Stefan 27.12.2026: the picks into the box not yet cancelled — what «Delete» puts back with «Return the container on delete».
+     *
+     * @return list<array{deal: int, date: string, kind: string, title: string, lines: array<int, float>, positions: list<int>, lots: list<int>|null, reason: string, cancelled: bool, replacements: list<array{deal: int, lines: array<int, float>, cancelled: bool}>}>
+     */
+    public function openPicks(int $order): array
+    {
+        return array_values(array_filter($this->picksOf($order), static fn (array $pick): bool => ! $pick['cancelled'] && array_filter($pick['lines'], static fn (float $q): bool => $q > 0.0) !== []));
+    }
+
+    /**
      * D-1611, D-1701: picks into the box taken back, each by a Storno of its Umbuchung — refused by the stock when the goods
      * left the box already (built in). One act, nothing half done.
      *
@@ -5429,9 +5439,12 @@ final class ManufacturingService
      * there (D-1384), the order goes with its own parts. Refused while a booking of its own stands (cancel it first) and, by the
      * modeller, while another record refers to it. The change number brings the order back, without its reservations (D-1611).
      *
+     * Stefan 27.12.2026: with `$clear` (setting «Return the container on delete», off by default) the order's open picks are
+     * cancelled first, in their own act, so their parts go back to the places they came from; other goods in the box stay.
+     *
      * @return int|null the change number, null with a modeller without acts
      */
-    public function delete(int $order): ?int
+    public function delete(int $order, bool $clear = false): ?int
     {
         $built = $this->order($order);
 
@@ -5441,6 +5454,14 @@ final class ManufacturingService
 
         if (array_filter($this->bookingsOf($order), static fn (array $b): bool => ! $b['cancelled']) !== []) {
             throw ManufacturingError::bookingsLeft($order);
+        }
+
+        if ($clear) {
+            $open = $this->openPicks($order);
+
+            if ($open !== []) {
+                $this->cancelPicks($order, array_column($open, 'deal'));
+            }
         }
 
         // e2e 05.12.: a reservation is a booking, its way back is the Storno (D-1701) — an act holding it cannot be undone. So
