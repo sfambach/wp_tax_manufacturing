@@ -50,6 +50,12 @@ final class ProjectPages
      */
     public const PROJECT_PARTS_FILTER = 'taxmod_mf_project_parts';
 
+    /**
+     * `apply_filters(REVISION_FACTS_FILTER, null, $revision)` → `['price' => ?float, 'minutes' => ?float]`: per board, the last
+     * completion's frozen price and working minutes (D-1425), for the «Fazit» of the module «Entwicklung»; null without a completion.
+     */
+    public const REVISION_FACTS_FILTER = 'taxmod_mf_revision_facts';
+
     /** @return array{url: string, revisions: list<array{label: string, url: string}>} */
     public static function partsOf(ManufacturingService $service, int $project): array
     {

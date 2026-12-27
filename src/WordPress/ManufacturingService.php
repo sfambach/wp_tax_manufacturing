@@ -2690,6 +2690,27 @@ final class ManufacturingService
     }
 
     /**
+     * The «Fazit» of a board (module «Entwicklung»): the price per board and its working minutes of the revision's last completion,
+     * as the stock froze them (D-1425). One read of the board's material; null when nothing was completed yet.
+     *
+     * @return array{price: ?float, minutes: ?float}|null
+     */
+    public function revisionFacts(int $revision): ?array
+    {
+        $material = $revision > 0 && has_filter(self::COST_FILTER) ? $this->existingMaterial($revision) : null;
+        $answer   = $material === null ? null : apply_filters(self::COST_FILTER, null, ['thing' => $material]);
+
+        if (! is_array($answer)) {
+            return null;
+        }
+
+        return [
+            'price'   => is_numeric($answer['total'] ?? null) ? (float) $answer['total'] : null,
+            'minutes' => is_numeric($answer['work']['minutes'] ?? null) ? (float) $answer['work']['minutes'] : null,
+        ];
+    }
+
+    /**
      * D-1425: the frozen breakdowns of lots, as the stock keeps them.
      *
      * @param list<int> $lots
