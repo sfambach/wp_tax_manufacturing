@@ -565,7 +565,7 @@ final class OrdersPage
         }
 
         if (in_array($order->step, ManufacturingService::DELETABLE, true)) {
-            $actions[] = $this->deleteDialog($order, '');
+            $actions[] = $this->deleteDialog($order, '', true);
         } elseif (! $order->isClosed()) {
             $actions[] = self::refused(__('Delete', 'taxmod-manufacturing'), $this->deleteRefusal());
         }
@@ -1762,7 +1762,10 @@ final class OrdersPage
         // as the row's dialog does.
         $cancel = [self::BULK_DELETE => [__('Delete', 'taxmod-manufacturing'), \TaxmodManufacturing\WordPress\ManufacturingRights::CANCEL,
             // Stefan 05.12.2026: «Löschen» instead of «Abbrechen», where the orders may be deleted.
-            __('The orders are deleted, their reservations cancelled. Whatever already lies in the container stays there. Orders from «In build» on stay and are named.', 'taxmod-manufacturing')]];
+            SettingsTab::settings()->clearOnDelete
+                // Stefan 27.12.2026: «Return the container on delete» is on.
+                ? __('The orders are deleted, their reservations cancelled. First the parts each order moved into its container go back to their places. Orders from «In build» on stay and are named.', 'taxmod-manufacturing')
+                : __('The orders are deleted, their reservations cancelled. Whatever already lies in the container stays there. Orders from «In build» on stay and are named.', 'taxmod-manufacturing')]];
         $reopen = [self::BULK_REOPEN => [__('Resume', 'taxmod-manufacturing'), $right,
             __('Cancelled and failed orders come back, with the state of their pieces. Others stay and are named.', 'taxmod-manufacturing')]];
         $toPlan = [self::BULK_BACK => ['← ' . $name['order_planned'], $right, self::backNote(null, null)]];
@@ -2765,11 +2768,48 @@ final class OrdersPage
      * Nacht-Review 12.12., A5: the dialog is the action and «Abbrechen», the action blue — it had «Zurück» as the blue button
      * first and no «Abbrechen» (Prüftor 21.11., when the action itself was still called «Abbrechen»).
      */
-    private function deleteDialog(BuildOrder $order, string $icon = self::ICON_DELETE): string
+    private function deleteDialog(BuildOrder $order, string $icon = self::ICON_DELETE, bool $listed = false): string
     {
-        return $this->dialogForm('delete', $order, __('Delete', 'taxmod-manufacturing'), __('Delete order', 'taxmod-manufacturing'),
-            esc_html__('The order is deleted, its reservations are cancelled. Whatever already lies in the container stays there. The change number brings the order back, without reservations; those must then be set again.', 'taxmod-manufacturing'), $icon,
-            __('Delete order', 'taxmod-manufacturing'), tooltip: __('Delete order; reservations are cancelled.', 'taxmod-manufacturing'));
+        if (! SettingsTab::settings()->clearOnDelete) {
+            return $this->dialogForm('delete', $order, __('Delete', 'taxmod-manufacturing'), __('Delete order', 'taxmod-manufacturing'),
+                esc_html__('The order is deleted, its reservations are cancelled. Whatever already lies in the container stays there. The change number brings the order back, without reservations; those must then be set again.', 'taxmod-manufacturing'), $icon,
+                __('Delete order', 'taxmod-manufacturing'), tooltip: __('Delete order; reservations are cancelled.', 'taxmod-manufacturing'));
+        }
+
+        // Stefan 27.12.2026: with «Return the container on delete» the parts the order moved in go back first; the order's page
+        // lists them (the list rows do not read every order's transfers, CD-7).
+        $body = esc_html__('The order is deleted, its reservations are cancelled. First the order\'s transfers into the container are cancelled: the parts go back to the places they came from. Other goods in the container stay. The change number brings the order back, without reservations and without the parts.', 'taxmod-manufacturing');
+
+        return $this->dialogForm('delete', $order, __('Delete', 'taxmod-manufacturing'), __('Delete order', 'taxmod-manufacturing'), $body, $icon,
+            __('Put back and delete', 'taxmod-manufacturing'), tooltip: __('Delete order; its parts go back to their places, reservations are cancelled.', 'taxmod-manufacturing'),
+            fields: $listed ? $this->putBackList($order) : '');
+    }
+
+    /** Stefan 27.12.2026: what «Delete» puts back, thing and pieces, before it is confirmed. */
+    private function putBackList(BuildOrder $order): string
+    {
+        $lines = [];
+
+        foreach ($this->service->openPicks($order->id) as $pick) {
+            foreach ($pick['lines'] as $thing => $pieces) {
+                if ($pieces > 0.0) {
+                    $lines[$thing] = ($lines[$thing] ?? 0.0) + $pieces;
+                }
+            }
+        }
+
+        if ($lines === []) {
+            return '<p>' . esc_html__('Nothing was moved into the container for this order; nothing goes back.', 'taxmod-manufacturing') . '</p>';
+        }
+
+        $labels = $this->service->labelsOf(array_keys($lines));
+        $items  = '';
+
+        foreach ($lines as $thing => $pieces) {
+            $items .= '<li>' . esc_html(ListPage::number($pieces)) . ' × ' . esc_html($labels[$thing] ?? '#' . $thing) . '</li>';
+        }
+
+        return '<p>' . esc_html__('Goes back to its places:', 'taxmod-manufacturing') . '</p><ul class="taxmod-mf-put-back">' . $items . '</ul>';
     }
 
     /**

@@ -1712,7 +1712,7 @@ final class OrderActions
             $this->page->refuse(__('No permission.', 'taxmod-manufacturing'));
         }
 
-        $act = $this->service->delete($order);
+        $act = $this->service->delete($order, SettingsTab::settings()->clearOnDelete);
 
         if ($act !== null) {
             $back['act'] = $act;
@@ -1734,7 +1734,7 @@ final class OrderActions
 
         foreach ($selected as $order) {
             try {
-                $act = $this->service->delete($order);
+                $act = $this->service->delete($order, SettingsTab::settings()->clearOnDelete);
 
                 if ($act !== null) {
                     $back['act'] = $act;

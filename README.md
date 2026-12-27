@@ -15,6 +15,10 @@ navigation of [Taxmod Stock](https://github.com/sfambach/wp_tax_stock) under **F
   another plan is refused at saving.
 - «Geprüft» and «Fertig» are counts per assembly. An order closes once every board is finished; cancelling and closing
   are undone with «Wieder aufnehmen». Nothing is ever deleted.
+- «Löschen» (only in «Planung»/«Bereitstellung») cancels the reservations; what lies in the container stays there. With the
+  setting «Return the container on delete» (Einstellungen › Produktion, off by default; Stefan 27.12.2026) the dialog lists the
+  parts the order moved into its container, and the delete first cancels those transfers, so the parts go back to the places
+  they came from. Other goods in the container stay. Check: `scripts/dev/delete-clears-check.php`.
 
 Concept and decisions: [`docs/pakete/fertigung/konzept.md`](https://github.com/sfambach/wp-taxonomy-modeler/blob/main/docs/pakete/fertigung/konzept.md),
 D-1142 and D-1143 in the modeller's decision log.

@@ -129,6 +129,11 @@ final class SettingsTab
             'control' => ListPage::field(InputKind::Switch, 'taxmod_production_skip_planning', self::settings()->skipPlanning ? '1' : '0'),
             'hint' => __('A new order starts directly in «In staging»; you choose pieces, container and build plans in the dialog «New order». For changes «← In planning» still works.', 'taxmod-manufacturing')];
 
+        // Stefan 27.12.2026: off by default; on, «Delete» lists the parts and books them back before the order goes.
+        $rows[] = ['label' => __('Return the container on delete', 'taxmod-manufacturing'), 'for' => '',
+            'control' => ListPage::field(InputKind::Switch, 'taxmod_production_clear_on_delete', self::settings()->clearOnDelete ? '1' : '0'),
+            'hint' => __('When on, «Delete» first cancels the order\'s transfers into the container: the parts go back to the places they came from. The dialog lists them before. Off: whatever lies in the container stays there.', 'taxmod-manufacturing')];
+
         $stock = class_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class) && method_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class, 'url')
             // Nacht-Review 12.12. (fertigung-a 12): through the renderer, which decides the tab (D-1680).
             ? ' ' . OrdersPage::linkTo(\TaxmodStock\WordPress\Admin\SettingsPage::url(), __('To the stock\'s basic settings', 'taxmod-manufacturing'))
@@ -162,7 +167,8 @@ final class SettingsTab
                 $amount((string) ($post['taxmod_production_wage'] ?? '')), $amount((string) ($post['taxmod_production_setup'] ?? '')),
                 $amount((string) ($post['taxmod_production_joint_rate'] ?? '')), $amount((string) ($post['taxmod_production_joint_minimum'] ?? '')),
                 isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null,
-                isset($post['taxmod_production_skip_planning']) ? (string) $post['taxmod_production_skip_planning'] === '1' : self::settings()->skipPlanning)->toArray(), false);
+                isset($post['taxmod_production_skip_planning']) ? (string) $post['taxmod_production_skip_planning'] === '1' : self::settings()->skipPlanning,
+                isset($post['taxmod_production_clear_on_delete']) ? (string) $post['taxmod_production_clear_on_delete'] === '1' : self::settings()->clearOnDelete)->toArray(), false);
         } catch (ManufacturingError $e) {
             $message = $e->reason === 'not_an_amount'
                 /* translators: %s: the setting and the value given */
