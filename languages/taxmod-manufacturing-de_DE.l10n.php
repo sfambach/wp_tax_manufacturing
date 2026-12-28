@@ -693,6 +693,8 @@ return [
         'Unknown action.'                                                                => 'Unbekannte Aktion.',
         'Use again'                                                                      => 'Wieder verwenden',
         'Variant'                                                                        => 'Variante',
+        'Variant (%s)'                                                                   => 'Variante (%s)',
+        'The positions below follow the choice at once; 💾 saves it. Changed in planning only.' => 'Die Positionen unten folgen der Wahl sofort; 💾 speichert sie. Änderbar nur in der Planung.',
         'What was noticed?'                                                              => 'Was ist aufgefallen?',
         'What was reworked? (optional)'                                                  => 'Was wurde nachgearbeitet? (optional)',
         'Whatever is already transferred into the container stays there and counts again at the next staging.' => 'Was schon ins Gebinde umgebucht ist, bleibt dort und zählt bei der nächsten Bereitstellung wieder.',
