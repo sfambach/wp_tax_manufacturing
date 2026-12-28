@@ -285,15 +285,12 @@ final class OrdersPage
             }
 
             try {
-                // Nacht-Review 12.12. (fertigung-a 6): the step the boards give, so an order's link names the menu point of its step.
-                $open = array_values(array_filter($this->service->derived($this->service->orders()), static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
+                $open = $this->openOf($project);
             } catch (ManufacturingError $error) {
                 return $html . '<div class="notice notice-error"><p>' . esc_html($this->message($error)) . '</p></div>';
             }
 
-            $orders = $open === [] ? '<p>—</p>' : '<ul>' . implode('', array_map(fn (BuildOrder $o): string => '<li>' . self::linkTo($this->orderUrl($o), $o->label) . '</li>', $open)) . '</ul>';
-
-            $this->opened = $this->pages()->project($project, $this->createFor($project), $this->revisionList($project), $orders);
+            $this->opened = $this->pages()->project($project, $this->createFor($project), $this->revisionList($project), $this->ordersHtml($open));
 
             return $html;
         }
@@ -2499,41 +2496,139 @@ final class OrdersPage
      */
     private function projectList(array $orders, array $boxes): string
     {
-        $this->projects ??= $this->service->projects();
-        $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
-        $revisions = $this->service->revisionsOfProjects(array_keys($this->projects));
-        $rows      = '';
+        $parts = $this->projectParts($orders, $boxes);
+        $rows  = '';
 
-        foreach (ProjectOverview::rows($this->projects, $boxes) as $row) {
-            $project = $row['project'];
-            $open    = array_filter($orders, static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed());
-            // Stefan 01.12.: one entry per line, and a revision opens in the module's own «Revisionen», not in the model.
-            // Nacht-Review 12.12. (fertigung-a 6/12): an order opens under the menu point of its step; links through the renderer.
-            $orderLinks = implode('<br>', array_map(fn (BuildOrder $o): string => self::linkTo($this->orderUrl($o), $o->label), $open));
-            $revisionLinks = implode('<br>', array_map(fn (array $r): string => self::linkTo($this->url(['tab' => 'revisions', 'revision' => $r['revision']]),
-                $r['board_label'] . ' · ' . $r['revision_label']), $revisions[$project] ?? []));
-            $rows .= ListPage::row('taxmod-mf-projects', (string) $project, [
-                self::linkTo(ProjectPages::projectUrl($project), $row['label']),
-                $row['boxes'] === [] ? '—' : esc_html(implode(', ', $row['boxes'])),
-                esc_html($row['pieces'] === null ? '—' : ListPage::number($row['pieces'], 2)),
-                $revisionLinks === '' ? '—' : $revisionLinks,
-                $orderLinks === '' ? '—' : $orderLinks,
-            ], ListPage::openButton(ProjectPages::projectUrl($project)) . ' ' . (isset($this->boards[$project])
-                ? $this->createAction($project, ProjectOverview::onlyBox($row), true)
-                : ListPage::iconButton(self::ICON_CREATE, self::createWord(), disabled: self::noPlanWord(), primary: true)), '');
+        foreach ($parts['rows'] as $project => $row) {
+            $rows .= ListPage::row('taxmod-mf-projects', (string) $project, [self::linkTo(ProjectPages::projectUrl($project), $row['label']), ...array_values($row['cells'])],
+                ListPage::openButton(ProjectPages::projectUrl($project)) . ' ' . $row['actions'], '');
         }
 
         if ($rows === '') {
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('No projects.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return Table::list([
-            [__('Project', 'taxmod-manufacturing')],
-            [__('Container', 'taxmod-manufacturing')],
-            [__('Content (pieces)', 'taxmod-manufacturing'), '8em'],
-            [__('Revisions', 'taxmod-manufacturing')],
-            [__('Open orders', 'taxmod-manufacturing')],
-        ], $rows);
+        return Table::list([[__('Project', 'taxmod-manufacturing')], ...array_map(static fn (array $c): array => [$c['label'], $c['width']], $parts['columns'])], $rows);
+    }
+
+    /**
+     * Nacht-Review 12.12. (fertigung-a 6): the step the boards give, so an order's link names the menu point of its step.
+     *
+     * @return list<BuildOrder>
+     */
+    private function openOf(int $project): array
+    {
+        return array_values(array_filter($this->service->derived($this->service->orders()), static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
+    }
+
+    /** @param list<BuildOrder> $open */
+    private function ordersHtml(array $open): string
+    {
+        return $open === [] ? '<p>—</p>' : '<ul>' . implode('', array_map(fn (BuildOrder $o): string => '<li>' . self::linkTo($this->orderUrl($o), $o->label) . '</li>', $open)) . '</ul>';
+    }
+
+    private function openOrders(int $project): string
+    {
+        return $this->ordersHtml($this->openOf($project));
+    }
+
+    /**
+     * {@see ProjectPages::PROJECTS_PARTS_FILTER}: what «Projekte» shows of the given projects (all without ids), for the project list
+     * and the project page of the module «Entwicklung»; null when the orders cannot be read.
+     *
+     * @param list<int> $projects
+     * @return array{columns: list<array{key: string, label: string, width: string, number: bool}>, rows: array<int, array{label: string, cells: array<string, string>, texts: array<string, string>, actions: string, build?: string}>, create: string}|null
+     *         only for given ids: `build` «Fertigen» (the dialog of a new order), `jumps` the post and link buttons, `sections`
+     *         revisions, open orders and project boxes — what the manufacturing's own project page showed
+     */
+    public function projectPartsOf(array $projects = []): ?array
+    {
+        if ($this->service->structure()->missing() !== []) {
+            return null;
+        }
+
+        try {
+            $parts = $this->projectParts($this->service->orders(), $this->service->projectBoxes(), $projects);
+        } catch (ManufacturingError) {
+            return null;
+        }
+
+        if ($projects !== []) {
+            // Stefan 28.12.2026 («im Projekt selbst sagen, das möchte ich jetzt fertigen»): on a project's page «Fertigen» in its bar —
+            // the same dialog, the revision chosen in it; without a build plan none.
+            foreach ($parts['rows'] as $project => $row) {
+                $parts['rows'][$project]['build'] = isset($this->boards[$project]) ? $this->createAction($project, 0, false, __('Manufacture', 'taxmod-manufacturing')) : '';
+                // One project page (Stefan 28.12.2026): what the manufacturing's own project page showed goes with it.
+                $parts['rows'][$project]['jumps']    = $this->pages()->jumpsOf($project);
+                $parts['rows'][$project]['sections'] = $this->pages()->sectionsOf($project, $row['label'], $this->revisionList($project), $this->openOrders($project));
+            }
+        }
+
+        return $parts;
+    }
+
+    /**
+     * What this list shows of each project beside its name — its boxes, their content, the revisions, the open orders and the row's
+     * «Neuer Auftrag» («Öffnen» is the list's own) — and the bar's «Neuer Auftrag»; for this list and for the module «Entwicklung»
+     * ({@see self::projectPartsOf()}), so nothing of it is lost there. `texts` are the cells as plain text for search,
+     * filter and order.
+     *
+     * @param list<BuildOrder> $orders
+     * @param array<int, array{project: int, label: string, pieces: ?float}> $boxes
+     * @param list<int> $only these projects alone, or all
+     * @return array{columns: list<array{key: string, label: string, width: string, number: bool}>, rows: array<int, array{label: string, cells: array<string, string>, texts: array<string, string>, actions: string}>, create: string}
+     */
+    private function projectParts(array $orders, array $boxes, array $only = []): array
+    {
+        $this->projects ??= $this->service->projects();
+        $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
+        $revisions = $this->service->revisionsOfProjects($only === [] ? array_keys($this->projects) : array_values(array_intersect($only, array_keys($this->projects))));
+        $rows      = [];
+
+        foreach (ProjectOverview::rows($this->projects, $boxes) as $row) {
+            $project = $row['project'];
+
+            if ($only !== [] && ! in_array($project, $only, true)) {
+                continue;
+            }
+
+            $open    = array_values(array_filter($orders, static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
+            $revs    = $revisions[$project] ?? [];
+            $names   = array_map(static fn (array $r): string => $r['board_label'] . ' · ' . $r['revision_label'], $revs);
+            // Stefan 01.12.: one entry per line, and a revision opens in the module's own «Revisionen», not in the model.
+            // Nacht-Review 12.12. (fertigung-a 6/12): an order opens under the menu point of its step; links through the renderer.
+            $orderLinks    = implode('<br>', array_map(fn (BuildOrder $o): string => self::linkTo($this->orderUrl($o), $o->label), $open));
+            $revisionLinks = implode('<br>', array_map(fn (array $r, string $n): string => self::linkTo($this->url(['tab' => 'revisions', 'revision' => $r['revision']]), $n), $revs, $names));
+            $rows[$project] = [
+                'label'   => $row['label'],
+                'cells'   => [
+                    'boxes'     => $row['boxes'] === [] ? '—' : esc_html(implode(', ', $row['boxes'])),
+                    'pieces'    => esc_html($row['pieces'] === null ? '—' : ListPage::number($row['pieces'], 2)),
+                    'revisions' => $revisionLinks === '' ? '—' : $revisionLinks,
+                    'orders'    => $orderLinks === '' ? '—' : $orderLinks,
+                ],
+                'texts'   => [
+                    'boxes'     => implode(', ', $row['boxes']),
+                    'pieces'    => $row['pieces'] === null ? '' : (string) $row['pieces'],
+                    'revisions' => implode(', ', $names),
+                    'orders'    => implode(', ', array_map(static fn (BuildOrder $o): string => $o->label, $open)),
+                ],
+                'actions' => (isset($this->boards[$project])
+                    ? $this->createAction($project, ProjectOverview::onlyBox($row), true)
+                    : ListPage::iconButton(self::ICON_CREATE, self::createWord(), disabled: self::noPlanWord(), primary: true)),
+            ];
+        }
+
+        return [
+            'columns' => [
+                ['key' => 'boxes', 'label' => __('Container', 'taxmod-manufacturing'), 'width' => '', 'number' => false],
+                ['key' => 'pieces', 'label' => __('Content (pieces)', 'taxmod-manufacturing'), 'width' => '8em', 'number' => true],
+                ['key' => 'revisions', 'label' => __('Revisions', 'taxmod-manufacturing'), 'width' => '', 'number' => false],
+                ['key' => 'orders', 'label' => __('Open orders', 'taxmod-manufacturing'), 'width' => '', 'number' => false],
+            ],
+            'rows'    => $rows,
+            'create'  => $only === [] ? $this->createAction() : '',
+        ];
     }
 
     /**
@@ -2625,7 +2720,7 @@ final class OrdersPage
      * «Neuer Auftrag»; from a project (D-1325) with its project and its only box filled in. On a project row it is the row's
      * main function: a round blue icon with its word as tooltip (D-1683), its dialog named by the project so rows don't share one.
      */
-    private function createAction(int $project = 0, int $box = 0, bool $row = false): string
+    private function createAction(int $project = 0, int $box = 0, bool $row = false, string $opener = ''): string
     {
         $this->projects ??= $this->service->projects();
         $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
@@ -2671,7 +2766,7 @@ final class OrdersPage
 
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()])
-            . ListPage::dialogAction('taxmod-mf-new' . $suffix, self::createWord(), __('Create: manufacturing order', 'taxmod-manufacturing'), $body, 'do', 'create', __('Create', 'taxmod-manufacturing'),
+            . ListPage::dialogAction('taxmod-mf-new' . $suffix . ($opener === '' ? '' : '-build'), $opener === '' ? self::createWord() : $opener, __('Create: manufacturing order', 'taxmod-manufacturing'), $body, 'do', 'create', __('Create', 'taxmod-manufacturing'),
                 icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('New manufacturing order for this project', 'taxmod-manufacturing') : '', primary: $row)
             . '</form>';
     }
