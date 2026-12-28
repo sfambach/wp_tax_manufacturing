@@ -263,4 +263,28 @@ final class StagingTest extends TestCase
         self::assertSame(2.0, Staging::cutDefault(2.0, 3));
         self::assertSame(4.0, Staging::cutDefault(4.0, 0), 'a stock module without «gives» offers the need as before');
     }
+
+    public function testAMissingMaterialWithAStandInReadyIsPossible(): void
+    {
+        $lines = [
+            ['thing' => 34702, 'missing' => 2.0],
+            ['thing' => 34669, 'missing' => 1.0],
+            ['thing' => 24586, 'missing' => 0.0],
+        ];
+        $inStock = [34702 => [60306 => [94672 => 50]], 24586 => [24587 => [1 => 3]]];
+
+        self::assertSame([34702 => true], Staging::standInPossible($lines, [], $inStock), 'nothing for a covered line, nothing without a stand-in');
+        self::assertSame([34669 => true], Staging::standInPossible($lines, [34669 => [66672 => 5]], []), 'a stand-in in the box counts too');
+    }
+
+    public function testRowsWithAStandInStandApartFromTheMissing(): void
+    {
+        $demand = [
+            1 => [['thing' => 34702, 'missing' => 2.0], ['thing' => 34669, 'missing' => 1.0], ['thing' => 24586, 'missing' => 0.0]],
+            2 => [['thing' => 34702, 'missing' => 1.0]],
+        ];
+
+        self::assertSame([1, 2], Staging::missingSplit($demand, [34702 => true]));
+        self::assertSame([3, 0], Staging::missingSplit($demand, []), 'without stand-ins everything stays missing');
+    }
 }
