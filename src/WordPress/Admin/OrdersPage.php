@@ -1373,12 +1373,6 @@ final class OrdersPage
     }
 
     /**
-     * The plans shown while planned: what the chooser sent with `taxmod_chosen` (D-1551, a preview before the 💾), else the
-     * order's own.
-     *
-     * @return list<int>
-     */
-    /**
      * D-1598, Stefan 28.12.2026 («gehört eigentlich in den Kopf … ändern nur in der Planung, im Bau nur angezeigt»): one row
      * «Variante» per board whose revision names variants — a choice while planning, which the positions below follow at once
      * and the 💾 saves; afterwards the variant built, to read.
@@ -1439,6 +1433,12 @@ final class OrdersPage
         return $out;
     }
 
+    /**
+     * The plans shown while planned: what the chooser sent with `taxmod_chosen` (D-1551, a preview before the 💾), else the
+     * order's own.
+     *
+     * @return list<int>
+     */
     private function chosenPlans(BuildOrder $order): array
     {
         $sent = json_decode(wp_unslash((string) ($_GET['taxmod_chosen'] ?? '')), true);
