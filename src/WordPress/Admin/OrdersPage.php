@@ -2811,6 +2811,24 @@ final class OrdersPage
             }
         }
 
+        // D-1598, Stefan 28.12.2026 («müsste beim Projekt, wenn ich das in Planung gebe, … im Dialog abgefragt werden»): a revision
+        // with variants asks which one is built; only the chosen revision's choice is sent (hidden parts are disabled).
+        $named = $this->service->revisionVariants();
+        $own   = array_filter(array_merge([], ...array_values($revs)), static fn (array $r): bool => ($named[$r['revision']]['variants'] ?? []) !== []);
+        $names = $own === [] ? [] : $this->service->variantNames(array_merge(...array_map(static fn (array $r): array => $named[$r['revision']]['variants'], array_values($own))));
+
+        foreach ($own as $r) {
+            $variants = $named[$r['revision']]['variants'];
+            $choices  = [];
+
+            foreach ($variants as $variant) {
+                $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
+            }
+
+            $body .= ListPage::shownBy('revision', (string) $r['revision'], '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Variant', 'taxmod-manufacturing') . '<br>'
+                . ListPage::field(InputKind::Choice, self::variantField((int) $r['revision']), (string) $variants[0], ['choices' => $choices]) . '</div>');
+        }
+
         // Stefan 20.12.: the desired date comes with the order; afterwards only «Planung» changes it.
         if ($this->service->structure()->hasField('order_due')) {
             $body .= '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Desired date', 'taxmod-manufacturing') . '<br>'
@@ -2822,7 +2840,8 @@ final class OrdersPage
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()])
             . ListPage::dialogAction('taxmod-mf-new' . $suffix . ($opener === '' ? '' : '-build'), $opener === '' ? self::createWord() : $opener, __('Create: manufacturing order', 'taxmod-manufacturing'), $body, 'do', 'create', __('Create', 'taxmod-manufacturing'),
-                icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('New manufacturing order for this project', 'taxmod-manufacturing') : '', primary: $row)
+                // Earth page run 28.12.: «Kit (Platine + Teile zum Verkauf)» wrapped in the narrow column.
+                wide: true, icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('New manufacturing order for this project', 'taxmod-manufacturing') : '', primary: $row)
             . '</form>';
     }
 
@@ -2841,6 +2860,12 @@ final class OrdersPage
         return '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Container', 'taxmod-manufacturing') . '<br>'
             . SelectMarkup::of(self::boxField($project), [0 => __('— no container —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false)
             . ($skip ? '<br><span class="description">' . esc_html__('Needed: «Skip planning» is on.', 'taxmod-manufacturing') . '</span>' : '') . '</label>';
+    }
+
+    /** D-1598: the name of a new order's variant field for one revision ({@see createAction()}). */
+    public static function variantField(int $revision): string
+    {
+        return 'variant_' . $revision;
     }
 
     /** The name of a new order's box field for one project ({@see boxChoice()}). */
