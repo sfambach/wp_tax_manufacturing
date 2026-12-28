@@ -6,6 +6,7 @@ use Taxmod\WordPress\Admin\ListPage;
 use Taxmod\Core\Renderer\DecimalText;
 use TaxmodManufacturing\Core\AssemblyPlanFrame;
 use TaxmodManufacturing\Core\Assembly;
+use TaxmodManufacturing\Core\BoardPictures;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
 use TaxmodManufacturing\Core\Variants;
@@ -286,6 +287,32 @@ final class ManufacturingService
         }
 
         return $out;
+    }
+
+    /**
+     * Platinen-Regel (Stefan 2026-12-22): pictures of the empty board hang at the revision AND at its bare board material. For the
+     * Modeller's picture mask: on a revision its bare board, on a bare board its revision, ticked; anything else adds nothing.
+     *
+     * @param list<array{record: int, label: string, checked?: bool}> $also
+     * @return list<array{record: int, label: string, checked?: bool}>
+     */
+    public function pictureAlso(array $also, int $record): array
+    {
+        $partner = BoardPictures::partner($record > 0 ? $this->bareBoards() : [], $record);
+
+        if ($partner === null) {
+            return $also;
+        }
+
+        $other  = $partner['record'];
+        $label  = $this->labelsOf([$other])[$other] ?? '#' . $other;
+        $also[] = ['record' => $other, 'checked' => true, 'label' => $partner['isBoard']
+            /* translators: %s: name of the bare board material */
+            ? sprintf(__('Bare board: %s', 'taxmod-manufacturing'), $label)
+            /* translators: %s: name of the revision */
+            : sprintf(__('Revision: %s', 'taxmod-manufacturing'), $label)];
+
+        return $also;
     }
 
     /**

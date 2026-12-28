@@ -184,6 +184,10 @@ final class Plugin
         // D-1612: the modeller's ▶/⏸ event asks the module whether its clock may run now.
         add_filter('taxmod_stopwatch_allowed', static fn (mixed $given, mixed $record, mixed $field): mixed => (new ManufacturingService())->stopwatchAllowed($given, (int) $record, (int) $field), 10, 3);
 
+        // Platinen-Regel (Stefan 2026-12-22): a picture of the bare board belongs on the revision and on the bare board material —
+        // the Modeller's picture mask offers the other one as a tick (wp-taxonomy-modeler#1015, `taxmod_picture_also`).
+        add_filter('taxmod_picture_also', static fn (mixed $also, mixed $record): array => (new ManufacturingService())->pictureAlso(is_array($also) ? $also : [], (int) $record), 10, 2);
+
         // Stefan 26.12.2026: the module «Entwicklung» shows a project's plans and revisions and links back to the pages here.
         add_filter(Admin\ProjectPages::PROJECT_PARTS_FILTER, static fn (mixed $given, mixed $project): mixed => is_array($given) ? $given : Admin\ProjectPages::partsOf(new ManufacturingService(), (int) $project), 10, 2);
 
