@@ -108,6 +108,9 @@ final class ProjectPages
             'name'      => $name,
             'back'      => $back,
             'backLabel' => $project > 0 ? __('To the project', 'taxmod-manufacturing') : __('To the revisions', 'taxmod-manufacturing'),
+            // Stefan 2026-12-28 «Kopf fehlt»: the head every record page has (2026-12-18) — without pictures of its own, the board's
+            // and then the project's stand in (his choice: the pictures of what it refers to).
+            'head'      => ['record' => $revision, 'pictures' => array_values(array_filter([$board, $project]))],
             'bar'       => $form === '' ? Bar::buttons($groups) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
         ];
@@ -128,6 +131,8 @@ final class ProjectPages
             'name'      => $name,
             'back'      => $this->orders->url(['tab' => 'boxes']),
             'backLabel' => __('To the projects', 'taxmod-manufacturing'),
+            // Stefan 2026-12-28 «Kopf fehlt»: the project's head; without pictures of its own, its revisions' stand in.
+            'head'      => ['record' => $project, 'pictures' => array_values(array_unique(array_column($this->service->revisionsOfProjects([$project])[$project] ?? [], 'revision')))],
             'bar'       => $form === '' ? Bar::buttons(array_values(array_filter([[$createAction], $jumps]))) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
             'sections'  => [
