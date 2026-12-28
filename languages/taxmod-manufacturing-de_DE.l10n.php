@@ -363,6 +363,8 @@ return [
         'Minimum consumables'                                                            => 'Mindestverbrauch',
         'Missing'                                                                        => 'Fehlt',
         'missing %s'                                                                     => 'fehlt %s',
+        'missing %s · replacement possible'                                              => 'fehlt %s · Ersatz möglich',
+        '%d with replacement possible'                                                   => '%d mit Ersatz möglich' . "\0" . '%d mit Ersatz möglich',
         'missing %s pins'                                                                => 'fehlt %s Pins',
         'Missing items created as demand in purchasing.'                                 => 'Fehlendes als Bedarf im Einkauf angelegt.',
         'Missing parts'                                                                  => 'Fehlteile',

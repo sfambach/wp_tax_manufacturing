@@ -577,7 +577,10 @@ final class OrdersPage
         // Stefan 13.12. «Wenn ich was umändern müsste, … zum Schritt zurückführen»: in «Bau» no staging any more — changes go
         // back through «← In Bereitstellung» (D-1611); where the parts lie shows the fitting's column «Lagerort».
         $picking  = $order->step === 'order_staging' || ($order->step === 'order_planned' && ! $staging);
-        $picks    = $picking ? (new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()))->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order), self::take()) : '';
+        $stagingSection = $picking ? new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()) : null;
+        $picks    = $stagingSection?->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order), self::take()) ?? '';
+        // Prüftor 28.12. (87247 SW1/SW2): a row with a stand-in ready does not count as missing in the head; it is named apart.
+        [$missingHead, $possible] = Staging::missingSplit($demand, $stagingSection?->standInPossible() ?? []);
 
         // Live 20.12. (Auftrag 138338, «Planung überspringen»): in «Bereitstellung» without a box the list stayed away without a word.
         if ($picks === '' && $order->step === 'order_staging' && $order->box === null) {
@@ -689,7 +692,7 @@ final class OrdersPage
             // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
             'status'    => StatusBar::status($steps, self::shownStep($order, $counts)),
             'bar'       => Bar::buttons([$back, $actions, $forward === '' ? '' : '<span class="taxmod-record-forward">' . $forward . '</span>']),
-            'details'   => $this->headForm($order, $labels, $missing, $demand),
+            'details'   => $this->headForm($order, $labels, $missingHead, $demand, $possible),
             'sections'  => $sections,
         ];
 
@@ -1197,7 +1200,7 @@ final class OrdersPage
      * @param array<int, string> $labels
      * @param array<int, list<array{boards: int, position: int, unused: bool}>> $demand assembly → rows, from Demand::of
      */
-    private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = []): string
+    private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = [], int $possible = 0): string
     {
         $planned  = $order->step === 'order_planned';
         $id       = 'taxmod-mf-head-' . $order->id;
@@ -1278,7 +1281,9 @@ final class OrdersPage
             // N19c with N10 (2.0, provisional): where the order is worked on — a place with the function «Arbeitsplatz».
             ...$this->workplaceRow($order, $id),
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
-            ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
+            ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)
+                // Prüftor 28.12.: the rows a stand-in could fill stand beside the count, not in it.
+                . ($order->box === null || $possible === 0 ? '' : ' <span class="taxmod-mf-status taxmod-mf-status-maybe">' . esc_html(sprintf(_n('%d with replacement possible', '%d with replacement possible', $possible, 'taxmod-manufacturing'), $possible)) . '</span>')]]),
         ];
 
         // Stefan 19.12.: what the stock booked and what was transferred stand in the tab «Log»; Stefan 26.12.: scrap and later
