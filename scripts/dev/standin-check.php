@@ -107,14 +107,16 @@ $pruefe(($before[$built->assemblies[0]->id][0]['missing'] ?? 0.0) === 1.0, 'with
 
 // Prüftor 28.12. (Earth 20261228-194913-s3): the row says yellow «fehlt 1 · Ersatz möglich» and the head does not count it
 // as missing while the stand-in lies ready; green only once it is assigned.
-// The seeded catalog node has no key fields, so the stand-in is named on the position as its alternative (D-1737).
+// The seeded catalog node has no key fields, so the model finds no stand-in by key values; the section is told the stand-in
+// as the position's alternative (D-1737) only for its offer. The demand stays the position's own, as a same-node stand-in
+// found by key values leaves it.
 $staging = static function (ManufacturingService $service, int $order, int $revision, int $alt): array {
     $built   = $service->order($order);
     $plain   = $service->partsLists([$revision]);
-    $plain[$revision][0]['alternatives'] = [$alt];
     $share   = $service->presentIn($built->box);
     $held    = $service->reservationRows($order);
     $demand  = Demand::of($built->assemblies, $service->assignedLists($built, $plain, $service->assignments([$order])[$order] ?? []), $built->count, Staging::available($share, $held, $built->box));
+    $plain[$revision][0]['alternatives'] = [$alt];
     $section = new StagingSection($service, 'taxmod_mf_nonce', 'taxmod_mf_action', 'staging');
     $html    = $section->render($built, $demand, $plain, $share, $held, $service->labelsOf([$revision]));
 
