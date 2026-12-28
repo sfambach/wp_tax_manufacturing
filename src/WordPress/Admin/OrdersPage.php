@@ -54,7 +54,49 @@ final class OrdersPage
         'order_done'     => self::SLUG . '-fertiggestellt',
         'order_failed'   => self::SLUG . '-fehlgeschlagen',
         'cancelled'      => self::SLUG . '-abgebrochen',
+        // Stefan 28.12.2026: the heads of the menu's groups — «Fertigung» shows every order, «Endkontrolle» test and rework,
+        // «Abgeschlossen» the three ends; the points below them show only their own state.
+        'all'            => self::SLUG . '-alle',
+        'final_check'    => self::SLUG . '-endkontrolle',
+        'order_rework'   => self::SLUG . '-nacharbeit',
+        'ended'          => self::SLUG . '-abgeschlossen',
     ];
+
+    /** Stefan 28.12.2026: the menu's groups under «Entwicklung & Fertigung»; a group's head view opens when its name is clicked. */
+    public const DEVELOPMENT = 'development';
+
+    public const PRODUCTION = 'production';
+
+    /** @return array<string, list<string>> view → the groups above its menu point */
+    public static function menuPaths(): array
+    {
+        $development = __('Development', 'taxmod-manufacturing');
+        $production  = __('Manufacturing', 'taxmod-manufacturing');
+        $check       = [$production, __('Final check', 'taxmod-manufacturing')];
+        $ended       = [$production, __('Completed', 'taxmod-manufacturing')];
+
+        return [
+            'boxes'          => [$development],
+            'revisions'      => [$development],
+            'all'            => [$production],
+            'order_planned'  => [$production],
+            'order_staging'  => [$production],
+            'order_building' => [$production],
+            'final_check'    => $check,
+            'order_test'     => $check,
+            'order_rework'   => $check,
+            'ended'          => $ended,
+            'order_done'     => $ended,
+            'order_failed'   => $ended,
+            'cancelled'      => $ended,
+        ];
+    }
+
+    /** The views that open a group of the menu instead of standing in it. */
+    public const HEADS = ['all', 'final_check', 'ended'];
+
+    /** The view each status shows in when it is opened alone; {@see self::inTab()} says which orders a view holds. */
+    public const GROUPS = ['final_check' => ['order_test', 'order_rework'], 'ended' => ['order_done', 'order_failed', 'cancelled']];
 
     /** @return array<string, string> view → its name, the same for the menu point and the arrow */
     public static function viewLabels(): array
@@ -67,16 +109,19 @@ final class OrdersPage
             'order_staging'  => __('In staging', 'taxmod-manufacturing'),
             'order_building' => __('In build', 'taxmod-manufacturing'),
             'order_test'     => __('In test', 'taxmod-manufacturing'),
-            // Prüftor 20.11. (3b): the orders with a board in «Nacharbeit» — a view stacked under «In Test», no status, no menu point.
+            // Prüftor 20.11. (3b): the orders with a board in «Nacharbeit» — no status of its own; since 28.12. a menu point under «Endkontrolle».
             'order_rework'   => __('Rework', 'taxmod-manufacturing'),
             'order_done'     => __('Done', 'taxmod-manufacturing'),
             'order_failed'   => __('Failed', 'taxmod-manufacturing'),
             'cancelled'      => __('Cancelled', 'taxmod-manufacturing'),
+            'all'            => __('Manufacturing', 'taxmod-manufacturing'),
+            'final_check'    => __('Final check', 'taxmod-manufacturing'),
+            'ended'          => __('Completed', 'taxmod-manufacturing'),
         ];
     }
 
     /** Every view the list knows; «open», «done» and «all» stay for old links. */
-    public const TABS = ['boxes', 'revisions', 'open', 'done', 'cancelled', 'all', 'order_planned', 'order_staging', 'order_building', 'order_test', 'order_rework', 'order_done', 'order_failed'];
+    public const TABS = ['boxes', 'revisions', 'open', 'done', 'cancelled', 'all', 'final_check', 'ended', 'order_planned', 'order_staging', 'order_building', 'order_test', 'order_rework', 'order_done', 'order_failed'];
 
     public const ACTION = 'taxmod_manufacturing';
 
@@ -217,7 +262,7 @@ final class OrdersPage
         // D-1373, D-1186: the page stands in the modeller's template, not in a frame of its own.
         // Live-Check 38: «Projekte» and «Revisionen» are no list of orders and carry their own name; an order's page stays «Aufträge».
         $view  = absint($_GET['auftrag'] ?? 0) === 0 ? $this->tab() : '';
-        $title = in_array($view, ['boxes', 'revisions'], true) ? self::viewLabels()[$view] : __('Orders', 'taxmod-manufacturing');
+        $title = in_array($view, ['boxes', 'revisions', 'final_check', 'ended'], true) ? self::viewLabels()[$view] : __('Orders', 'taxmod-manufacturing');
 
         $content = $this->content();
 
@@ -317,8 +362,8 @@ final class OrdersPage
         $boxes = $this->service->projectBoxes();
         $this->projects ??= $this->service->projects();
         $name  = self::viewLabels();
+        // Stefan 28.12.2026 «dass Projekte vorne wegfällt»: projects and revisions stand under «Entwicklung», the bar starts at «Planung».
         $steps = array_values(array_filter([
-            ['boxes', $name['boxes'], count($this->projects)],
             ['order_planned', $name['order_planned'], $in('order_planned')],
             $this->service->structure()->hasValue('order_staging') ? ['order_staging', $name['order_staging'], $in('order_staging')] : null,
             ['order_building', $name['order_building'], $in('order_building')],
@@ -336,7 +381,7 @@ final class OrdersPage
         $shown = array_values(array_filter($orders, fn (BuildOrder $o): bool => $this->inTab($o, $tab)));
 
         // D-1526 (his word 20.11. 18:21 «eine Toolbar»): the bar, then the one row — bulk actions, «Neuer Auftrag», the count.
-        $this->processBar = StatusBar::process($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('All', 'taxmod-manufacturing'), count($orders)]);
+        $this->processBar = $tab === 'boxes' ? '' : StatusBar::process($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('All', 'taxmod-manufacturing'), count($orders)]);
         $html .= $this->chooseBoards();
 
         // Nacht-Review 12.12., A15: «Projekte» lists projects — the bar counts them («113 Projekte», not «4 Aufträge») and offers
@@ -349,7 +394,7 @@ final class OrdersPage
         $html .= Bar::bulk(self::FORM, self::NONCE, $this->bulkChoices($tab),
             sprintf(_n('%d order', '%d orders', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
             // Live check 21.11. C3: the rows no longer open (Stefan 21.11. 10:32 «aufklappen weg»), so «Expand all» went with them (D-1183).
-            false, match ($tab) { 'order_building' => $this->fitFinishBulk(), 'order_test', 'order_rework' => $this->finishAllBulk(), default => [] })
+            false, match ($tab) { 'order_building' => $this->fitFinishBulk(), 'order_test', 'order_rework', 'final_check' => $this->finishAllBulk(), default => [] })
             // Nacht-Review 12.12. (fertigung-a 4): the bulk form names its list, so the act comes back to it, not to «Projekte».
             . $this->hidden(['tab' => $tab], self::FORM);
 
@@ -1702,7 +1747,7 @@ final class OrdersPage
     /** Stefan 30.11. 20:31 «die Spalte fehlende Position, die ja eigentlich keine Bedeutung bei fertig hat»: not in the ended tabs. */
     private function endTab(): bool
     {
-        return in_array($this->tab(), ['done', 'order_done', 'order_failed', 'cancelled'], true);
+        return in_array($this->tab(), ['done', 'ended', 'order_done', 'order_failed', 'cancelled'], true);
     }
 
     /**
@@ -1794,7 +1839,8 @@ final class OrdersPage
             'order_staging' => [...$toPlan, self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
             'order_building' => [self::BULK_BACK => ['← ' . $name[$this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned'], $right,
                 __('The orders go one step back; reservations and container stay. Orders already fitted stay and are named.', 'taxmod-manufacturing')]],
-            'order_test' => $toBuild,
+            // Stefan 28.12.2026: the groups' heads offer what fits their states; each step names the orders it leaves.
+            'order_test', 'final_check' => $toBuild,
             // Nacht-Review 12.12. (fertigung-b 3): «Nacharbeit» shows orders in «Test» — «Fertigstellen →» comes as the bar's
             // dialog; «Wieder aufnehmen» and «Löschen» never apply there, and «← Zurück in Bau» never goes with a piece in rework.
             // Stefan 19.12. «grau, mit dem Hinweis, welcher Status-Rücksprung nötig ist»: the way back stands greyed with its step
@@ -1806,6 +1852,8 @@ final class OrdersPage
                 __('The orders\' finished pieces go back to «Test», untested.', 'taxmod-manufacturing')]] : [],
             'cancelled' => [...$cancel, ...$reopen],
             'order_failed' => $reopen,
+            'ended' => [...($this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => ['← ' . __('Back to test', 'taxmod-manufacturing'), $right,
+                __('The orders\' finished pieces go back to «Test», untested.', 'taxmod-manufacturing')]] : []), ...$reopen],
             default => [...$cancel, ...$reopen],
         };
     }
@@ -3214,8 +3262,12 @@ final class OrdersPage
         return match ($tab) {
             'done', 'order_done' => $order->step === 'order_done',
             'cancelled'          => $order->step === 'order_cancelled',
-            'order_planned', 'order_staging', 'order_building', 'order_test', 'order_failed' => $order->step === $tab,
+            'order_planned', 'order_staging', 'order_building', 'order_failed' => $order->step === $tab,
+            // Stefan 28.12.2026: «Test» and «Nacharbeit» each show only their own orders, «Endkontrolle» both.
+            'order_test'         => $order->step === 'order_test' && ! $this->service->inRework($order->id),
             'order_rework'       => $order->step === 'order_test' && $this->service->inRework($order->id),
+            'final_check'        => $order->step === 'order_test',
+            'ended'              => in_array($order->step, ['order_done', 'order_failed', 'order_cancelled'], true),
             'all'                => true,
             default     => ! $order->isClosed(),
         };
@@ -3259,9 +3311,6 @@ final class OrdersPage
         if (isset(self::VIEWS[$view])) {
             $args['module'] = self::VIEWS[$view];
             unset($args['tab']);
-        } elseif ($view === 'order_rework') {
-            // Nacht-Review 12.12. (fertigung-a 6): «Nacharbeit» is a view of «In Test», so that menu point is marked, not «Projekte».
-            $args['module'] = self::VIEWS['order_test'];
         }
 
         // The arguments win: a view names its own menu point's slug.
