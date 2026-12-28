@@ -107,9 +107,11 @@ $pruefe(($before[$built->assemblies[0]->id][0]['missing'] ?? 0.0) === 1.0, 'with
 
 // Prüftor 28.12. (Earth 20261228-194913-s3): the row says yellow «fehlt 1 · Ersatz möglich» and the head does not count it
 // as missing while the stand-in lies ready; green only once it is assigned.
-$staging = static function (ManufacturingService $service, int $order, int $revision): array {
+// The seeded catalog node has no key fields, so the stand-in is named on the position as its alternative (D-1737).
+$staging = static function (ManufacturingService $service, int $order, int $revision, int $alt): array {
     $built   = $service->order($order);
     $plain   = $service->partsLists([$revision]);
+    $plain[$revision][0]['alternatives'] = [$alt];
     $share   = $service->presentIn($built->box);
     $held    = $service->reservationRows($order);
     $demand  = Demand::of($built->assemblies, $service->assignedLists($built, $plain, $service->assignments([$order])[$order] ?? []), $built->count, Staging::available($share, $held, $built->box));
@@ -118,7 +120,7 @@ $staging = static function (ManufacturingService $service, int $order, int $revi
 
     return [$html, $section->standInPossible(), Staging::missingSplit($demand, $section->standInPossible())];
 };
-[$html, $possible, $split] = $staging($service, $order, $revision);
+[$html, $possible, $split] = $staging($service, $order, $revision, $alt);
 $pruefe(isset($possible[$orig]), 'the original with its stand-in in the box counts as «Ersatz möglich»');
 $pruefe(str_contains($html, 'taxmod-mf-status-maybe'), 'the row is yellow «fehlt · Ersatz möglich»');
 $pruefe($split === [0, 1], 'the head counts it apart: 0 missing, 1 with replacement possible');
@@ -135,7 +137,7 @@ $pruefe(($row['thing'] ?? 0) === $orig, 'the original stays the position\'s own 
 $pruefe(($row['missing'] ?? 1.0) === 0.0, 'E43: original in the box + stand-in assigned cover the position, nothing missing');
 $pruefe(($row['mixed'] ?? []) === [$alt => 1.0], 'the stand-in is mixed in with its one piece');
 
-[$html, $possible, $split] = $staging($service, $order, $revision);
+[$html, $possible, $split] = $staging($service, $order, $revision, $alt);
 $pruefe($possible === [] && ! str_contains($html, 'taxmod-mf-status-maybe'), 'assigned: no longer yellow');
 $pruefe($split === [0, 0], 'assigned: nothing missing, nothing «Ersatz möglich»');
 
