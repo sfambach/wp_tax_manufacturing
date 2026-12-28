@@ -95,8 +95,9 @@ final class Plugin
                     continue;
                 }
 
-                // The area head «Fertigung» opens the first point instead of an overview of tiles (stock 0.64.78; an older stock ignores it).
-                $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'boxes', 'render' => static fn (): string => (new OrdersPage())->render()];
+                // The area head «Fertigung» opens a point instead of an overview of tiles (stock 0.64.78; an older stock ignores it).
+                // Stefan 28.12.2026: «dann möchte ich in der Bereitstellung landen» — the default; Prozesse › Fertigung › Startseite changes it.
+                $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'order_staging', 'render' => static fn (): string => (new OrdersPage())->render()];
             }
 
             return Admin\FittingSequencePage::logisticsPage(Admin\MadeMaterialPage::logisticsPage(Admin\BareBoardPage::logisticsPage($pages)));

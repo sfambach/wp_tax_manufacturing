@@ -3050,7 +3050,7 @@ final class OrdersPage
             'cut_not_reserved'         => sprintf(/* translators: %s: why the stock refused */ __('Cut to length; the pieces lie in the container, the stock refused the reservation for the position: %s', 'taxmod-manufacturing'), $error->detail),
             'assemblies_not_done'      => __('The order can only be completed once all pieces are done.', 'taxmod-manufacturing'),
             'position_not_on_revision' => __('Only optional positions of the parts list can be left out.', 'taxmod-manufacturing'),
-            'no_production_inbound'    => __('No place for «Production goods in» is set in the stock. Please choose one under Stock › Basic settings; then «Passed» works.', 'taxmod-manufacturing'),
+            'no_production_inbound'    => __('No place for «Production goods in» is set in the stock. Please choose one under Settings › Processes › Manufacturing; then «Passed» works.', 'taxmod-manufacturing'),
             'boards_fixed'             => __('Build plans can only be changed while the order is in planning.', 'taxmod-manufacturing'),
             'head_fixed'               => __('A completed order keeps its number of pieces.', 'taxmod-manufacturing'),
             'foreign_variant'          => __('This variant does not belong to the board\'s build plan.', 'taxmod-manufacturing'),
