@@ -184,6 +184,17 @@ final class OrdersPage
     public const BULK_UNUSE = 'taxmod_manufacturing_unuse';
     /** Planning: per board the positions left out, as the ticks say — only so the head's 💾 sees the change (Stefan 28.12.2026). */
     public const LEFT_OUT = 'left_out';
+    /**
+     * Stefan 28.12.2026 (147524): the order's step forms (on, back, finish, delete …) replace the page; the modeller's save-state.js
+     * asks «Speichern und weiter / Ohne Speichern weiter / Abbrechen» first when the head holds unsaved changes (F62, ControlMarkup::LEAVES).
+     */
+    public const LEAVES = 'data-taxmod-leaves';
+
+    /** The mark of a step form, only where the modeller asks on it (Plugin::LEAVES_MODELLER); older ones go on as before. */
+    private static function leaves(): string
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, \TaxmodManufacturing\WordPress\Plugin::LEAVES_MODELLER, '>=') ? self::LEAVES : '';
+    }
 
     public const BULK_USE = 'taxmod_manufacturing_use';
 
@@ -732,7 +743,8 @@ final class OrdersPage
                 ],
                 'pictures' => [...array_values(array_unique(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies))), $order->project],
             ],
-            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+            // Stefan 28.12.2026 (147524): a status step with the head's changes unsaved asks first (F62 of the modeller).
+            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '" ' . self::leaves() . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail', 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))]) . '</form>',
             // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
             'status'    => StatusBar::status($steps, self::shownStep($order, $counts)),
@@ -2394,7 +2406,7 @@ final class OrdersPage
             // Nacht-Review 12.12., A7 (D-1701): the way back of a booking is its own step, not the change number.
             . '<div class="description">' . esc_html__('Books the consumption from the container and puts the pieces untested on «Test». If something is missing in the container, nothing happens and the reason is named. Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing') . '</div>';
 
-        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline" ' . self::leaves() . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => ''])
             . ListPage::dialogAction('taxmod-mf-fitfinish-' . $order->id, __('In test', 'taxmod-manufacturing') . ' →', sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), __('Fit everything and to test', 'taxmod-manufacturing'), $order->label),
                 $body, 'do', 'fit_finish', __('Fit and complete', 'taxmod-manufacturing'), '', self::ICON_FORWARD,
@@ -2495,7 +2507,7 @@ final class OrdersPage
             . $this->systemsLines($categories, $labels)
             . '<div class="description">' . esc_html__('Books the consumption of their parts from the container and puts the pieces untested on the place «Test». Fewer than all: the rest stays in build, container and reservations stay. All: the order goes into «Test». Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing') . '</div>';
 
-        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline" ' . self::leaves() . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail'])
             . ListPage::dialogAction('taxmod-mf-finish-' . $order->id, $label, sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $order->kit ? __('Complete kits', 'taxmod-manufacturing') : __('Complete manufacturing', 'taxmod-manufacturing'), $order->label), $body, 'do', 'finish', __('Complete', 'taxmod-manufacturing'),
                 tooltip: __('Book consumption and put the fully fitted pieces on «Test».', 'taxmod-manufacturing'))
@@ -3085,7 +3097,7 @@ final class OrdersPage
         // Nacht-Review 12.12. (fertigung-a 27): the confirm button says the action, without the opener's arrow or ellipsis.
         $submit = $submit !== '' ? $submit : trim(str_replace(['←', '→', '…'], '', $opener));
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline" ' . self::leaves() . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => absint($_GET['auftrag'] ?? 0) === $order->id ? 'detail' : ''])
             // D-1436: the title is the verb, and the order it acts on.
             . ListPage::dialogAction('taxmod-mf-' . $do . '-' . $order->id, $opener, sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $title, $order->label), '<p>' . $body . '</p>' . $fields, 'do', $do,
