@@ -604,7 +604,7 @@ final class OrdersPage
         if ($order->step === 'order_planned') {
             // D-1551: the positions follow the plans chosen in the head, fetched anew on `taxmod:chosen`, saved by its 💾.
             $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => '<div id="taxmod-mf-positions-' . esc_attr((string) $order->id)
-                . '" data-taxmod-follows="' . esc_attr(implode(' ', [...self::planNames(count($this->chosenPlans($order)) + 1), ...array_map(static fn (Assembly $a): string => 'variant[' . $a->id . ']', $order->assemblies)])) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
+                . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1)) . ' ' . implode(' ', array_map(static fn (Assembly $a): string => 'variant[' . $a->id . ']', $order->assemblies))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
         } elseif ($options !== '') {
             $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => $options, 'slug' => 'options'];
         }
