@@ -10,7 +10,7 @@ use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\ProductionSettings;
 
 /**
- * The module's tab «Produktion» on Taxonomy Modeller › Configuration (D-1305, D-945): the deadline of a build for a
+ * The module's tab «Fertigung» (Einstellungen › Prozesse, Stefan 28.12.2026; before «Produktion») on Taxonomy Modeller › Configuration (D-1305, D-945): the deadline of a build for a
  * customer per sales channel. The places WE-PROD and «Test» stay in the stock's settings (D-1342), linked, not doubled.
  *
  * The modeller draws the tab, checks capability and nonce, and calls {@see save()}.
@@ -33,7 +33,9 @@ final class SettingsTab
         $tab = new self();
 
         return $tabs + [self::SLUG => [
-            'title'   => __('Production', 'taxmod-manufacturing'),
+            // Stefan 28.12.2026: «Fertigung» and not «Produktion»; the page stands under Einstellungen › Prozesse.
+            'title'   => __('Manufacturing', 'taxmod-manufacturing'),
+            'process' => 'production',
             'render'  => $tab->render(...),
             'save'    => $tab->save(...),
             'version' => defined('TAXMOD_MANUFACTURING_VERSION') ? (string) TAXMOD_MANUFACTURING_VERSION : '',
@@ -134,14 +136,52 @@ final class SettingsTab
             'control' => ListPage::field(InputKind::Switch, 'taxmod_production_clear_on_delete', self::settings()->clearOnDelete ? '1' : '0'),
             'hint' => __('When on, «Delete» first cancels the order\'s transfers into the container: the parts go back to the places they came from. The dialog lists them before. Off: whatever lies in the container stays there.', 'taxmod-manufacturing')];
 
+        // Stefan 28.12.2026: with the stock's process pages the goods-in place stands on this page (a line of the stock) and the
+        // test place on Prozesse › Wareneingang ({@see testPlaceLine()}, the last line); an older stock keeps both on its basic settings.
+        if (self::processPages()) {
+            // D-1521: a settings page in three columns, like the lines the stock adds below (Prüftor 28.12.: one look per page).
+            return $html . ListPage::settings($rows);
+        }
+
         $stock = class_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class) && method_exists(\TaxmodStock\WordPress\Admin\SettingsPage::class, 'url')
             // Nacht-Review 12.12. (fertigung-a 12): through the renderer, which decides the tab (D-1680).
             ? ' ' . OrdersPage::linkTo(\TaxmodStock\WordPress\Admin\SettingsPage::url(), __('To the stock\'s basic settings', 'taxmod-manufacturing'))
             : '';
 
-        // G24 (Stefan 21.12.): no own heading — the tab «Production» names it already.
-        return $html . ListPage::form($rows)
+        // G24 (Stefan 21.12.): no own heading — the tab «Fertigung» names it already.
+        return $html . ListPage::settings($rows)
             . '<p>' . esc_html__('You set the places «Production goods in» and «Test» in the stock.', 'taxmod-manufacturing') . $stock . '</p>';
+    }
+
+    /**
+     * Prüftor 28.12.2026: the pointer to the place «Test» stands under every line of the page, also under the lines the stock
+     * adds — so it is a line of its own, added last ({@see \Taxmod\WordPress\Admin\SettingsScreen::TAB_LINES_FILTER}).
+     * Nothing to save: the place is set on Prozesse › Wareneingang.
+     *
+     * @param mixed $lines
+     * @return array<int, mixed>
+     */
+    public static function testPlaceLine(mixed $lines, string $tab = ''): array
+    {
+        $lines = is_array($lines) ? $lines : [];
+
+        if ($tab !== self::SLUG || ! self::processPages()) {
+            return $lines;
+        }
+
+        $lines[] = ['label' => __('Place «Test»', 'taxmod-manufacturing'),
+            'control' => OrdersPage::linkTo(\Taxmod\WordPress\Admin\SettingsScreen::tabUrl('inbound'), __('To goods in', 'taxmod-manufacturing')),
+            'hint' => __('The place «Test» is set under Processes › Goods in.', 'taxmod-manufacturing'),
+            'save' => static function (array $post): void {
+            }];
+
+        return $lines;
+    }
+
+    /** Whether the stock draws Einstellungen › Prozesse. */
+    private static function processPages(): bool
+    {
+        return class_exists(\TaxmodStock\WordPress\Admin\ProcessSettings::class) && \TaxmodStock\WordPress\Admin\ProcessSettings::active();
     }
 
     /** @param array<string, mixed> $post already unslashed by the modeller */

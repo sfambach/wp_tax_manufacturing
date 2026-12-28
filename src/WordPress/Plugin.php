@@ -41,7 +41,7 @@ final class Plugin
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    public const MIN_MODELLER = '1.9.11'; // D-1860: taxmod_picture_also (picture mask, wp-taxonomy-modeler#1015). Before: Logistik 1.9.0 (2.0): every logistics module needs Modeller 1.9.0. Before: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections since 0.2.438 (wp-taxonomy-modeler#892). ListPage::dialogOpener since 0.2.437 (#889). TimeEntries::follow + info per entry since 0.2.414 (#832). ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
+    public const MIN_MODELLER = '1.9.11'; // a tab's `process` and SettingsScreen::TAB_LINES_FILTER (Einstellungen › Prozesse, D-1861); D-1860: taxmod_picture_also (picture mask, wp-taxonomy-modeler#1015). Before 1.9.0: Logistik 1.9.0 (2.0): every logistics module needs Modeller 1.9.0. Before: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections since 0.2.438 (wp-taxonomy-modeler#892). ListPage::dialogOpener since 0.2.437 (#889). TimeEntries::follow + info per entry since 0.2.414 (#832). ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
@@ -84,6 +84,8 @@ final class Plugin
         add_action('rest_api_init', [$this, 'registerSettings']);
         // D-1305: the tab «Produktion» on Taxonomy Modeller › Configuration.
         add_filter('taxmod_config_tabs', [SettingsTab::class, 'register']);
+        // Prüftor 28.12.2026: the pointer to the place «Test» after the stock's lines (priority 10), so it ends the page.
+        add_filter('taxmod_config_tab_lines', [SettingsTab::class, 'testPlaceLine'], 20, 2);
         // Stefan 06.12.2026: what the flat consumables cover, for the offer text of the sale (placeholder {verbrauch_inhalt}).
         add_filter(self::CONSUMABLES, static fn (mixed $given): array => ['contents' => SettingsTab::settings()->consumables, 'rate' => SettingsTab::settings()->jointRate, 'minimum' => SettingsTab::settings()->jointMinimum]);
         // D-1085: a module's page opens inside the logistics frame; the stock module draws the navigation.
