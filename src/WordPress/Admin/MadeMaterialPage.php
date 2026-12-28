@@ -35,23 +35,28 @@ final class MadeMaterialPage
     public static function actions(int $revision): array
     {
         $service = new ManufacturingService();
+        $create  = current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE) && $service->canReceive();
+        $actions = [];
 
-        if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE) || ! $service->canReceive()) {
-            return [];
-        }
+        // Stefan 28.12. «wenn es noch kein Material gibt, Erzeugen, sonst Öffnen» — one button per kind, as with the board material.
+        foreach ([false, true] as $kit) {
+            if ($kit && ! $service->canKit()) {
+                continue;
+            }
 
-        $actions = [[
-            'label' => self::title(false),
-            'url'   => self::pageUrl($revision, false),
-            'title' => __('Creates the fitted board as material, referring to this revision — without stock', 'taxmod-manufacturing'),
-        ]];
+            $have = $service->existingMaterial($revision, $kit);
+            $open = $have === null ? null : $service->materialUrl($have);
 
-        if ($service->canKit()) {
-            $actions[] = [
-                'label' => self::title(true),
-                'url'   => self::pageUrl($revision, true),
-                'title' => __('Creates the kit as material, referring to this revision — without stock', 'taxmod-manufacturing'),
-            ];
+            if ($open !== null) {
+                $actions[] = ['label' => $kit ? __('Open kit material', 'taxmod-manufacturing') : __('Open finished material', 'taxmod-manufacturing'), 'url' => $open];
+            } elseif ($have === null && $create) {
+                $actions[] = [
+                    'label' => self::title($kit),
+                    'url'   => self::pageUrl($revision, $kit),
+                    'title' => $kit ? __('Creates the kit as material, referring to this revision — without stock', 'taxmod-manufacturing')
+                        : __('Creates the fitted board as material, referring to this revision — without stock', 'taxmod-manufacturing'),
+                ];
+            }
         }
 
         return $actions;

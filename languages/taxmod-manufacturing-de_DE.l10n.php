@@ -429,6 +429,8 @@ return [
         'Open board'                                                                     => 'Platine öffnen',
         'Open board material'                                                            => 'Platinenmaterial öffnen',
         'Open material'                                                                  => 'Material öffnen',
+        'Open finished material'                                                         => 'Fertigmaterial öffnen',
+        'Open kit material'                                                              => 'Kit-Material öffnen',
         'Open new material'                                                              => 'Neues Material öffnen',
         'Open order'                                                                     => 'Auftrag öffnen',
         'Open orders'                                                                    => 'Offene Aufträge',
