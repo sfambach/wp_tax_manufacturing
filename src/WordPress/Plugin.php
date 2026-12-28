@@ -41,7 +41,7 @@ final class Plugin
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
      * A plain string — read before the modeller is loaded, it must name none of its classes (outage of 26.11.2026).
      */
-    public const MIN_MODELLER = '1.9.0'; // Logistik 1.9.0 (2.0): every logistics module needs Modeller 1.9.0. Before: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections since 0.2.438 (wp-taxonomy-modeler#892). ListPage::dialogOpener since 0.2.437 (#889). TimeEntries::follow + info per entry since 0.2.414 (#832). ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
+    public const MIN_MODELLER = '1.9.11'; // D-1860: taxmod_picture_also (picture mask, wp-taxonomy-modeler#1015). Before: Logistik 1.9.0 (2.0): every logistics module needs Modeller 1.9.0. Before: ListPage::reportDialog (error log of a bulk action, Modeller #936). Before: Logistik 1.0: every logistics module needs Modeller 1.0. Before: Screen::list sections since 0.2.438 (wp-taxonomy-modeler#892). ListPage::dialogOpener since 0.2.437 (#889). TimeEntries::follow + info per entry since 0.2.414 (#832). ListPage::dialogAction(primary:) since 0.2.348 (#203). D-1675: Logistik-Design Teil 1 (Prozessbalken in der Karte, screen.css) since 0.2.320. R12 (D-1661): every button through ListPage::button/iconButton; R1 (D-1501): DecimalText::typed
 
     /** D-1463: `apply_filters(REVISION_STATUS_FILTER, [], $revisions)` → revision → ['status' => key, 'label' => words]. */
     public const REVISION_STATUS_FILTER = 'taxmod_manufacturing_revision_status';
@@ -200,6 +200,10 @@ final class Plugin
 
         // D-1612: the modeller's ▶/⏸ event asks the module whether its clock may run now.
         add_filter('taxmod_stopwatch_allowed', static fn (mixed $given, mixed $record, mixed $field): mixed => (new ManufacturingService())->stopwatchAllowed($given, (int) $record, (int) $field), 10, 3);
+
+        // Platinen-Regel (Stefan 2026-12-22): a picture of the bare board belongs on the revision and on the bare board material —
+        // the Modeller's picture mask offers the other one as a tick (wp-taxonomy-modeler#1015, `taxmod_picture_also`).
+        add_filter('taxmod_picture_also', static fn (mixed $also, mixed $record): array => (new ManufacturingService())->pictureAlso(is_array($also) ? $also : [], (int) $record), 10, 2);
 
         // Stefan 26.12.2026: the module «Entwicklung» shows a project's plans and revisions and links back to the pages here.
         add_filter(Admin\ProjectPages::PROJECTS_PARTS_FILTER, static fn (mixed $given, mixed $projects = []): mixed => is_array($given) || ! current_user_can(ManufacturingRights::MANUFACTURE) ? $given

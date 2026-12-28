@@ -525,6 +525,8 @@ return [
         'Resume'                                                                         => 'Wieder aufnehmen',
         'Resume: bring back a cancelled or failed order, with the state of its pieces.'  => 'Wieder aufnehmen: abgebrochenen oder fehlgeschlagenen Auftrag zurückholen, mit dem Stand seiner Stücke.',
         'Resumed.'                                                                       => 'Wieder aufgenommen.',
+        'Bare board: %s' => 'Leerplatine: %s',
+        'Revision: %s' => 'Revision: %s',
         'Revision'                                                                       => 'Revision' . "\0" . 'Revisionen',
         'Revisions'                                                                      => 'Revisionen',
         'Rework'                                                                         => 'Nacharbeit',
