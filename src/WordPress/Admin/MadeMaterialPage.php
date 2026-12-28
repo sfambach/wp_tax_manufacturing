@@ -107,9 +107,9 @@ final class MadeMaterialPage
         if ($have !== null) {
             $open = $service->materialUrl($have);
 
-            return self::framed($kit, $revision, $name, $back, $html . '<p>' . esc_html($kit ? __('There already is a kit material for this revision.', 'taxmod-manufacturing') : __('There already is a finished material for this revision.', 'taxmod-manufacturing')) . '</p>'
-                // Nacht-Review 12.12. (D-1683): in a bar, so not filled blue.
-                . ($open === null ? '' : Bar::buttons([ListPage::button(__('Open material', 'taxmod-manufacturing'), $open)])));
+            // Nacht-Review 12.12. (D-1683): in the bar, so not filled blue.
+            return self::framed($kit, $revision, $name, $back, $html . '<p>' . esc_html($kit ? __('There already is a kit material for this revision.', 'taxmod-manufacturing') : __('There already is a finished material for this revision.', 'taxmod-manufacturing')) . '</p>',
+                $open === null ? '' : Bar::buttons([ListPage::button(__('Open material', 'taxmod-manufacturing'), $open)]));
         }
 
         $form    = 'taxmod-mf-made-material';
@@ -129,11 +129,11 @@ final class MadeMaterialPage
                 ? sprintf(__('Creates the material «%s, kit», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name)
                 : sprintf(__('Creates the material «%s, fitted», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name)) . '</p>'
             . '</form>'
-            . '<p>' . esc_html__('Material category:', 'taxmod-manufacturing') . ' ' . (is_string($chooser) ? $chooser : '') . '</p>'
-            . Bar::buttons([
-                ListPage::button(self::title($kit), form: $form),
-                ListPage::button(__('Cancel', 'taxmod-manufacturing'), $back),
-            ]));
+            // Stefan 28.12. «kann nichts auswählen»: the chooser carries its dialog and tree as <div>s — inside a <p> the browser closed
+            // the paragraph there, so the tree fell out of its dialog onto the page and no pick reached the field.
+            . '<div>' . esc_html__('Material category:', 'taxmod-manufacturing') . ' ' . (is_string($chooser) ? $chooser : '') . '</div>',
+            // One act only; «← Zurück zur Revision» before it is the way out (Stefan 28.12. «es gibt ja nur Fertigmaterial erzeugen»).
+            Bar::buttons([ListPage::button(self::title($kit), form: $form)]));
     }
 
     /** CD-5: capability, nonce, validate, act — then the material opens in the stock, or the page says why not. */
@@ -174,7 +174,7 @@ final class MadeMaterialPage
     }
 
     /** D-1665/D-1675: the modeller's record page of the revision, «← Zurück zur Revision» first in its bar. */
-    private static function framed(bool $kit, int $revision, string $name, string $back, string $body): string
+    private static function framed(bool $kit, int $revision, string $name, string $back, string $body, string $bar = ''): string
     {
         return Screen::record(self::title($kit), [
             'kind'      => __('Revision', 'taxmod-manufacturing'),
@@ -183,6 +183,8 @@ final class MadeMaterialPage
             'backLabel' => __('Back to the revision', 'taxmod-manufacturing'),
             // Stefan 2026-12-18: the head every record page has — here the revision's: number, path, its fields and pictures.
             'head'      => ['record' => $revision],
+            // Stefan 28.12. «die Buttons müssten oben sein»: the page's acts in its one bar, after «← Zurück zur Revision».
+            'bar'       => $bar,
             'details'   => $body,
         ], (string) TAXMOD_MANUFACTURING_VERSION, __('Logistics', 'taxmod-manufacturing'));
     }
