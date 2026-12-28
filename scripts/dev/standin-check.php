@@ -121,6 +121,12 @@ $staging = static function (ManufacturingService $service, int $order, int $revi
     return [$html, $section->standInPossible(), Staging::missingSplit($demand, $section->standInPossible())];
 };
 [$html, $possible, $split] = $staging($service, $order, $revision, $alt);
+
+if (! isset($possible[$orig])) {
+    $built = $service->order($order);
+    echo '  info html=' . strlen($html) . ' step=' . $built->step . ' canReserve=' . (int) $service->canReserve() . ' box=' . wp_json_encode($service->presentIn($built->box))
+        . ' subs=' . wp_json_encode($service->substitutesInBox([$orig => 1.0], [$orig], $built->box, [$orig => [$alt]])) . ' split=' . wp_json_encode($split) . "\n";
+}
 $pruefe(isset($possible[$orig]), 'the original with its stand-in in the box counts as «Ersatz möglich»');
 $pruefe(str_contains($html, 'taxmod-mf-status-maybe'), 'the row is yellow «fehlt · Ersatz möglich»');
 $pruefe($split === [0, 1], 'the head counts it apart: 0 missing, 1 with replacement possible');
