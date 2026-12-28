@@ -87,16 +87,25 @@ final class Plugin
         add_filter('taxmod_logistics_pages', static function (mixed $pages): array {
             $pages  = is_array($pages) ? $pages : [];
             // His word 2026-11-14: one menu point per arrow of the process bar, in its order, named like the arrow.
+            // Stefan 28.12.2026: «Entwicklung › Projekte, Revisionen» and «Fertigung › Planung … Abgeschlossen»; a group's head
+            // (Fertigung, Endkontrolle, Abgeschlossen) opens the list of all its states, the stock draws it as the group's link.
             $labels = OrdersPage::viewLabels();
+            $paths  = OrdersPage::menuPaths();
             $fails  = (new ManufacturingService())->canFail();
+            // The module «Entwicklung» shows the projects; Fertigung's own list stays only while it does not answer.
+            $hidden = self::developmentProjects() !== null;
+            $order  = ['boxes' => 15, 'revisions' => 20, 'all' => 30, 'order_planned' => 31, 'order_staging' => 32, 'order_building' => 33, 'final_check' => 34,
+                'order_test' => 35, 'order_rework' => 36, 'ended' => 37, 'order_done' => 38, 'order_failed' => 39, 'cancelled' => 40];
 
-            foreach (OrdersPage::VIEWS as $view => $slug) {
+            foreach ($order as $view => $position) {
                 if ($view === 'order_failed' && ! $fails) {
                     continue;
                 }
 
-                // The area head «Fertigung» opens the first point instead of an overview of tiles (stock 0.64.78; an older stock ignores it).
-                $pages[] = ['slug' => $slug, 'label' => $labels[$view], 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'boxes', 'render' => static fn (): string => (new OrdersPage())->render()];
+                // Prozesse bündeln (Lager #859): the area opens «Bereitstellung» unless a start page is chosen.
+                $pages[] = ['slug' => OrdersPage::VIEWS[$view], 'label' => $labels[$view], 'area' => 'production', 'path' => $paths[$view], 'position' => $position,
+                    'head' => in_array($view, OrdersPage::HEADS, true), 'hidden' => $view === 'boxes' && $hidden,
+                    'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'order_staging', 'render' => static fn (): string => (new OrdersPage())->render()];
             }
 
             return Admin\FittingSequencePage::logisticsPage(Admin\MadeMaterialPage::logisticsPage(Admin\BareBoardPage::logisticsPage($pages)));
@@ -143,6 +152,9 @@ final class Plugin
             }
         });
 
+        // Stefan 28.12.2026: «Projekte» left Fertigung — old links and bookmarks of the bare page and of its old views lead on.
+        add_action('admin_init', [self::class, 'leadOldLinks']);
+
         // e2e 20.12.: an order's page marks the menu point of its step (his report 16.11.) — also when opened by a link that names
         // another view (an order that skipped planning showed «In Planung» marked). Only a plain GET of an order's page, one read.
         add_action('admin_init', static function (): void {
@@ -164,10 +176,12 @@ final class Plugin
                 return;
             }
 
-            $view = match ($step) {
-                'order_cancelled' => 'cancelled',
-                'order_rework'    => 'order_test',
-                default           => $step,
+            $view = match (true) {
+                $step === 'order_cancelled'                                     => 'cancelled',
+                // Stefan 28.12.2026: «Nacharbeit» is a menu point of its own under «Endkontrolle».
+                in_array($step, ['order_rework', 'order_test'], true) && $service->inRework(absint($_GET['auftrag'])) => 'order_rework',
+                $step === 'order_rework'                                        => 'order_test',
+                default                                                         => $step,
             };
             $want = OrdersPage::VIEWS[$view] ?? null;
 
@@ -401,5 +415,54 @@ final class Plugin
         }
 
         return $hits;
+    }
+
+    /**
+     * The list of projects of the module «Entwicklung», or null while it does not answer (not installed, model missing, no right).
+     */
+    public static function developmentProjects(int $project = 0): ?string
+    {
+        $url = apply_filters(Admin\ProjectPages::PROJECT_URL_FILTER, null, $project);
+
+        if (! is_string($url) || $url === '') {
+            return null;
+        }
+
+        return $project > 0 ? $url : remove_query_arg('projekt', $url);
+    }
+
+    /**
+     * Stefan 28.12.2026: the bare page `module=taxmod-fertigung` was «Projekte»; it now leads to the projects of «Entwicklung», and an
+     * old view named by `tab` (`all`, `done`, `open` …) to its own menu point. An order's page stays (its step marks the point).
+     */
+    public static function leadOldLinks(): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || ($_GET['page'] ?? '') !== 'taxmod-lager-modul' || absint($_GET['auftrag'] ?? 0) > 0
+            || sanitize_key((string) ($_GET['module'] ?? '')) !== OrdersPage::SLUG || ! current_user_can(ManufacturingRights::MANUFACTURE)) {
+            return;
+        }
+
+        $tab  = sanitize_key((string) ($_GET['tab'] ?? ''));
+        $view = match ($tab) {
+            'open'  => 'all',
+            'done'  => 'order_done',
+            default => $tab,
+        };
+
+        if ($view !== '' && $view !== 'boxes') {
+            if (isset(OrdersPage::VIEWS[$view])) {
+                wp_safe_redirect(add_query_arg('module', OrdersPage::VIEWS[$view], remove_query_arg('tab')));
+                exit;
+            }
+
+            return;
+        }
+
+        $target = self::developmentProjects(absint($_GET['projekt'] ?? 0));
+
+        if ($target !== null) {
+            wp_safe_redirect($target);
+            exit;
+        }
     }
 }
