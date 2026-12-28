@@ -58,6 +58,33 @@ final class Variants
         return $out;
     }
     /**
+     * Stefan 28.12.2026 («die Variantenauswahl … im Kopf, nicht in der Position unten»): the assembly as it would be with another
+     * variant chosen — the positions of the variant it built come back, those of the new one's others drop out. A preview for the
+     * page while the choice is not saved yet; packaging left out for the order's art (D-1618) stays out.
+     *
+     * @param array<int, int> $positions position → its variant, 0 = always fitted
+     * @param list<int>       $variants  the revision's variants, in their order
+     */
+    public static function rechosen(Assembly $assembly, array $positions, array $variants, int $chosen): Assembly
+    {
+        if ($variants === []) {
+            return $assembly;
+        }
+
+        $built = self::effective($variants, $chosen);
+
+        if ($built === $assembly->variant) {
+            return $assembly;
+        }
+
+        $out = array_values(array_diff($assembly->variantOut, self::leftOut($positions, $variants, $assembly->variant)));
+
+        return new Assembly($assembly->id, $assembly->revision, $assembly->fitted, $assembly->unused, $assembly->tested, $assembly->done,
+            $assembly->note, $assembly->bareBoard, array_values(array_unique([...$out, ...self::leftOut($positions, $variants, $built)])),
+            $built, $assembly->later, $assembly->notSupplied);
+    }
+
+    /**
      * D-1644 S3: the parts-list positions {@see ofRevisions()} needs — those of the revisions that name variants, the only
      * ones it reads (an order page read all 5 043 for a handful of variant boards).
      *

@@ -480,6 +480,9 @@ final class OrdersPage
         $order     = Positions::derive($found[0], $lots);
         // D-1551: a plan chosen and not yet saved is shown — the positions below follow the choice (Stefan 21.11. 10:34).
         $order     = $order->step === 'order_planned' && isset($_GET['taxmod_chosen']) ? $order->withRevisions($this->chosenPlans($order)) : $order;
+        // Stefan 28.12.2026 «wenn ich umschalte, müsste es auch unten umschalten … interaktiv»: a variant chosen in the head and not
+        // saved yet is shown too — the positions below follow it.
+        $order     = $order->step === 'order_planned' && isset($_GET['taxmod_chosen']) ? $order->withVariants(self::chosenVariants(), $this->service->revisionVariants()) : $order;
         $counts    = Positions::counts($order, $lots);
         // Nacht-Review 12.12. (fertigung-a 6): opened from «Projekte» or by a bare link, «← Aufträge» leads to the list of the
         // order's step, not to the projects.
@@ -646,7 +649,7 @@ final class OrdersPage
         if ($order->step === 'order_planned') {
             // D-1551: the positions follow the plans chosen in the head, fetched anew on `taxmod:chosen`, saved by its 💾.
             $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => '<div id="taxmod-mf-positions-' . esc_attr((string) $order->id)
-                . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
+                . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1)) . ' ' . implode(' ', array_map(static fn (Assembly $a): string => 'variant[' . $a->id . ']', $order->assemblies))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
         } elseif ($options !== '') {
             $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => $options, 'slug' => 'options'];
         }
@@ -756,26 +759,11 @@ final class OrdersPage
         $list   = '';
         $left   = '';
         $count  = 0;
-        $named  = $this->service->revisionVariants();
-        $names  = $this->service->variantNames(array_merge(...array_map(static fn (array $r): array => $r['variants'], array_values($named)) ?: [[]]));
 
         foreach ($order->assemblies as $assembly) {
             $all   = $demand[$assembly->id] ?? [];
-            $own   = $named[$assembly->revision]['variants'] ?? [];
 
-            // D-1598: a plan with variants builds one of them, chosen here (preset: its first); the others' positions are not listed.
-            if ($own !== []) {
-                $choices = [];
-
-                foreach ($own as $variant) {
-                    $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
-                }
-
-                $list .= '<tr><th scope="row" class="check-column"></th><td>' . esc_html__('Variant', 'taxmod-manufacturing') . ' '
-                    . ListPage::field(InputKind::Choice, 'variant[' . $assembly->id . ']', (string) $assembly->variant, ['choices' => $choices, 'form' => $formId])
-                    . '</td><td></td><td></td></tr>';
-            }
-
+            // D-1598, Stefan 28.12.2026: the variant is chosen in the head (headForm()); the list shows only its positions.
             $rows  = array_filter($all, static fn (array $row): bool => $row['position'] > 0);
             $lines = array_column($plain[$assembly->revision] ?? [], null, 'id');
             // D-1178/D-1398, Stefan 20.11. 19:44 («80 Stück»): a piece cut from a strip says its poles and its designator, and
@@ -1304,6 +1292,7 @@ final class OrdersPage
                 // D-1463: the revision's status as its first order says it, read here, kept nowhere.
                 'hint' => implode(' · ', array_map(static fn (int $rev, array $status): string => sprintf(__('Status of revision %1$s: %2$s', 'taxmod-manufacturing'), $named[$rev] ?? '#' . $rev, $status['label']),
                     array_keys($statuses), $statuses))],
+            ...$this->variantRows($order, $id),
             ['label' => __('Project', 'taxmod-manufacturing'), 'control' => '<strong>' . self::linkTo(ProjectPages::projectUrl($order->project), $labels[$order->project] ?? '#' . $order->project) . '</strong>'],
             ...self::jumpRows($this->service->projectLinks([$order->project])[$order->project] ?? []),
             ...($this->service->canKit() ? [['label' => __('Kind', 'taxmod-manufacturing'), 'control' => $text($order->kit ? __('Kit', 'taxmod-manufacturing') : __('Fit', 'taxmod-manufacturing'))]] : []),
@@ -1426,6 +1415,67 @@ final class OrdersPage
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))])
             . ListPage::form($rows)
             . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-mf-box-new">' . $boxForm . '</div>');
+    }
+
+    /**
+     * D-1598, Stefan 28.12.2026 («gehört eigentlich in den Kopf … ändern nur in der Planung, im Bau nur angezeigt»): one row
+     * «Variante» per board whose revision names variants — a choice while planning, which the positions below follow at once
+     * and the 💾 saves; afterwards the variant built, to read.
+     *
+     * @return list<array{label: string, control: string, for?: string, hint?: string}>
+     */
+    private function variantRows(BuildOrder $order, string $id): array
+    {
+        $named = $this->service->revisionVariants();
+        $own   = array_values(array_filter($order->assemblies, static fn (Assembly $a): bool => ($named[$a->revision]['variants'] ?? []) !== []));
+
+        if ($own === []) {
+            return [];
+        }
+
+        $names  = $this->service->variantNames(array_merge(...array_map(static fn (Assembly $a): array => $named[$a->revision]['variants'], $own)));
+        $planned = $order->step === 'order_planned';
+        $rows   = [];
+
+        foreach ($own as $assembly) {
+            $label = count($own) > 1 ? sprintf(__('Variant (%s)', 'taxmod-manufacturing'), $this->service->labelsOf([$assembly->revision])[$assembly->revision] ?? '#' . $assembly->revision) : __('Variant', 'taxmod-manufacturing');
+
+            if (! $planned) {
+                $rows[] = ['label' => $label, 'control' => '<strong>' . esc_html($names[$assembly->variant] ?? '—') . '</strong>'];
+
+                continue;
+            }
+
+            $choices = [];
+
+            foreach ($named[$assembly->revision]['variants'] as $variant) {
+                $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
+            }
+
+            $rows[] = ['label' => $label, 'control' => ListPage::field(InputKind::Choice, 'variant[' . $assembly->id . ']', (string) $assembly->variant, ['choices' => $choices, 'form' => self::headFormId($order), 'id' => $id . '-variant-' . $assembly->id]),
+                'hint' => __('The positions below follow the choice at once; 💾 saves it. Changed in planning only.', 'taxmod-manufacturing')];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The variants chosen in the head and not saved yet (assembly → variant), as `taxmod_chosen` sends them.
+     *
+     * @return array<int, int>
+     */
+    private static function chosenVariants(): array
+    {
+        $sent = json_decode(wp_unslash((string) ($_GET['taxmod_chosen'] ?? '')), true);
+        $out  = [];
+
+        foreach (is_array($sent) ? $sent : [] as $key => $value) {
+            if (preg_match('/^variant\[(-?\d+)\]$/', (string) $key, $m) === 1 && is_scalar($value)) {
+                $out[(int) $m[1]] = absint($value);
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -2809,6 +2859,24 @@ final class OrdersPage
             }
         }
 
+        // D-1598, Stefan 28.12.2026 («müsste beim Projekt, wenn ich das in Planung gebe, … im Dialog abgefragt werden»): a revision
+        // with variants asks which one is built; only the chosen revision's choice is sent (hidden parts are disabled).
+        $named = $this->service->revisionVariants();
+        $own   = array_filter(array_merge([], ...array_values($revs)), static fn (array $r): bool => ($named[$r['revision']]['variants'] ?? []) !== []);
+        $names = $own === [] ? [] : $this->service->variantNames(array_merge(...array_map(static fn (array $r): array => $named[$r['revision']]['variants'], array_values($own))));
+
+        foreach ($own as $r) {
+            $variants = $named[$r['revision']]['variants'];
+            $choices  = [];
+
+            foreach ($variants as $variant) {
+                $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
+            }
+
+            $body .= ListPage::shownBy('revision', (string) $r['revision'], '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Variant', 'taxmod-manufacturing') . '<br>'
+                . ListPage::field(InputKind::Choice, self::variantField((int) $r['revision']), (string) $variants[0], ['choices' => $choices]) . '</div>');
+        }
+
         // Stefan 20.12.: the desired date comes with the order; afterwards only «Planung» changes it.
         if ($this->service->structure()->hasField('order_due')) {
             $body .= '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Desired date', 'taxmod-manufacturing') . '<br>'
@@ -2820,7 +2888,8 @@ final class OrdersPage
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()])
             . ListPage::dialogAction('taxmod-mf-new' . $suffix . ($opener === '' ? '' : '-build'), $opener === '' ? self::createWord() : $opener, __('Create: manufacturing order', 'taxmod-manufacturing'), $body, 'do', 'create', __('Create', 'taxmod-manufacturing'),
-                icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('New manufacturing order for this project', 'taxmod-manufacturing') : '', primary: $row)
+                // Earth page run 28.12.: «Kit (Platine + Teile zum Verkauf)» wrapped in the narrow column.
+                wide: true, icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('New manufacturing order for this project', 'taxmod-manufacturing') : '', primary: $row)
             . '</form>';
     }
 
@@ -2839,6 +2908,12 @@ final class OrdersPage
         return '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Container', 'taxmod-manufacturing') . '<br>'
             . SelectMarkup::of(self::boxField($project), [0 => __('— no container —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false)
             . ($skip ? '<br><span class="description">' . esc_html__('Needed: «Skip planning» is on.', 'taxmod-manufacturing') . '</span>' : '') . '</label>';
+    }
+
+    /** D-1598: the name of a new order's variant field for one revision ({@see createAction()}). */
+    public static function variantField(int $revision): string
+    {
+        return 'variant_' . $revision;
     }
 
     /** The name of a new order's box field for one project ({@see boxChoice()}). */

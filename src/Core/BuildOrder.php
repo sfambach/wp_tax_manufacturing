@@ -52,6 +52,22 @@ final class BuildOrder
             $this->shortageReason, $this->due, $this->kit, $this->note, $this->worked, $this->runningSince);
     }
 
+    /**
+     * Stefan 28.12.2026: the order as it would be with these variants chosen (assembly → variant); a preview, never stored.
+     *
+     * @param array<int, int>                                                  $chosen assembly → chosen variant
+     * @param array<int, array{variants: list<int>, positions: array<int, int>}> $named  revision → its variants and positions
+     */
+    public function withVariants(array $chosen, array $named): self
+    {
+        $kept = array_map(static fn (Assembly $a): Assembly => isset($chosen[$a->id], $named[$a->revision])
+            ? Variants::rechosen($a, $named[$a->revision]['positions'], $named[$a->revision]['variants'], $chosen[$a->id])
+            : $a, $this->assemblies);
+
+        return new self($this->id, $this->label, $this->project, $this->count, $this->step, $this->box, $this->started, $this->finished, $kept,
+            $this->shortageReason, $this->due, $this->kit, $this->note, $this->worked, $this->runningSince);
+    }
+
     public function assembly(int $id): ?Assembly
     {
         foreach ($this->assemblies as $assembly) {
