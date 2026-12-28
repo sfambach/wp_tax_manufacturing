@@ -154,6 +154,54 @@ final class Staging
     }
 
     /**
+     * Prüftor Fertigung 28.12. (Earth 20261228-194913-s3, Auftrag 87247 SW1/SW2): the materials still missing for which a stand-in or an
+     * alternative lies ready — in the box or elsewhere in the stock. Their row says «fehlt · Ersatz möglich» (yellow) and does not count
+     * as missing in the order's head; green only once the stand-in is assigned.
+     *
+     * @param list<array{thing: int, missing: float}>  $lines
+     * @param array<int, array<int, mixed>>            $inBox   missing thing → stand-in → pieces in the box
+     * @param array<int, array<int, mixed>>            $inStock missing thing → stand-in → place → pieces
+     * @return array<int, true> missing thing → true
+     */
+    public static function standInPossible(array $lines, array $inBox, array $inStock): array
+    {
+        $out = [];
+
+        foreach ($lines as $line) {
+            $thing = (int) $line['thing'];
+
+            if ((float) $line['missing'] > 1e-9 && (($inBox[$thing] ?? []) !== [] || ($inStock[$thing] ?? []) !== [])) {
+                $out[$thing] = true;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The order's missing rows ({@see Demand::missingRows()}) split: those with a stand-in ready and the rest.
+     *
+     * @param array<int, list<array{thing: int, missing: float}>> $demand assembly → rows
+     * @param array<int, true>                                   $possible from {@see self::standInPossible()}
+     * @return array{0: int, 1: int} [still missing, with a stand-in possible]
+     */
+    public static function missingSplit(array $demand, array $possible): array
+    {
+        $open = 0;
+        $can  = 0;
+
+        foreach ($demand as $rows) {
+            foreach ($rows as $row) {
+                if ($row['missing'] > 0.0) {
+                    isset($possible[(int) $row['thing']]) ? $can++ : $open++;
+                }
+            }
+        }
+
+        return [$open, $can];
+    }
+
+    /**
      * Stefan 18.12. «habe ein anderes Material ausgewählt, an keinem Lagerort sollte dann verschwinden»: what is taken over
      * «Aus Bestand wählen» (also a replacement) covers the line's «an keinem Lagerort» by its quantity; covered in full, the row goes.
      *

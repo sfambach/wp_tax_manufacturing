@@ -21,6 +21,8 @@ require __DIR__ . '/../../vendor/autoload.php';
 require_once __DIR__ . '/lib/seed-model.php';
 
 use TaxmodManufacturing\Core\Demand;
+use TaxmodManufacturing\Core\Staging;
+use TaxmodManufacturing\WordPress\Admin\StagingSection;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 use TaxmodStock\Core\InventoryRow;
 use TaxmodStock\WordPress\StockService;
@@ -103,6 +105,34 @@ $built  = $service->order($order);
 $before = Demand::of($built->assemblies, $service->assignedLists($built, $service->partsLists([$revision])), $built->count, $service->available($built));
 $pruefe(($before[$built->assemblies[0]->id][0]['missing'] ?? 0.0) === 1.0, 'without the stand-in 1 is missing');
 
+// Prüftor 28.12. (Earth 20261228-194913-s3): the row says yellow «fehlt 1 · Ersatz möglich» and the head does not count it
+// as missing while the stand-in lies ready; green only once it is assigned.
+// The seeded catalog node has no key fields, so the model finds no stand-in by key values; the section is told the stand-in
+// as the position's alternative (D-1737) only for its offer. The demand stays the position's own, as a same-node stand-in
+// found by key values leaves it.
+$staging = static function (ManufacturingService $service, int $order, int $revision, int $alt): array {
+    $built   = $service->order($order);
+    $plain   = $service->partsLists([$revision]);
+    $share   = $service->presentIn($built->box);
+    $held    = $service->reservationRows($order);
+    $demand  = Demand::of($built->assemblies, $service->assignedLists($built, $plain, $service->assignments([$order])[$order] ?? []), $built->count, Staging::available($share, $held, $built->box));
+    $plain[$revision][0]['alternatives'] = [$alt];
+    $section = new StagingSection($service, 'taxmod_mf_nonce', 'taxmod_mf_action', 'staging');
+    $html    = $section->render($built, $demand, $plain, $share, $held, $service->labelsOf([$revision]));
+
+    return [$html, $section->standInPossible(), Staging::missingSplit($demand, $section->standInPossible())];
+};
+[$html, $possible, $split] = $staging($service, $order, $revision, $alt);
+
+if (! isset($possible[$orig])) {
+    $built = $service->order($order);
+    echo '  info html=' . strlen($html) . ' step=' . $built->step . ' canReserve=' . (int) $service->canReserve() . ' box=' . wp_json_encode($service->presentIn($built->box))
+        . ' subs=' . wp_json_encode($service->substitutesInBox([$orig => 1.0], [$orig], $built->box, [$orig => [$alt]])) . ' split=' . wp_json_encode($split) . "\n";
+}
+$pruefe(isset($possible[$orig]), 'the original with its stand-in in the box counts as «Ersatz möglich»');
+$pruefe(str_contains($html, 'taxmod-mf-status-maybe'), 'the row is yellow «fehlt · Ersatz möglich»');
+$pruefe($split === [0, 1], 'the head counts it apart: 0 missing, 1 with replacement possible');
+
 // «Als Ersatz zuweisen»: the stand-in reserved for the position.
 $service->reserve($order, [['thing' => $alt, 'from' => $box, 'qty' => 1.0, 'position' => $position]], $today);
 
@@ -114,6 +144,10 @@ $pruefe(($service->assignments([$order])[$order][$position][0]['thing'] ?? 0) ==
 $pruefe(($row['thing'] ?? 0) === $orig, 'the original stays the position\'s own material');
 $pruefe(($row['missing'] ?? 1.0) === 0.0, 'E43: original in the box + stand-in assigned cover the position, nothing missing');
 $pruefe(($row['mixed'] ?? []) === [$alt => 1.0], 'the stand-in is mixed in with its one piece');
+
+[$html, $possible, $split] = $staging($service, $order, $revision, $alt);
+$pruefe($possible === [] && ! str_contains($html, 'taxmod-mf-status-maybe'), 'assigned: no longer yellow');
+$pruefe($split === [0, 0], 'assigned: nothing missing, nothing «Ersatz möglich»');
 
 echo $bad === 0 ? "standin-check: green\n" : "standin-check: {$bad} failed\n";
 exit($bad === 0 ? 0 : 1);

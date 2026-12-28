@@ -478,7 +478,9 @@ final class ManufacturingService
 
             foreach ($byProject[$project] ?? [] as $r) {
                 $plans[$r['board']]['name']                   = $r['board_label'];
-                $plans[$r['board']]['records'][$r['revision']] = $r['board_label'] . ' · ' . $r['revision_label'];
+                // Stefan 28.12.: a revision named with its board («ESP32 BT2PS2 (SMD) · Rev 1», modeller #1014) stands as it is — like
+                // the boards found by title above; a bare name gets the board in front.
+                $plans[$r['board']]['records'][$r['revision']] = str_starts_with($r['revision_label'], $r['board_label']) ? $r['revision_label'] : $r['board_label'] . ' · ' . $r['revision_label'];
             }
 
             if ($plans === []) {

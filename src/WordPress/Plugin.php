@@ -185,6 +185,8 @@ final class Plugin
         add_filter('taxmod_stopwatch_allowed', static fn (mixed $given, mixed $record, mixed $field): mixed => (new ManufacturingService())->stopwatchAllowed($given, (int) $record, (int) $field), 10, 3);
 
         // Stefan 26.12.2026: the module «Entwicklung» shows a project's plans and revisions and links back to the pages here.
+        add_filter(Admin\ProjectPages::PROJECTS_PARTS_FILTER, static fn (mixed $given, mixed $projects = []): mixed => is_array($given) || ! current_user_can(ManufacturingRights::MANUFACTURE) ? $given
+            : (new Admin\OrdersPage())->projectPartsOf(array_values(array_filter(array_map('absint', (array) $projects)))), 10, 2);
         add_filter(Admin\ProjectPages::PROJECT_PARTS_FILTER, static fn (mixed $given, mixed $project): mixed => is_array($given) ? $given : Admin\ProjectPages::partsOf(new ManufacturingService(), (int) $project), 10, 2);
 
         // Konzept Entwicklung §Fazit: per board of a revision what the last completion cost and how long it took, for the post's «Fazit».

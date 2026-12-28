@@ -163,6 +163,7 @@ final class StagingSection
         }
         $taken   = $this->taken($order, $demand, $lines, $take);
         $lines   = Staging::coverByTaken($lines, $taken);
+        $this->possible = Staging::standInPossible($lines, $stand, $away);
         $cutList = array_merge([], ...array_values($cuts));
         $ids     = [];
 
@@ -391,6 +392,15 @@ final class StagingSection
     /** @var array<int, array{announced: float, drafted: float, ordered: float}> Stefan 07.12.: thing → what purchasing holds for the order */
     private array $supply = [];
 
+    /** @var array<int, true> Prüftor 28.12.: missing materials with a stand-in ready — yellow, not counted as missing in the head. */
+    private array $possible = [];
+
+    /** @return array<int, true> the missing materials with a stand-in ready, after {@see render()} */
+    public function standInPossible(): array
+    {
+        return $this->possible;
+    }
+
     /** @var array<int, int> line material → the piece the parts list asks for ({@see Staging::bomPieces()}) */
     private array $bomPieces = [];
 
@@ -523,7 +533,10 @@ final class StagingSection
         $open = $missing - $this->held($thing);
 
         if ($open > 1e-9) {
-            $out[] = $this->status('warn', sprintf(__('missing %s', 'taxmod-manufacturing'), $this->countText($open, $thing)));
+            // Prüftor 28.12.: a stand-in lies ready — yellow «fehlt · Ersatz möglich»; green only once it is assigned.
+            $out[] = isset($this->possible[$thing])
+                ? $this->status('maybe', sprintf(__('missing %s · replacement possible', 'taxmod-manufacturing'), $this->countText($open, $thing)))
+                : $this->status('warn', sprintf(__('missing %s', 'taxmod-manufacturing'), $this->countText($open, $thing)));
         }
 
         return implode('<br>', $out);
