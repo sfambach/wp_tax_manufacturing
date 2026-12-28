@@ -47,4 +47,39 @@ final class MenuViewsTest extends TestCase
             self::assertSame($slug, $query['module']);
         }
     }
+
+    /** Stefan 28.12.2026: «Entwicklung › Projekte, Revisionen», «Fertigung › Planung … Endkontrolle (Test, Nacharbeit), Abgeschlossen (…)». */
+    public function testTheMenuGroupsFollowStefansOrder(): void
+    {
+        if (! function_exists('__')) {
+            eval('function __(string $text, string $domain = ""): string { return $text; }');
+        }
+
+        $paths = OrdersPage::menuPaths();
+
+        self::assertSame(array_keys(OrdersPage::VIEWS), array_values(array_intersect(array_keys(OrdersPage::VIEWS), array_keys($paths))));
+        self::assertSame(['Development'], $paths['boxes']);
+        self::assertSame(['Development'], $paths['revisions']);
+
+        foreach (['order_planned', 'order_staging', 'order_building', 'all'] as $view) {
+            self::assertSame(['Manufacturing'], $paths[$view]);
+        }
+
+        foreach (OrdersPage::GROUPS as $head => $members) {
+            self::assertContains($head, OrdersPage::HEADS);
+
+            foreach ($members as $member) {
+                self::assertSame($paths[$head], $paths[$member], $member . ' stands in the group of ' . $head);
+            }
+        }
+
+        self::assertSame(['Manufacturing', 'Final check'], $paths['final_check']);
+        self::assertSame(['Manufacturing', 'Completed'], $paths['ended']);
+        // A head names its group: its label is the last part of its path.
+        $labels = OrdersPage::viewLabels();
+
+        foreach (OrdersPage::HEADS as $head) {
+            self::assertSame(end($paths[$head]), $labels[$head]);
+        }
+    }
 }

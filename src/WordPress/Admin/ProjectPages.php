@@ -51,6 +51,13 @@ final class ProjectPages
     public const PROJECT_PARTS_FILTER = 'taxmod_mf_project_parts';
 
     /**
+     * `apply_filters(PROJECTS_PARTS_FILTER, null, $projects)` → what «Projekte» shows of each project beside its name — containers,
+     * their content, revisions, open orders — and «Neuer Auftrag» per project and for the bar ({@see OrdersPage::projectPartsOf()}),
+     * for the project list and page of the module «Entwicklung» (Stefan 28.12.2026: projects belong to «Entwicklung»).
+     */
+    public const PROJECTS_PARTS_FILTER = 'taxmod_mf_projects_parts';
+
+    /**
      * `apply_filters(REVISION_FACTS_FILTER, null, $revision)` → `['price' => ?float, 'minutes' => ?float]`: per board, the last
      * completion's frozen price and working minutes (D-1425), for the «Fazit» of the module «Entwicklung»; null without a completion.
      */
@@ -108,6 +115,9 @@ final class ProjectPages
             'name'      => $name,
             'back'      => $back,
             'backLabel' => $project > 0 ? __('To the project', 'taxmod-manufacturing') : __('To the revisions', 'taxmod-manufacturing'),
+            // Stefan 2026-12-28 «Kopf fehlt»: the head every record page has (2026-12-18) — without pictures of its own, the board's
+            // and then the project's stand in (his choice: the pictures of what it refers to).
+            'head'      => ['record' => $revision, 'pictures' => array_values(array_filter([$board, $project]))],
             'bar'       => $form === '' ? Bar::buttons($groups) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
         ];
@@ -118,9 +128,7 @@ final class ProjectPages
     public function project(int $project, string $createAction, string $revisions, string $orders): array
     {
         $name  = $this->service->labelsOf([$project])[$project] ?? '#' . $project;
-        // Stefan 06.12.: the project's post and links (GitHub …) as buttons beside «Neuer Auftrag», each in a new tab (D-1682).
-        $jumps = array_map(static fn (array $l): string => self::button(['label' => $l['kind'] === ProjectLinks::POST ? __('Post', 'taxmod-manufacturing') . ': ' . $l['label'] : $l['label'],
-            'url' => $l['url'], 'title' => $l['url'], 'new_tab' => true]), $this->service->projectLinks([$project])[$project] ?? []);
+        $jumps = $this->jumpsOf($project);
         $form  = (string) apply_filters('taxmod_record_editor', '', $project, self::projectUrl($project, true), array_values(array_filter([[$createAction], $jumps])));
 
         return [
@@ -128,13 +136,33 @@ final class ProjectPages
             'name'      => $name,
             'back'      => $this->orders->url(['tab' => 'boxes']),
             'backLabel' => __('To the projects', 'taxmod-manufacturing'),
+            // Stefan 2026-12-28 «Kopf fehlt»: the project's head; without pictures of its own, its revisions' stand in.
+            'head'      => ['record' => $project, 'pictures' => array_values(array_unique(array_column($this->service->revisionsOfProjects([$project])[$project] ?? [], 'revision')))],
             'bar'       => $form === '' ? Bar::buttons(array_values(array_filter([[$createAction], $jumps]))) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
-            'sections'  => [
-                ['title' => __('Revisions', 'taxmod-manufacturing'), 'html' => $revisions],
-                ['title' => __('Open orders', 'taxmod-manufacturing'), 'html' => $orders],
-                ['title' => __('Project boxes', 'taxmod-manufacturing'), 'html' => $this->boxes($project, $name)],
-            ],
+            'sections'  => $this->sectionsOf($project, $name, $revisions, $orders),
+        ];
+    }
+
+    /** Stefan 06.12.: the project's post and links (GitHub …) as buttons beside «Neuer Auftrag», each in a new tab (D-1682). @return list<string> */
+    public function jumpsOf(int $project): array
+    {
+        return array_map(static fn (array $l): string => self::button(['label' => $l['kind'] === ProjectLinks::POST ? __('Post', 'taxmod-manufacturing') . ': ' . $l['label'] : $l['label'],
+            'url' => $l['url'], 'title' => $l['url'], 'new_tab' => true]), $this->service->projectLinks([$project])[$project] ?? []);
+    }
+
+    /**
+     * The project's revisions, open orders and boxes with «+ Neue Projektbox» — on this page and on the project page of the module
+     * «Entwicklung» (Stefan 28.12.2026: one project page).
+     *
+     * @return list<array{title: string, html: string}>
+     */
+    public function sectionsOf(int $project, string $name, string $revisions, string $orders): array
+    {
+        return [
+            ['title' => __('Revisions', 'taxmod-manufacturing'), 'html' => $revisions],
+            ['title' => __('Open orders', 'taxmod-manufacturing'), 'html' => $orders],
+            ['title' => __('Project boxes', 'taxmod-manufacturing'), 'html' => $this->boxes($project, $name)],
         ];
     }
 

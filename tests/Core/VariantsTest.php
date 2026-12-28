@@ -32,6 +32,32 @@ final class VariantsTest extends TestCase
         self::assertSame([702, 703], Variants::leftOut(self::POSITIONS, [self::ROUND, self::ORIGINAL], self::ORIGINAL));
     }
 
+    public function testAnotherChoiceShownBeforeSavingSwapsTheLeftOutPositions(): void
+    {
+        $variants = [self::ROUND, self::ORIGINAL];
+        // 799: packaging of another art of order (D-1618) — stays out whatever variant is shown.
+        $saved    = new Assembly(600, 305, [], [], variantOut: [...Variants::leftOut(self::POSITIONS, $variants, 0), 799], variant: self::ROUND);
+        $shown    = Variants::rechosen($saved, self::POSITIONS, $variants, self::ORIGINAL);
+
+        self::assertSame(self::ORIGINAL, $shown->variant);
+        self::assertEqualsCanonicalizing([702, 703, 799], $shown->variantOut);
+        self::assertSame($saved, Variants::rechosen($saved, self::POSITIONS, $variants, self::ROUND));
+        self::assertEqualsCanonicalizing([704, 799], Variants::rechosen($shown, self::POSITIONS, $variants, 0)->variantOut);
+    }
+
+    public function testTheOrderShowsTheChosenVariantOnlyForItsAssembly(): void
+    {
+        $named = [305 => ['variants' => [self::ROUND, self::ORIGINAL], 'positions' => self::POSITIONS]];
+        $order = new BuildOrder(500, 'A', 1, 1, 'order_planned', null, null, null, [
+            new Assembly(600, 305, [], [], variantOut: [704], variant: self::ROUND),
+            new Assembly(601, 306, [], []),
+        ]);
+        $shown = $order->withVariants([600 => self::ORIGINAL, 601 => self::ORIGINAL], $named);
+
+        self::assertSame([702, 703], $shown->assemblies[0]->variantOut);
+        self::assertSame($order->assemblies[1], $shown->assemblies[1]);
+    }
+
     public function testARevisionWithoutVariantsBuildsEverything(): void
     {
         self::assertSame([], Variants::leftOut([701 => 0, 702 => 0], [], 0));

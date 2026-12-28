@@ -418,6 +418,14 @@ final class OrderActions
         $due    = sanitize_text_field(wp_unslash((string) ($_POST['due'] ?? '')));
         $id     = $this->service->createForRevision($revision, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, '', $kit, $due === '' ? null : $due);
 
+        // D-1598, Stefan 28.12.2026: the variant asked in the dialog; the revision's first (default) stores nothing.
+        $variant = absint($_POST[OrdersPage::variantField($revision)] ?? 0);
+        $part    = $variant > 0 ? ($this->service->order($id)->assemblies[0] ?? null) : null;
+
+        if ($part !== null) {
+            $this->service->setVariant($id, $part->id, $variant);
+        }
+
         $back['auftrag'] = $id;
         $back['tab']     = 'open';
 

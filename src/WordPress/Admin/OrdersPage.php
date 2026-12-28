@@ -54,7 +54,49 @@ final class OrdersPage
         'order_done'     => self::SLUG . '-fertiggestellt',
         'order_failed'   => self::SLUG . '-fehlgeschlagen',
         'cancelled'      => self::SLUG . '-abgebrochen',
+        // Stefan 28.12.2026: the heads of the menu's groups — «Fertigung» shows every order, «Endkontrolle» test and rework,
+        // «Abgeschlossen» the three ends; the points below them show only their own state.
+        'all'            => self::SLUG . '-alle',
+        'final_check'    => self::SLUG . '-endkontrolle',
+        'order_rework'   => self::SLUG . '-nacharbeit',
+        'ended'          => self::SLUG . '-abgeschlossen',
     ];
+
+    /** Stefan 28.12.2026: the menu's groups under «Entwicklung & Fertigung»; a group's head view opens when its name is clicked. */
+    public const DEVELOPMENT = 'development';
+
+    public const PRODUCTION = 'production';
+
+    /** @return array<string, list<string>> view → the groups above its menu point */
+    public static function menuPaths(): array
+    {
+        $development = __('Development', 'taxmod-manufacturing');
+        $production  = __('Manufacturing', 'taxmod-manufacturing');
+        $check       = [$production, __('Final check', 'taxmod-manufacturing')];
+        $ended       = [$production, __('Completed', 'taxmod-manufacturing')];
+
+        return [
+            'boxes'          => [$development],
+            'revisions'      => [$development],
+            'all'            => [$production],
+            'order_planned'  => [$production],
+            'order_staging'  => [$production],
+            'order_building' => [$production],
+            'final_check'    => $check,
+            'order_test'     => $check,
+            'order_rework'   => $check,
+            'ended'          => $ended,
+            'order_done'     => $ended,
+            'order_failed'   => $ended,
+            'cancelled'      => $ended,
+        ];
+    }
+
+    /** The views that open a group of the menu instead of standing in it. */
+    public const HEADS = ['all', 'final_check', 'ended'];
+
+    /** The view each status shows in when it is opened alone; {@see self::inTab()} says which orders a view holds. */
+    public const GROUPS = ['final_check' => ['order_test', 'order_rework'], 'ended' => ['order_done', 'order_failed', 'cancelled']];
 
     /** @return array<string, string> view → its name, the same for the menu point and the arrow */
     public static function viewLabels(): array
@@ -67,16 +109,19 @@ final class OrdersPage
             'order_staging'  => __('In staging', 'taxmod-manufacturing'),
             'order_building' => __('In build', 'taxmod-manufacturing'),
             'order_test'     => __('In test', 'taxmod-manufacturing'),
-            // Prüftor 20.11. (3b): the orders with a board in «Nacharbeit» — a view stacked under «In Test», no status, no menu point.
+            // Prüftor 20.11. (3b): the orders with a board in «Nacharbeit» — no status of its own; since 28.12. a menu point under «Endkontrolle».
             'order_rework'   => __('Rework', 'taxmod-manufacturing'),
             'order_done'     => __('Done', 'taxmod-manufacturing'),
             'order_failed'   => __('Failed', 'taxmod-manufacturing'),
             'cancelled'      => __('Cancelled', 'taxmod-manufacturing'),
+            'all'            => __('Manufacturing', 'taxmod-manufacturing'),
+            'final_check'    => __('Final check', 'taxmod-manufacturing'),
+            'ended'          => __('Completed', 'taxmod-manufacturing'),
         ];
     }
 
     /** Every view the list knows; «open», «done» and «all» stay for old links. */
-    public const TABS = ['boxes', 'revisions', 'open', 'done', 'cancelled', 'all', 'order_planned', 'order_staging', 'order_building', 'order_test', 'order_rework', 'order_done', 'order_failed'];
+    public const TABS = ['boxes', 'revisions', 'open', 'done', 'cancelled', 'all', 'final_check', 'ended', 'order_planned', 'order_staging', 'order_building', 'order_test', 'order_rework', 'order_done', 'order_failed'];
 
     public const ACTION = 'taxmod_manufacturing';
 
@@ -137,6 +182,19 @@ final class OrdersPage
     public const BULK_FIT_NONE = 'taxmod_manufacturing_fit_none';
 
     public const BULK_UNUSE = 'taxmod_manufacturing_unuse';
+    /** Planning: per board the positions left out, as the ticks say — only so the head's 💾 sees the change (Stefan 28.12.2026). */
+    public const LEFT_OUT = 'left_out';
+    /**
+     * Stefan 28.12.2026 (147524): the order's step forms (on, back, finish, delete …) replace the page; the modeller's save-state.js
+     * asks «Speichern und weiter / Ohne Speichern weiter / Abbrechen» first when the head holds unsaved changes (F62, ControlMarkup::LEAVES).
+     */
+    public const LEAVES = 'data-taxmod-leaves';
+
+    /** The mark of a step form, only where the modeller asks on it (Plugin::LEAVES_MODELLER); older ones go on as before. */
+    private static function leaves(): string
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, \TaxmodManufacturing\WordPress\Plugin::LEAVES_MODELLER, '>=') ? self::LEAVES : '';
+    }
 
     public const BULK_USE = 'taxmod_manufacturing_use';
 
@@ -215,7 +273,7 @@ final class OrdersPage
         // D-1373, D-1186: the page stands in the modeller's template, not in a frame of its own.
         // Live-Check 38: «Projekte» and «Revisionen» are no list of orders and carry their own name; an order's page stays «Aufträge».
         $view  = absint($_GET['auftrag'] ?? 0) === 0 ? $this->tab() : '';
-        $title = in_array($view, ['boxes', 'revisions'], true) ? self::viewLabels()[$view] : __('Orders', 'taxmod-manufacturing');
+        $title = in_array($view, ['boxes', 'revisions', 'final_check', 'ended'], true) ? self::viewLabels()[$view] : __('Orders', 'taxmod-manufacturing');
 
         $content = $this->content();
 
@@ -283,15 +341,12 @@ final class OrdersPage
             }
 
             try {
-                // Nacht-Review 12.12. (fertigung-a 6): the step the boards give, so an order's link names the menu point of its step.
-                $open = array_values(array_filter($this->service->derived($this->service->orders()), static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
+                $open = $this->openOf($project);
             } catch (ManufacturingError $error) {
                 return $html . '<div class="notice notice-error"><p>' . esc_html($this->message($error)) . '</p></div>';
             }
 
-            $orders = $open === [] ? '<p>—</p>' : '<ul>' . implode('', array_map(fn (BuildOrder $o): string => '<li>' . self::linkTo($this->orderUrl($o), $o->label) . '</li>', $open)) . '</ul>';
-
-            $this->opened = $this->pages()->project($project, $this->createFor($project), $this->revisionList($project), $orders);
+            $this->opened = $this->pages()->project($project, $this->createFor($project), $this->revisionList($project), $this->ordersHtml($open));
 
             return $html;
         }
@@ -318,8 +373,8 @@ final class OrdersPage
         $boxes = $this->service->projectBoxes();
         $this->projects ??= $this->service->projects();
         $name  = self::viewLabels();
+        // Stefan 28.12.2026 «dass Projekte vorne wegfällt»: projects and revisions stand under «Entwicklung», the bar starts at «Planung».
         $steps = array_values(array_filter([
-            ['boxes', $name['boxes'], count($this->projects)],
             ['order_planned', $name['order_planned'], $in('order_planned')],
             $this->service->structure()->hasValue('order_staging') ? ['order_staging', $name['order_staging'], $in('order_staging')] : null,
             ['order_building', $name['order_building'], $in('order_building')],
@@ -337,7 +392,7 @@ final class OrdersPage
         $shown = array_values(array_filter($orders, fn (BuildOrder $o): bool => $this->inTab($o, $tab)));
 
         // D-1526 (his word 20.11. 18:21 «eine Toolbar»): the bar, then the one row — bulk actions, «Neuer Auftrag», the count.
-        $this->processBar = StatusBar::process($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('All', 'taxmod-manufacturing'), count($orders)]);
+        $this->processBar = $tab === 'boxes' ? '' : StatusBar::process($steps, $tab, fn (string $slug): string => $this->url(['tab' => $slug]), $beside, ['all', __('All', 'taxmod-manufacturing'), count($orders)]);
         $html .= $this->chooseBoards();
 
         // Nacht-Review 12.12., A15: «Projekte» lists projects — the bar counts them («113 Projekte», not «4 Aufträge») and offers
@@ -350,7 +405,7 @@ final class OrdersPage
         $html .= Bar::bulk(self::FORM, self::NONCE, $this->bulkChoices($tab),
             sprintf(_n('%d order', '%d orders', count($shown), 'taxmod-manufacturing'), count($shown)), '<div class="alignleft actions taxmod-list-buttons">' . $this->createAction() . '</div>',
             // Live check 21.11. C3: the rows no longer open (Stefan 21.11. 10:32 «aufklappen weg»), so «Expand all» went with them (D-1183).
-            false, match ($tab) { 'order_building' => $this->fitFinishBulk(), 'order_test', 'order_rework' => $this->finishAllBulk(), default => [] })
+            false, match ($tab) { 'order_building' => $this->fitFinishBulk(), 'order_test', 'order_rework', 'final_check' => $this->finishAllBulk(), default => [] })
             // Nacht-Review 12.12. (fertigung-a 4): the bulk form names its list, so the act comes back to it, not to «Projekte».
             . $this->hidden(['tab' => $tab], self::FORM);
 
@@ -436,6 +491,9 @@ final class OrdersPage
         $order     = Positions::derive($found[0], $lots);
         // D-1551: a plan chosen and not yet saved is shown — the positions below follow the choice (Stefan 21.11. 10:34).
         $order     = $order->step === 'order_planned' && isset($_GET['taxmod_chosen']) ? $order->withRevisions($this->chosenPlans($order)) : $order;
+        // Stefan 28.12.2026 «wenn ich umschalte, müsste es auch unten umschalten … interaktiv»: a variant chosen in the head and not
+        // saved yet is shown too — the positions below follow it.
+        $order     = $order->step === 'order_planned' && isset($_GET['taxmod_chosen']) ? $order->withVariants(self::chosenVariants(), $this->service->revisionVariants()) : $order;
         $counts    = Positions::counts($order, $lots);
         // Nacht-Review 12.12. (fertigung-a 6): opened from «Projekte» or by a bare link, «← Aufträge» leads to the list of the
         // order's step, not to the projects.
@@ -575,7 +633,10 @@ final class OrdersPage
         // Stefan 13.12. «Wenn ich was umändern müsste, … zum Schritt zurückführen»: in «Bau» no staging any more — changes go
         // back through «← In Bereitstellung» (D-1611); where the parts lie shows the fitting's column «Lagerort».
         $picking  = $order->step === 'order_staging' || ($order->step === 'order_planned' && ! $staging);
-        $picks    = $picking ? (new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()))->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order), self::take()) : '';
+        $stagingSection = $picking ? new StagingSection($this->service, self::NONCE, self::ACTION, $this->tab()) : null;
+        $picks    = $stagingSection?->render($order, $demand, $plain, $share, $held, $labels, $this->boxTakers($orders, $order), self::take()) ?? '';
+        // Prüftor 28.12. (87247 SW1/SW2): a row with a stand-in ready does not count as missing in the head; it is named apart.
+        [$missingHead, $possible] = Staging::missingSplit($demand, $stagingSection?->standInPossible() ?? []);
 
         // Live 20.12. (Auftrag 138338, «Planung überspringen»): in «Bereitstellung» without a box the list stayed away without a word.
         if ($picks === '' && $order->step === 'order_staging' && $order->box === null) {
@@ -599,7 +660,7 @@ final class OrdersPage
         if ($order->step === 'order_planned') {
             // D-1551: the positions follow the plans chosen in the head, fetched anew on `taxmod:chosen`, saved by its 💾.
             $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => '<div id="taxmod-mf-positions-' . esc_attr((string) $order->id)
-                . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
+                . '" data-taxmod-follows="' . esc_attr(implode(' ', self::planNames(count($this->chosenPlans($order)) + 1)) . ' ' . implode(' ', array_map(static fn (Assembly $a): string => 'variant[' . $a->id . ']', $order->assemblies))) . '" form="' . esc_attr(self::headFormId($order)) . '">' . $options . '</div>'];
         } elseif ($options !== '') {
             $sections[] = ['title' => sprintf(__('Positions (%d)', 'taxmod-manufacturing'), $count), 'html' => $options, 'slug' => 'options'];
         }
@@ -682,12 +743,13 @@ final class OrdersPage
                 ],
                 'pictures' => [...array_values(array_unique(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies))), $order->project],
             ],
-            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+            // Stefan 28.12.2026 (147524): a status step with the head's changes unsaved asks first (F62 of the modeller).
+            'summary'   => '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '" ' . self::leaves() . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
                 . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail', 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))]) . '</form>',
             // «Nacharbeit» lights when every open board waits for it; with boards still in test «In Test» does.
             'status'    => StatusBar::status($steps, self::shownStep($order, $counts)),
             'bar'       => Bar::buttons([$back, $actions, $forward === '' ? '' : '<span class="taxmod-record-forward">' . $forward . '</span>']),
-            'details'   => $this->headForm($order, $labels, $missing, $demand),
+            'details'   => $this->headForm($order, $labels, $missingHead, $demand, $possible),
             'sections'  => $sections,
         ];
 
@@ -707,27 +769,13 @@ final class OrdersPage
         $formId = self::headFormId($order);
         $boards = $this->boardNames(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies), $labels);
         $list   = '';
+        $left   = '';
         $count  = 0;
-        $named  = $this->service->revisionVariants();
-        $names  = $this->service->variantNames(array_merge(...array_map(static fn (array $r): array => $r['variants'], array_values($named)) ?: [[]]));
 
         foreach ($order->assemblies as $assembly) {
             $all   = $demand[$assembly->id] ?? [];
-            $own   = $named[$assembly->revision]['variants'] ?? [];
 
-            // D-1598: a plan with variants builds one of them, chosen here (preset: its first); the others' positions are not listed.
-            if ($own !== []) {
-                $choices = [];
-
-                foreach ($own as $variant) {
-                    $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
-                }
-
-                $list .= '<tr><th scope="row" class="check-column"></th><td>' . esc_html__('Variant', 'taxmod-manufacturing') . ' '
-                    . ListPage::field(InputKind::Choice, 'variant[' . $assembly->id . ']', (string) $assembly->variant, ['choices' => $choices, 'form' => $formId])
-                    . '</td><td></td><td></td></tr>';
-            }
-
+            // D-1598, Stefan 28.12.2026: the variant is chosen in the head (headForm()); the list shows only its positions.
             $rows  = array_filter($all, static fn (array $row): bool => $row['position'] > 0);
             $lines = array_column($plain[$assembly->revision] ?? [], null, 'id');
             // D-1178/D-1398, Stefan 20.11. 19:44 («80 Stück»): a piece cut from a strip says its poles and its designator, and
@@ -756,11 +804,18 @@ final class OrdersPage
                     . '<td>' . esc_html($name) . '</td><td>' . esc_html($row['unused'] ? '' : $miss($row, $piece)) . '</td><td></td></tr>';
                 $count++;
             }
+
+            // Stefan 28.12.2026 (Auftrag 147524, «ich kann gar nicht speichern»): the ticks stand in the check column, which the
+            // modeller's save state takes for a bulk selection (F60) — unticking woke no 💾 and the choice was lost. This field
+            // outside the column holds the positions left out; manufacturing.js writes it and announces the change, so the 💾 wakes
+            // and leaving asks. The server reads the ticks themselves ({@see OrderActions::saveOptions()}), not this field.
+            $left .= '<input type="hidden" name="' . esc_attr(self::LEFT_OUT . '[' . $a . ']') . '" form="' . esc_attr($formId) . '" value="'
+                . esc_attr(implode(',', array_map(static fn (array $row): string => (string) $row['position'], array_filter($rows, static fn (array $row): bool => $row['unused'])))) . '" data-taxmod-mf-left-out="' . esc_attr($a) . '">';
         }
 
         // Architecture 16.11.: «Alle auswählen / abwählen» is the tick in the table head, not two buttons. One bar above the
         // table (D-1500), into which the list head puts grouping, filter and search.
-        return [Bar::list(sprintf(_n('%d position', '%d positions', $count, 'taxmod-manufacturing'), $count)) . Table::list([[__('Position', 'taxmod-manufacturing')], [__('Missing', 'taxmod-manufacturing')]], $list), $count];
+        return [Bar::list(sprintf(_n('%d position', '%d positions', $count, 'taxmod-manufacturing'), $count)) . Table::list([[__('Position', 'taxmod-manufacturing')], [__('Missing', 'taxmod-manufacturing')]], $list) . $left, $count];
     }
 
     /**
@@ -1187,7 +1242,7 @@ final class OrdersPage
      * @param array<int, string> $labels
      * @param array<int, list<array{boards: int, position: int, unused: bool}>> $demand assembly → rows, from Demand::of
      */
-    private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = []): string
+    private function headForm(BuildOrder $order, array $labels, int $missing, array $demand = [], int $possible = 0): string
     {
         $planned  = $order->step === 'order_planned';
         $id       = 'taxmod-mf-head-' . $order->id;
@@ -1249,6 +1304,7 @@ final class OrdersPage
                 // D-1463: the revision's status as its first order says it, read here, kept nowhere.
                 'hint' => implode(' · ', array_map(static fn (int $rev, array $status): string => sprintf(__('Status of revision %1$s: %2$s', 'taxmod-manufacturing'), $named[$rev] ?? '#' . $rev, $status['label']),
                     array_keys($statuses), $statuses))],
+            ...$this->variantRows($order, $id),
             ['label' => __('Project', 'taxmod-manufacturing'), 'control' => '<strong>' . self::linkTo(ProjectPages::projectUrl($order->project), $labels[$order->project] ?? '#' . $order->project) . '</strong>'],
             ...self::jumpRows($this->service->projectLinks([$order->project])[$order->project] ?? []),
             ...($this->service->canKit() ? [['label' => __('Kind', 'taxmod-manufacturing'), 'control' => $text($order->kit ? __('Kit', 'taxmod-manufacturing') : __('Fit', 'taxmod-manufacturing'))]] : []),
@@ -1268,7 +1324,9 @@ final class OrdersPage
             // N19c with N10 (2.0, provisional): where the order is worked on — a place with the function «Arbeitsplatz».
             ...$this->workplaceRow($order, $id),
             // Stefan 21.11. 10:34: what is missing matters from «Bereitstellung» on, not while planning.
-            ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)]]),
+            ...($planned || $order->isClosed() ? [] : [['label' => __('Missing pos.', 'taxmod-manufacturing'), 'control' => $text($order->box === null ? '—' : (string) $missing)
+                // Prüftor 28.12.: the rows a stand-in could fill stand beside the count, not in it.
+                . ($order->box === null || $possible === 0 ? '' : ' <span class="taxmod-mf-status taxmod-mf-status-maybe">' . esc_html(sprintf(_n('%d with replacement possible', '%d with replacement possible', $possible, 'taxmod-manufacturing'), $possible)) . '</span>')]]),
         ];
 
         // Stefan 19.12.: what the stock booked and what was transferred stand in the tab «Log»; Stefan 26.12.: scrap and later
@@ -1369,6 +1427,67 @@ final class OrdersPage
             . $this->hidden(['action' => self::ACTION, 'do' => 'head', 'order' => (string) $order->id, 'tab' => $this->tab(), 'ansicht' => sanitize_key((string) ($_GET['ansicht'] ?? ''))])
             . ListPage::form($rows)
             . '</form>' . ($boxForm === '' ? '' : '<div class="taxmod-mf-box-new">' . $boxForm . '</div>');
+    }
+
+    /**
+     * D-1598, Stefan 28.12.2026 («gehört eigentlich in den Kopf … ändern nur in der Planung, im Bau nur angezeigt»): one row
+     * «Variante» per board whose revision names variants — a choice while planning, which the positions below follow at once
+     * and the 💾 saves; afterwards the variant built, to read.
+     *
+     * @return list<array{label: string, control: string, for?: string, hint?: string}>
+     */
+    private function variantRows(BuildOrder $order, string $id): array
+    {
+        $named = $this->service->revisionVariants();
+        $own   = array_values(array_filter($order->assemblies, static fn (Assembly $a): bool => ($named[$a->revision]['variants'] ?? []) !== []));
+
+        if ($own === []) {
+            return [];
+        }
+
+        $names  = $this->service->variantNames(array_merge(...array_map(static fn (Assembly $a): array => $named[$a->revision]['variants'], $own)));
+        $planned = $order->step === 'order_planned';
+        $rows   = [];
+
+        foreach ($own as $assembly) {
+            $label = count($own) > 1 ? sprintf(__('Variant (%s)', 'taxmod-manufacturing'), $this->service->labelsOf([$assembly->revision])[$assembly->revision] ?? '#' . $assembly->revision) : __('Variant', 'taxmod-manufacturing');
+
+            if (! $planned) {
+                $rows[] = ['label' => $label, 'control' => '<strong>' . esc_html($names[$assembly->variant] ?? '—') . '</strong>'];
+
+                continue;
+            }
+
+            $choices = [];
+
+            foreach ($named[$assembly->revision]['variants'] as $variant) {
+                $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
+            }
+
+            $rows[] = ['label' => $label, 'control' => ListPage::field(InputKind::Choice, 'variant[' . $assembly->id . ']', (string) $assembly->variant, ['choices' => $choices, 'form' => self::headFormId($order), 'id' => $id . '-variant-' . $assembly->id]),
+                'hint' => __('The positions below follow the choice at once; 💾 saves it. Changed in planning only.', 'taxmod-manufacturing')];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The variants chosen in the head and not saved yet (assembly → variant), as `taxmod_chosen` sends them.
+     *
+     * @return array<int, int>
+     */
+    private static function chosenVariants(): array
+    {
+        $sent = json_decode(wp_unslash((string) ($_GET['taxmod_chosen'] ?? '')), true);
+        $out  = [];
+
+        foreach (is_array($sent) ? $sent : [] as $key => $value) {
+            if (preg_match('/^variant\[(-?\d+)\]$/', (string) $key, $m) === 1 && is_scalar($value)) {
+                $out[(int) $m[1]] = absint($value);
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -1690,7 +1809,7 @@ final class OrdersPage
     /** Stefan 30.11. 20:31 «die Spalte fehlende Position, die ja eigentlich keine Bedeutung bei fertig hat»: not in the ended tabs. */
     private function endTab(): bool
     {
-        return in_array($this->tab(), ['done', 'order_done', 'order_failed', 'cancelled'], true);
+        return in_array($this->tab(), ['done', 'ended', 'order_done', 'order_failed', 'cancelled'], true);
     }
 
     /**
@@ -1782,7 +1901,8 @@ final class OrdersPage
             'order_staging' => [...$toPlan, self::BULK_BUILDING => $name['order_building'] . ' →', ...$cancel],
             'order_building' => [self::BULK_BACK => ['← ' . $name[$this->service->structure()->hasValue('order_staging') ? 'order_staging' : 'order_planned'], $right,
                 __('The orders go one step back; reservations and container stay. Orders already fitted stay and are named.', 'taxmod-manufacturing')]],
-            'order_test' => $toBuild,
+            // Stefan 28.12.2026: the groups' heads offer what fits their states; each step names the orders it leaves.
+            'order_test', 'final_check' => $toBuild,
             // Nacht-Review 12.12. (fertigung-b 3): «Nacharbeit» shows orders in «Test» — «Fertigstellen →» comes as the bar's
             // dialog; «Wieder aufnehmen» and «Löschen» never apply there, and «← Zurück in Bau» never goes with a piece in rework.
             // Stefan 19.12. «grau, mit dem Hinweis, welcher Status-Rücksprung nötig ist»: the way back stands greyed with its step
@@ -1794,6 +1914,8 @@ final class OrdersPage
                 __('The orders\' finished pieces go back to «Test», untested.', 'taxmod-manufacturing')]] : [],
             'cancelled' => [...$cancel, ...$reopen],
             'order_failed' => $reopen,
+            'ended' => [...($this->service->structure()->hasValue('order_test') ? [self::BULK_BACK_TEST => ['← ' . __('Back to test', 'taxmod-manufacturing'), $right,
+                __('The orders\' finished pieces go back to «Test», untested.', 'taxmod-manufacturing')]] : []), ...$reopen],
             default => [...$cancel, ...$reopen],
         };
     }
@@ -2284,7 +2406,7 @@ final class OrdersPage
             // Nacht-Review 12.12., A7 (D-1701): the way back of a booking is its own step, not the change number.
             . '<div class="description">' . esc_html__('Books the consumption from the container and puts the pieces untested on «Test». If something is missing in the container, nothing happens and the reason is named. Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing') . '</div>';
 
-        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline" ' . self::leaves() . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => ''])
             . ListPage::dialogAction('taxmod-mf-fitfinish-' . $order->id, __('In test', 'taxmod-manufacturing') . ' →', sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), __('Fit everything and to test', 'taxmod-manufacturing'), $order->label),
                 $body, 'do', 'fit_finish', __('Fit and complete', 'taxmod-manufacturing'), '', self::ICON_FORWARD,
@@ -2385,7 +2507,7 @@ final class OrdersPage
             . $this->systemsLines($categories, $labels)
             . '<div class="description">' . esc_html__('Books the consumption of their parts from the container and puts the pieces untested on the place «Test». Fewer than all: the rest stays in build, container and reservations stay. All: the order goes into «Test». Back via «← Back to build» while no piece is tested.', 'taxmod-manufacturing') . '</div>';
 
-        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        return '<form method="post" id="' . esc_attr(self::finishFormId($order)) . '" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline" ' . self::leaves() . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => 'detail'])
             . ListPage::dialogAction('taxmod-mf-finish-' . $order->id, $label, sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $order->kit ? __('Complete kits', 'taxmod-manufacturing') : __('Complete manufacturing', 'taxmod-manufacturing'), $order->label), $body, 'do', 'finish', __('Complete', 'taxmod-manufacturing'),
                 tooltip: __('Book consumption and put the fully fitted pieces on «Test».', 'taxmod-manufacturing'))
@@ -2489,41 +2611,139 @@ final class OrdersPage
      */
     private function projectList(array $orders, array $boxes): string
     {
-        $this->projects ??= $this->service->projects();
-        $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
-        $revisions = $this->service->revisionsOfProjects(array_keys($this->projects));
-        $rows      = '';
+        $parts = $this->projectParts($orders, $boxes);
+        $rows  = '';
 
-        foreach (ProjectOverview::rows($this->projects, $boxes) as $row) {
-            $project = $row['project'];
-            $open    = array_filter($orders, static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed());
-            // Stefan 01.12.: one entry per line, and a revision opens in the module's own «Revisionen», not in the model.
-            // Nacht-Review 12.12. (fertigung-a 6/12): an order opens under the menu point of its step; links through the renderer.
-            $orderLinks = implode('<br>', array_map(fn (BuildOrder $o): string => self::linkTo($this->orderUrl($o), $o->label), $open));
-            $revisionLinks = implode('<br>', array_map(fn (array $r): string => self::linkTo($this->url(['tab' => 'revisions', 'revision' => $r['revision']]),
-                $r['board_label'] . ' · ' . $r['revision_label']), $revisions[$project] ?? []));
-            $rows .= ListPage::row('taxmod-mf-projects', (string) $project, [
-                self::linkTo(ProjectPages::projectUrl($project), $row['label']),
-                $row['boxes'] === [] ? '—' : esc_html(implode(', ', $row['boxes'])),
-                esc_html($row['pieces'] === null ? '—' : ListPage::number($row['pieces'], 2)),
-                $revisionLinks === '' ? '—' : $revisionLinks,
-                $orderLinks === '' ? '—' : $orderLinks,
-            ], ListPage::openButton(ProjectPages::projectUrl($project)) . ' ' . (isset($this->boards[$project])
-                ? $this->createAction($project, ProjectOverview::onlyBox($row), true)
-                : ListPage::iconButton(self::ICON_CREATE, self::createWord(), disabled: self::noPlanWord(), primary: true)), '');
+        foreach ($parts['rows'] as $project => $row) {
+            $rows .= ListPage::row('taxmod-mf-projects', (string) $project, [self::linkTo(ProjectPages::projectUrl($project), $row['label']), ...array_values($row['cells'])],
+                ListPage::openButton(ProjectPages::projectUrl($project)) . ' ' . $row['actions'], '');
         }
 
         if ($rows === '') {
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('No projects.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return Table::list([
-            [__('Project', 'taxmod-manufacturing')],
-            [__('Container', 'taxmod-manufacturing')],
-            [__('Content (pieces)', 'taxmod-manufacturing'), '8em'],
-            [__('Revisions', 'taxmod-manufacturing')],
-            [__('Open orders', 'taxmod-manufacturing')],
-        ], $rows);
+        return Table::list([[__('Project', 'taxmod-manufacturing')], ...array_map(static fn (array $c): array => [$c['label'], $c['width']], $parts['columns'])], $rows);
+    }
+
+    /**
+     * Nacht-Review 12.12. (fertigung-a 6): the step the boards give, so an order's link names the menu point of its step.
+     *
+     * @return list<BuildOrder>
+     */
+    private function openOf(int $project): array
+    {
+        return array_values(array_filter($this->service->derived($this->service->orders()), static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
+    }
+
+    /** @param list<BuildOrder> $open */
+    private function ordersHtml(array $open): string
+    {
+        return $open === [] ? '<p>—</p>' : '<ul>' . implode('', array_map(fn (BuildOrder $o): string => '<li>' . self::linkTo($this->orderUrl($o), $o->label) . '</li>', $open)) . '</ul>';
+    }
+
+    private function openOrders(int $project): string
+    {
+        return $this->ordersHtml($this->openOf($project));
+    }
+
+    /**
+     * {@see ProjectPages::PROJECTS_PARTS_FILTER}: what «Projekte» shows of the given projects (all without ids), for the project list
+     * and the project page of the module «Entwicklung»; null when the orders cannot be read.
+     *
+     * @param list<int> $projects
+     * @return array{columns: list<array{key: string, label: string, width: string, number: bool}>, rows: array<int, array{label: string, cells: array<string, string>, texts: array<string, string>, actions: string, build?: string}>, create: string}|null
+     *         only for given ids: `build` «Fertigen» (the dialog of a new order), `jumps` the post and link buttons, `sections`
+     *         revisions, open orders and project boxes — what the manufacturing's own project page showed
+     */
+    public function projectPartsOf(array $projects = []): ?array
+    {
+        if ($this->service->structure()->missing() !== []) {
+            return null;
+        }
+
+        try {
+            $parts = $this->projectParts($this->service->orders(), $this->service->projectBoxes(), $projects);
+        } catch (ManufacturingError) {
+            return null;
+        }
+
+        if ($projects !== []) {
+            // Stefan 28.12.2026 («im Projekt selbst sagen, das möchte ich jetzt fertigen»): on a project's page «Fertigen» in its bar —
+            // the same dialog, the revision chosen in it; without a build plan none.
+            foreach ($parts['rows'] as $project => $row) {
+                $parts['rows'][$project]['build'] = isset($this->boards[$project]) ? $this->createAction($project, 0, false, __('Manufacture', 'taxmod-manufacturing')) : '';
+                // One project page (Stefan 28.12.2026): what the manufacturing's own project page showed goes with it.
+                $parts['rows'][$project]['jumps']    = $this->pages()->jumpsOf($project);
+                $parts['rows'][$project]['sections'] = $this->pages()->sectionsOf($project, $row['label'], $this->revisionList($project), $this->openOrders($project));
+            }
+        }
+
+        return $parts;
+    }
+
+    /**
+     * What this list shows of each project beside its name — its boxes, their content, the revisions, the open orders and the row's
+     * «Neuer Auftrag» («Öffnen» is the list's own) — and the bar's «Neuer Auftrag»; for this list and for the module «Entwicklung»
+     * ({@see self::projectPartsOf()}), so nothing of it is lost there. `texts` are the cells as plain text for search,
+     * filter and order.
+     *
+     * @param list<BuildOrder> $orders
+     * @param array<int, array{project: int, label: string, pieces: ?float}> $boxes
+     * @param list<int> $only these projects alone, or all
+     * @return array{columns: list<array{key: string, label: string, width: string, number: bool}>, rows: array<int, array{label: string, cells: array<string, string>, texts: array<string, string>, actions: string}>, create: string}
+     */
+    private function projectParts(array $orders, array $boxes, array $only = []): array
+    {
+        $this->projects ??= $this->service->projects();
+        $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
+        $revisions = $this->service->revisionsOfProjects($only === [] ? array_keys($this->projects) : array_values(array_intersect($only, array_keys($this->projects))));
+        $rows      = [];
+
+        foreach (ProjectOverview::rows($this->projects, $boxes) as $row) {
+            $project = $row['project'];
+
+            if ($only !== [] && ! in_array($project, $only, true)) {
+                continue;
+            }
+
+            $open    = array_values(array_filter($orders, static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
+            $revs    = $revisions[$project] ?? [];
+            $names   = array_map(static fn (array $r): string => $r['board_label'] . ' · ' . $r['revision_label'], $revs);
+            // Stefan 01.12.: one entry per line, and a revision opens in the module's own «Revisionen», not in the model.
+            // Nacht-Review 12.12. (fertigung-a 6/12): an order opens under the menu point of its step; links through the renderer.
+            $orderLinks    = implode('<br>', array_map(fn (BuildOrder $o): string => self::linkTo($this->orderUrl($o), $o->label), $open));
+            $revisionLinks = implode('<br>', array_map(fn (array $r, string $n): string => self::linkTo($this->url(['tab' => 'revisions', 'revision' => $r['revision']]), $n), $revs, $names));
+            $rows[$project] = [
+                'label'   => $row['label'],
+                'cells'   => [
+                    'boxes'     => $row['boxes'] === [] ? '—' : esc_html(implode(', ', $row['boxes'])),
+                    'pieces'    => esc_html($row['pieces'] === null ? '—' : ListPage::number($row['pieces'], 2)),
+                    'revisions' => $revisionLinks === '' ? '—' : $revisionLinks,
+                    'orders'    => $orderLinks === '' ? '—' : $orderLinks,
+                ],
+                'texts'   => [
+                    'boxes'     => implode(', ', $row['boxes']),
+                    'pieces'    => $row['pieces'] === null ? '' : (string) $row['pieces'],
+                    'revisions' => implode(', ', $names),
+                    'orders'    => implode(', ', array_map(static fn (BuildOrder $o): string => $o->label, $open)),
+                ],
+                'actions' => (isset($this->boards[$project])
+                    ? $this->createAction($project, ProjectOverview::onlyBox($row), true)
+                    : ListPage::iconButton(self::ICON_CREATE, self::createWord(), disabled: self::noPlanWord(), primary: true)),
+            ];
+        }
+
+        return [
+            'columns' => [
+                ['key' => 'boxes', 'label' => __('Container', 'taxmod-manufacturing'), 'width' => '', 'number' => false],
+                ['key' => 'pieces', 'label' => __('Content (pieces)', 'taxmod-manufacturing'), 'width' => '8em', 'number' => true],
+                ['key' => 'revisions', 'label' => __('Revisions', 'taxmod-manufacturing'), 'width' => '', 'number' => false],
+                ['key' => 'orders', 'label' => __('Open orders', 'taxmod-manufacturing'), 'width' => '', 'number' => false],
+            ],
+            'rows'    => $rows,
+            'create'  => $only === [] ? $this->createAction() : '',
+        ];
     }
 
     /**
@@ -2615,7 +2835,7 @@ final class OrdersPage
      * «Neuer Auftrag»; from a project (D-1325) with its project and its only box filled in. On a project row it is the row's
      * main function: a round blue icon with its word as tooltip (D-1683), its dialog named by the project so rows don't share one.
      */
-    private function createAction(int $project = 0, int $box = 0, bool $row = false): string
+    private function createAction(int $project = 0, int $box = 0, bool $row = false, string $opener = ''): string
     {
         $this->projects ??= $this->service->projects();
         $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
@@ -2651,6 +2871,24 @@ final class OrdersPage
             }
         }
 
+        // D-1598, Stefan 28.12.2026 («müsste beim Projekt, wenn ich das in Planung gebe, … im Dialog abgefragt werden»): a revision
+        // with variants asks which one is built; only the chosen revision's choice is sent (hidden parts are disabled).
+        $named = $this->service->revisionVariants();
+        $own   = array_filter(array_merge([], ...array_values($revs)), static fn (array $r): bool => ($named[$r['revision']]['variants'] ?? []) !== []);
+        $names = $own === [] ? [] : $this->service->variantNames(array_merge(...array_map(static fn (array $r): array => $named[$r['revision']]['variants'], array_values($own))));
+
+        foreach ($own as $r) {
+            $variants = $named[$r['revision']]['variants'];
+            $choices  = [];
+
+            foreach ($variants as $variant) {
+                $choices[(string) $variant] = $names[$variant] ?? '#' . $variant;
+            }
+
+            $body .= ListPage::shownBy('revision', (string) $r['revision'], '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Variant', 'taxmod-manufacturing') . '<br>'
+                . ListPage::field(InputKind::Choice, self::variantField((int) $r['revision']), (string) $variants[0], ['choices' => $choices]) . '</div>');
+        }
+
         // Stefan 20.12.: the desired date comes with the order; afterwards only «Planung» changes it.
         if ($this->service->structure()->hasField('order_due')) {
             $body .= '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Desired date', 'taxmod-manufacturing') . '<br>'
@@ -2661,8 +2899,9 @@ final class OrdersPage
 
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()])
-            . ListPage::dialogAction('taxmod-mf-new' . $suffix, self::createWord(), __('Create: manufacturing order', 'taxmod-manufacturing'), $body, 'do', 'create', __('Create', 'taxmod-manufacturing'),
-                icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('New manufacturing order for this project', 'taxmod-manufacturing') : '', primary: $row)
+            . ListPage::dialogAction('taxmod-mf-new' . $suffix . ($opener === '' ? '' : '-build'), $opener === '' ? self::createWord() : $opener, __('Create: manufacturing order', 'taxmod-manufacturing'), $body, 'do', 'create', __('Create', 'taxmod-manufacturing'),
+                // Earth page run 28.12.: «Kit (Platine + Teile zum Verkauf)» wrapped in the narrow column.
+                wide: true, icon: $row ? self::ICON_CREATE : '', tooltip: $row ? __('New manufacturing order for this project', 'taxmod-manufacturing') : '', primary: $row)
             . '</form>';
     }
 
@@ -2681,6 +2920,12 @@ final class OrdersPage
         return '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Container', 'taxmod-manufacturing') . '<br>'
             . SelectMarkup::of(self::boxField($project), [0 => __('— no container —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false)
             . ($skip ? '<br><span class="description">' . esc_html__('Needed: «Skip planning» is on.', 'taxmod-manufacturing') . '</span>' : '') . '</label>';
+    }
+
+    /** D-1598: the name of a new order's variant field for one revision ({@see createAction()}). */
+    public static function variantField(int $revision): string
+    {
+        return 'variant_' . $revision;
     }
 
     /** The name of a new order's box field for one project ({@see boxChoice()}). */
@@ -2852,7 +3097,7 @@ final class OrdersPage
         // Nacht-Review 12.12. (fertigung-a 27): the confirm button says the action, without the opener's arrow or ellipsis.
         $submit = $submit !== '' ? $submit : trim(str_replace(['←', '→', '…'], '', $opener));
 
-        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
+        return '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="taxmod-mf-inline" ' . self::leaves() . '>' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'order' => (string) $order->id, 'tab' => $this->tab(), 'view' => absint($_GET['auftrag'] ?? 0) === $order->id ? 'detail' : ''])
             // D-1436: the title is the verb, and the order it acts on.
             . ListPage::dialogAction('taxmod-mf-' . $do . '-' . $order->id, $opener, sprintf(__('%1$s: %2$s', 'taxmod-manufacturing'), $title, $order->label), '<p>' . $body . '</p>' . $fields, 'do', $do,
@@ -3104,8 +3349,12 @@ final class OrdersPage
         return match ($tab) {
             'done', 'order_done' => $order->step === 'order_done',
             'cancelled'          => $order->step === 'order_cancelled',
-            'order_planned', 'order_staging', 'order_building', 'order_test', 'order_failed' => $order->step === $tab,
+            'order_planned', 'order_staging', 'order_building', 'order_failed' => $order->step === $tab,
+            // Stefan 28.12.2026: «Test» and «Nacharbeit» each show only their own orders, «Endkontrolle» both.
+            'order_test'         => $order->step === 'order_test' && ! $this->service->inRework($order->id),
             'order_rework'       => $order->step === 'order_test' && $this->service->inRework($order->id),
+            'final_check'        => $order->step === 'order_test',
+            'ended'              => in_array($order->step, ['order_done', 'order_failed', 'order_cancelled'], true),
             'all'                => true,
             default     => ! $order->isClosed(),
         };
@@ -3149,9 +3398,6 @@ final class OrdersPage
         if (isset(self::VIEWS[$view])) {
             $args['module'] = self::VIEWS[$view];
             unset($args['tab']);
-        } elseif ($view === 'order_rework') {
-            // Nacht-Review 12.12. (fertigung-a 6): «Nacharbeit» is a view of «In Test», so that menu point is marked, not «Projekte».
-            $args['module'] = self::VIEWS['order_test'];
         }
 
         // The arguments win: a view names its own menu point's slug.
