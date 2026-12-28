@@ -29,13 +29,13 @@ final class Plugin
         add_action('plugins_loaded', [$this, 'bootWhenModellerIsThere']);
     }
 
-    public const STOCK_VERSION = '1.9.0'; // Logistik 1.9.0 (2.0): kit filter and building without a box need stock 1.9.0. Before: Logistik 1.0: manufacturing 1.0 runs with stock 1.0 only. Before: 0.64.120.
+    public const STOCK_VERSION = '1.9.14'; // Logistik 1.9.14: the menu «Entwicklung & Fertigung» (D-1871) needs stock #862. Before: Logistik 1.9.0 (2.0): kit filter and building without a box need stock 1.9.0. Before: Logistik 1.0: manufacturing 1.0 runs with stock 1.0 only. Before: 0.64.120.
 
     /** R9 2.0: from this modeller on a head fact may stand for a head field (wp-taxonomy-modeler#1003); older ones draw both. */
     public const HEAD_FACT_MODELLER = '1.9.7';
 
     /** F62 (Stefan 28.12.2026, 147524): from this modeller on a step form marked `data-taxmod-leaves` asks before unsaved changes go (wp-taxonomy-modeler#1021); the Prüftor sets the released version. */
-    public const LEAVES_MODELLER = '1.9.10';
+    public const LEAVES_MODELLER = '1.9.11';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
