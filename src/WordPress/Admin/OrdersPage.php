@@ -137,6 +137,8 @@ final class OrdersPage
     public const BULK_FIT_NONE = 'taxmod_manufacturing_fit_none';
 
     public const BULK_UNUSE = 'taxmod_manufacturing_unuse';
+    /** Planning: per board the positions left out, as the ticks say — only so the head's 💾 sees the change (Stefan 28.12.2026). */
+    public const LEFT_OUT = 'left_out';
 
     public const BULK_USE = 'taxmod_manufacturing_use';
 
@@ -707,6 +709,7 @@ final class OrdersPage
         $formId = self::headFormId($order);
         $boards = $this->boardNames(array_map(static fn (Assembly $a): int => $a->revision, $order->assemblies), $labels);
         $list   = '';
+        $left   = '';
         $count  = 0;
         $named  = $this->service->revisionVariants();
         $names  = $this->service->variantNames(array_merge(...array_map(static fn (array $r): array => $r['variants'], array_values($named)) ?: [[]]));
@@ -756,11 +759,18 @@ final class OrdersPage
                     . '<td>' . esc_html($name) . '</td><td>' . esc_html($row['unused'] ? '' : $miss($row, $piece)) . '</td><td></td></tr>';
                 $count++;
             }
+
+            // Stefan 28.12.2026 (Auftrag 147524, «ich kann gar nicht speichern»): the ticks stand in the check column, which the
+            // modeller's save state takes for a bulk selection (F60) — unticking woke no 💾 and the choice was lost. This field
+            // outside the column holds the positions left out; manufacturing.js writes it and announces the change, so the 💾 wakes
+            // and leaving asks. The server reads the ticks themselves ({@see OrderActions::saveOptions()}), not this field.
+            $left .= '<input type="hidden" name="' . esc_attr(self::LEFT_OUT . '[' . $a . ']') . '" form="' . esc_attr($formId) . '" value="'
+                . esc_attr(implode(',', array_map(static fn (array $row): string => (string) $row['position'], array_filter($rows, static fn (array $row): bool => $row['unused'])))) . '" data-taxmod-mf-left-out="' . esc_attr($a) . '">';
         }
 
         // Architecture 16.11.: «Alle auswählen / abwählen» is the tick in the table head, not two buttons. One bar above the
         // table (D-1500), into which the list head puts grouping, filter and search.
-        return [Bar::list(sprintf(_n('%d position', '%d positions', $count, 'taxmod-manufacturing'), $count)) . Table::list([[__('Position', 'taxmod-manufacturing')], [__('Missing', 'taxmod-manufacturing')]], $list), $count];
+        return [Bar::list(sprintf(_n('%d position', '%d positions', $count, 'taxmod-manufacturing'), $count)) . Table::list([[__('Position', 'taxmod-manufacturing')], [__('Missing', 'taxmod-manufacturing')]], $list) . $left, $count];
     }
 
     /**

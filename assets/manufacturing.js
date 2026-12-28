@@ -207,3 +207,45 @@
         }
     });
 })();
+
+/* Stefan 28.12.2026 (Auftrag 147524, «ich kann gar nicht speichern»): the planning ticks «wird gebaut» stand in the check column,
+   which the modeller's save state reads as a bulk selection (F60) — unticking woke no 💾, and the choice was lost on the next step.
+   Per board one hidden field outside that column holds the positions left out; it is written here after every tick (also the
+   head's «alle», which WordPress sets without an event) and announces its change, so the 💾 wakes and leaving the page asks. */
+(function () {
+    'use strict';
+
+    function ticksOf(mirror) {
+        var name = 'build[' + mirror.getAttribute('data-taxmod-mf-left-out') + '][]';
+
+        return Array.prototype.filter.call(mirror.form ? mirror.form.elements : [], function (field) {
+            return field.name === name && field.type === 'checkbox';
+        });
+    }
+
+    function follow() {
+        document.querySelectorAll('input[data-taxmod-mf-left-out]').forEach(function (mirror) {
+            var left = ticksOf(mirror).filter(function (tick) {
+                return !tick.checked;
+            }).map(function (tick) {
+                return tick.value;
+            }).join(',');
+
+            if (left !== mirror.value) {
+                mirror.value = left;
+                mirror.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        });
+    }
+
+    function later(event) {
+        var target = event.target;
+
+        if (target && target.type === 'checkbox' && document.querySelector('input[data-taxmod-mf-left-out]')) {
+            setTimeout(follow, 0);
+        }
+    }
+
+    document.addEventListener('change', later);
+    document.addEventListener('click', later);
+})();
