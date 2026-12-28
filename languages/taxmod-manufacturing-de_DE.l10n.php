@@ -785,5 +785,6 @@ return [
         'Empty = not entered. A step outside its tolerance or «not ok» is no pass — then «Rework …».' => 'Leer = nicht erfasst. Ein Schritt außerhalb der Toleranz oder «nicht ok» ist kein Bestehen – dann «Nacharbeit …».',
         'The place «Test» is set under Processes › Goods in.' => 'Den Platz «Test» stellst du unter Prozesse › Wareneingang ein.',
         'To goods in' => 'Zum Wareneingang',
+        'Place «Test»' => 'Platz «Test»',
     ],
 ];

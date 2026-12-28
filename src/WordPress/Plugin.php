@@ -84,6 +84,8 @@ final class Plugin
         add_action('rest_api_init', [$this, 'registerSettings']);
         // D-1305: the tab «Produktion» on Taxonomy Modeller › Configuration.
         add_filter('taxmod_config_tabs', [SettingsTab::class, 'register']);
+        // Prüftor 28.12.2026: the pointer to the place «Test» after the stock's lines (priority 10), so it ends the page.
+        add_filter('taxmod_config_tab_lines', [SettingsTab::class, 'testPlaceLine'], 20, 2);
         // Stefan 06.12.2026: what the flat consumables cover, for the offer text of the sale (placeholder {verbrauch_inhalt}).
         add_filter(self::CONSUMABLES, static fn (mixed $given): array => ['contents' => SettingsTab::settings()->consumables, 'rate' => SettingsTab::settings()->jointRate, 'minimum' => SettingsTab::settings()->jointMinimum]);
         // D-1085: a module's page opens inside the logistics frame; the stock module draws the navigation.
