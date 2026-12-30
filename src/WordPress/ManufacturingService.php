@@ -4439,11 +4439,15 @@ final class ManufacturingService
         return $rows === [] ? [] : ProjectSources::rows($rows, $version, $this->gitHubTags(...));
     }
 
-    /** How long a repository's tags are kept, and a failed read (GitHub allows few unauthenticated reads an hour). */
+    /** How long a repository's tags are kept, and a failed read (GitHub allows 60 unauthenticated reads an hour). */
     private const TAGS_KEEP  = 12 * HOUR_IN_SECONDS;
     private const TAGS_RETRY = 30 * MINUTE_IN_SECONDS;
 
-    /** @return list<string> the repository's tag names, read from GitHub at most every {@see TAGS_KEEP} */
+    /** GitHub's limit for reads without a token — kept by the modeller's one transport (D-1713); short, the page waits for it. */
+    private const TAGS_PER_DAY  = 1000;
+    private const TAGS_TIMEOUT  = 2;
+
+    /** @return list<string> the repository's tag names, read from GitHub at most every {@see TAGS_KEEP}; [] when it can not be reached */
     private function gitHubTags(string $owner, string $name): array
     {
         $key  = 'taxmod_mf_tags_' . md5(strtolower($owner . '/' . $name));
@@ -4453,12 +4457,30 @@ final class ManufacturingService
             return array_values(array_filter($kept, 'is_string'));
         }
 
-        $answer = wp_remote_get('https://api.github.com/repos/' . rawurlencode($owner) . '/' . rawurlencode($name) . '/tags?per_page=100', [
-            'timeout' => 5,
-            'headers' => ['Accept' => 'application/vnd.github+json', 'User-Agent' => 'taxmod-manufacturing'],
-        ]);
-        $list   = is_wp_error($answer) || wp_remote_retrieve_response_code($answer) !== 200 ? null : json_decode(wp_remote_retrieve_body($answer), true);
-        $tags   = is_array($list) ? array_values(array_filter(array_map(static fn (mixed $t): mixed => is_array($t) ? ($t['name'] ?? null) : null, $list), 'is_string')) : [];
+        $list = null;
+
+        if (class_exists(\Taxmod\WordPress\Http\WpHttpTransport::class) && class_exists(\Taxmod\Core\Http\CallLimit::class)) {
+            $failed    = static fn (string $why): \Throwable => new \RuntimeException($why);
+            $transport = \Taxmod\WordPress\Http\WpHttpTransport::limited(
+                $failed,
+                new \Taxmod\Core\Http\CallLimit('github', 0.0, self::TAGS_PER_DAY),
+                static fn (string $why, mixed $limit): \Throwable => new \RuntimeException($why),
+                timeout: self::TAGS_TIMEOUT,
+            );
+
+            try {
+                $answer = $transport->send(new \Taxmod\Core\Http\HttpRequest('GET', 'https://api.github.com/repos/' . rawurlencode($owner) . '/' . rawurlencode($name) . '/tags?per_page=100', [
+                    'Accept'     => 'application/vnd.github+json',
+                    'User-Agent' => 'taxmod-manufacturing',
+                ]));
+                // 403 and 429 are GitHub's «too many» without a token: unreachable, like no answer.
+                $list = $answer->status === 200 ? json_decode($answer->body, true) : null;
+            } catch (\RuntimeException) {
+                $list = null;
+            }
+        }
+
+        $tags = is_array($list) ? array_values(array_filter(array_map(static fn (mixed $t): mixed => is_array($t) ? ($t['name'] ?? null) : null, $list), 'is_string')) : [];
 
         set_transient($key, $tags, is_array($list) ? self::TAGS_KEEP : self::TAGS_RETRY);
 
