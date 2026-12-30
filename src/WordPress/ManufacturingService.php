@@ -3261,6 +3261,7 @@ final class ManufacturingService
         $done  = max(1, min(array_map(static fn (Assembly $a): int => $a->done, $order->assemblies) ?: [1]));
         $deals  = [];
         $tested = $this->allMinutes($order->id, 'test');
+        $staged = $this->stagingHours($order->id);
 
         foreach ($this->costOf($lots) as $lot => $cost) {
             $deal = (int) ($cost['deal'] ?? 0);
@@ -3270,7 +3271,8 @@ final class ManufacturingService
             }
 
             $deals[$deal] = true;
-            $args         = ['lot' => (int) $lot, 'setup_hours' => $this->stagingHours($order->id), 'work_minutes' => $this->allMinutes($order->id, 'build') / $done]
+            // Earth r92: an order completed before the entries (the setting's staging frozen, no «Bereitstellung» recorded) keeps its staging.
+            $args         = ['lot' => (int) $lot, 'work_minutes' => $this->allMinutes($order->id, 'build') / $done] + ($staged > 0.0 ? ['setup_hours' => $staged] : [])
                 // Earth r91: a completion without test entries (before they were booked) keeps its test time.
                 + (($cost['test']['minutes'] ?? null) === null || $tested <= 0.0 ? [] : ['test_minutes' => $tested / $done]);
             $answer       = apply_filters(self::RECALCULATE_FILTER, null, $args);
