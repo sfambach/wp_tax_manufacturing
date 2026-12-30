@@ -4457,27 +4457,22 @@ final class ManufacturingService
             return array_values(array_filter($kept, 'is_string'));
         }
 
-        $list = null;
+        $transport = \Taxmod\WordPress\Http\WpHttpTransport::limited(
+            static fn (string $why): \Throwable => new \RuntimeException($why),
+            new \Taxmod\Core\Http\CallLimit('github', 0.0, self::TAGS_PER_DAY),
+            static fn (string $why, mixed $limit): \Throwable => new \RuntimeException($why),
+            timeout: self::TAGS_TIMEOUT,
+        );
 
-        if (class_exists(\Taxmod\WordPress\Http\WpHttpTransport::class) && class_exists(\Taxmod\Core\Http\CallLimit::class)) {
-            $failed    = static fn (string $why): \Throwable => new \RuntimeException($why);
-            $transport = \Taxmod\WordPress\Http\WpHttpTransport::limited(
-                $failed,
-                new \Taxmod\Core\Http\CallLimit('github', 0.0, self::TAGS_PER_DAY),
-                static fn (string $why, mixed $limit): \Throwable => new \RuntimeException($why),
-                timeout: self::TAGS_TIMEOUT,
-            );
-
-            try {
-                $answer = $transport->send(new \Taxmod\Core\Http\HttpRequest('GET', 'https://api.github.com/repos/' . rawurlencode($owner) . '/' . rawurlencode($name) . '/tags?per_page=100', [
-                    'Accept'     => 'application/vnd.github+json',
-                    'User-Agent' => 'taxmod-manufacturing',
-                ]));
-                // 403 and 429 are GitHub's «too many» without a token: unreachable, like no answer.
-                $list = $answer->status === 200 ? json_decode($answer->body, true) : null;
-            } catch (\RuntimeException) {
-                $list = null;
-            }
+        try {
+            $answer = $transport->send(new \Taxmod\Core\Http\HttpRequest('GET', 'https://api.github.com/repos/' . rawurlencode($owner) . '/' . rawurlencode($name) . '/tags?per_page=100', [
+                'Accept'     => 'application/vnd.github+json',
+                'User-Agent' => 'taxmod-manufacturing',
+            ]));
+            // 403 and 429 are GitHub's «too many» without a token: unreachable, like no answer.
+            $list = $answer->status === 200 ? json_decode($answer->body, true) : null;
+        } catch (\RuntimeException) {
+            $list = null;
         }
 
         $tags = is_array($list) ? array_values(array_filter(array_map(static fn (mixed $t): mixed => is_array($t) ? ($t['name'] ?? null) : null, $list), 'is_string')) : [];
