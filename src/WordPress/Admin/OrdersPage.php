@@ -2597,10 +2597,10 @@ final class OrdersPage
             . $scope
             /* translators: 1: wage per hour, 2: set-up hours per order */
             . '<div class="description">' . esc_html(sprintf($order->kit
-                /* translators: 1: wage per hour, 2: set-up hours per order */
+                /* translators: 1: wage per hour, 2: staging hours recorded */
                 // Nacht-Review 12.12. (fertigung-a 25/28): the money format brings its «€»; «Einstandspreise», no «Kauf».
-                ? __('Price per kit = board and parts (cost prices of the consumed lots) + staging (%2$s h per order, spread) + packing time × %1$s per hour. Adjustable under Production.', 'taxmod-manufacturing')
-                : __('Price per piece = parts (cost prices of the consumed lots) + staging (%2$s h per order, spread) + time × %1$s per hour. Adjustable under Production.', 'taxmod-manufacturing'), $money($settings->wage), ListPage::number($settings->setupHours, 2))) . '</div>';
+                ? __('Price per kit = board and parts (cost prices of the consumed lots) + staging (%2$s h recorded, spread) + packing time × %1$s per hour. Adjustable under Production.', 'taxmod-manufacturing')
+                : __('Price per piece = parts (cost prices of the consumed lots) + staging (%2$s h recorded, spread) + time × %1$s per hour. Adjustable under Production.', 'taxmod-manufacturing'), $money($settings->wage), ListPage::number($this->service->stagingHours($order->id), 2))) . '</div>';
     }
 
     /**

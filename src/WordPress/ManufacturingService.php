@@ -2606,7 +2606,7 @@ final class ManufacturingService
             // Stefan 30.12.2026 «die Zeiten kann ich bei der Fertigstellung nicht sehen»: the time given in the dialog beyond what
             // was recorded becomes an entry of «Bau», so the block «Zeiten» shows what the price counts.
             if ($minutes !== null) {
-                $this->bookGivenTime($built->id, $minutes * $boards, self::BUILD_KINDS, 'build');
+                $this->bookGivenTime($built->id, $minutes * $boards, ['build'], 'build');
             }
 
             // D-1475: the stopwatch's time is booked onto these boards — back to nothing, in this act.
@@ -2705,7 +2705,7 @@ final class ManufacturingService
 
         $settings = \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings();
 
-        return Costing::perBoard($order->id, $today, $made, $use, (array) ($answer['parts'] ?? []), $minutes, $settings->wage, $settings->setupHours,
+        return Costing::perBoard($order->id, $today, $made, $use, (array) ($answer['parts'] ?? []), $minutes, $settings->wage, $this->stagingHours($order->id),
             max(1, $order->count * count($order->assemblies)), array_map('floatval', (array) ($answer['scrap'] ?? [])), $settings->consumablesFor($joints));
     }
 
@@ -3194,13 +3194,27 @@ final class ManufacturingService
         return array_sum(array_map(static fn (string $kind): float => $open[$kind] ?? 0.0, (array) $kinds)) / 60;
     }
 
-    /** D-1475/D-1629: the recorded build time for the completion dialog — from the entries once there, else the order's stopwatch. */
     /**
      * A time given by hand at a completion (minutes of all its boards) that is more than the open entries of these kinds: the
      * difference as one entry of `$kind`, so the block «Zeiten» and the price name the same time. Less than recorded writes nothing.
      *
      * @param list<string> $kinds
      */
+    /**
+     * Stefan 30.12.2026 «nee kein standard»: the staging of the price is the time recorded in «Bereitstellung» — all of it, settled
+     * or not, so every completion of the order carries its share; none recorded is 0. Without time entries the setting as before.
+     */
+    public function stagingHours(int $order): float
+    {
+        $times = $this->timeEntries();
+
+        if ($times === null) {
+            return \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings()->setupHours;
+        }
+
+        return ($times->logsOf([$order])[$order]->totals(self::now())['staging'] ?? 0.0) / 3600;
+    }
+
     private function bookGivenTime(int $order, float $minutes, array $kinds, string $kind): void
     {
         $times   = $this->timeEntries();
@@ -3211,9 +3225,13 @@ final class ManufacturingService
         }
     }
 
+    /**
+     * D-1475/D-1629: the recorded build time for the completion dialog — from the entries once there, else the order's stopwatch.
+     * Stefan 30.12.2026: only «Bau»; the staging time is the price's «Bereitstellung» ({@see stagingHours()}).
+     */
     public function recordedMinutes(BuildOrder $order): float
     {
-        return $this->timeEntries() !== null ? $this->openMinutes($order->id, self::BUILD_KINDS) : Stopwatch::minutes($order, self::now());
+        return $this->timeEntries() !== null ? $this->openMinutes($order->id, 'build') : Stopwatch::minutes($order, self::now());
     }
 
     /** D-1629: set once the times of the order fields stand as entries (the migration below). */
