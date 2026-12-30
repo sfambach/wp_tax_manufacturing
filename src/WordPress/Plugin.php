@@ -213,6 +213,8 @@ final class Plugin
         add_filter(Admin\ProjectPages::PROJECT_PARTS_FILTER, static fn (mixed $given, mixed $project): mixed => is_array($given) ? $given : Admin\ProjectPages::partsOf(new ManufacturingService(), (int) $project), 10, 2);
 
         // Konzept Entwicklung §Fazit: per board of a revision what the last completion cost and how long it took, for the post's «Fazit».
+        // Stefan 2026-12-30: the project's original page and repository among a revision's «Quellen» in the record view (modeller).
+        add_filter('taxmod_record_view_sources', static fn (mixed $rows, mixed $record): array => [...(is_array($rows) ? $rows : []), ...(new ManufacturingService())->projectSourceRows((int) $record)], 10, 2);
         add_filter(Admin\ProjectPages::REVISION_FACTS_FILTER, static fn (mixed $given, mixed $revision): mixed => is_array($given) ? $given : (new ManufacturingService())->revisionFacts((int) $revision), 10, 2);
 
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.

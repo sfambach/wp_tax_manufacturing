@@ -21,6 +21,7 @@ use TaxmodManufacturing\WordPress\Admin\ProjectPages;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\PositionCounts;
 use TaxmodManufacturing\Core\ProjectLinks;
+use TaxmodManufacturing\Core\ProjectSources;
 use TaxmodManufacturing\Core\RevisionPlans;
 use TaxmodManufacturing\Core\RevisionStatus;
 use TaxmodManufacturing\Core\Staging;
@@ -4384,6 +4385,84 @@ final class ManufacturingService
         }
 
         return $out;
+    }
+
+    /**
+     * Stefan 2026-12-30: the project's original page and repository as rows of the revision's «Quellen» in the record view, the
+     * repository at the tag of the revision's version where there is one ({@see ProjectSources}). [] for any other record, and
+     * until the two source categories are set in the structure.
+     *
+     * @return list<array{label: string, address: string, category: int}>
+     */
+    public function projectSourceRows(int $revision): array
+    {
+        $s = $this->structure();
+
+        foreach (['revision_sources', 'source_website', 'source_category', 'label'] as $key) {
+            if (! $s->hasField($key)) {
+                return [];
+            }
+        }
+
+        $categories = [];
+
+        foreach (['category_original' => false, 'category_repository' => true] as $key => $repository) {
+            $s->hasValue($key) && $categories[$s->value($key)] = $repository;
+        }
+
+        $project = $categories === [] ? 0 : $this->projectOfBoard($this->boardsOfRevisions([$revision])[$revision] ?? 0);
+
+        if ($project === 0) {
+            return [];
+        }
+
+        $own     = $this->modelRecords([$project, $revision]);
+        $sources = array_map('intval', $own->all($project, $s->field('revision_sources')));
+        $table   = $this->modelRecords($sources);
+        $rows    = [];
+
+        foreach ($sources as $source) {
+            $category = (int) ($table->first($source, $s->field('source_category')) ?? 0);
+
+            if (isset($categories[$category])) {
+                $rows[] = [
+                    'label'      => (string) ($table->first($source, $s->field('label')) ?? ''),
+                    'address'    => (string) ($table->first($source, $s->field('source_website')) ?? ''),
+                    'category'   => $category,
+                    'repository' => $categories[$category],
+                ];
+            }
+        }
+
+        $version = $s->hasField('revision_version') ? (string) ($own->first($revision, $s->field('revision_version')) ?? '') : '';
+
+        return $rows === [] ? [] : ProjectSources::rows($rows, $version, $this->gitHubTags(...));
+    }
+
+    /** How long a repository's tags are kept, and a failed read (GitHub allows few unauthenticated reads an hour). */
+    private const TAGS_KEEP  = 12 * HOUR_IN_SECONDS;
+    private const TAGS_RETRY = 30 * MINUTE_IN_SECONDS;
+
+    /** @return list<string> the repository's tag names, read from GitHub at most every {@see TAGS_KEEP} */
+    private function gitHubTags(string $owner, string $name): array
+    {
+        $key  = 'taxmod_mf_tags_' . md5(strtolower($owner . '/' . $name));
+        $kept = get_transient($key);
+
+        if (is_array($kept)) {
+            return array_values(array_filter($kept, 'is_string'));
+        }
+
+        $answer = wp_remote_get('https://api.github.com/repos/' . rawurlencode($owner) . '/' . rawurlencode($name) . '/tags?per_page=100', [
+            'timeout' => 5,
+            'headers' => ['Accept' => 'application/vnd.github+json', 'User-Agent' => 'taxmod-manufacturing'],
+        ]);
+        $list   = is_wp_error($answer) || wp_remote_retrieve_response_code($answer) !== 200 ? null : json_decode(wp_remote_retrieve_body($answer), true);
+        $tags   = is_array($list) ? array_values(array_filter(array_map(static fn (mixed $t): mixed => is_array($t) ? ($t['name'] ?? null) : null, $list), 'is_string')) : [];
+
+        set_transient($key, $tags, is_array($list) ? self::TAGS_KEEP : self::TAGS_RETRY);
+
+        return $tags;
     }
 
     /** How long a fetched assembly plan is kept (it changes only with a new revision), and a failed fetch. */
