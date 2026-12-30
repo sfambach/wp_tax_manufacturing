@@ -3210,7 +3210,7 @@ final class ManufacturingService
     }
 
     /** D-1422: the stock that takes `setup_hours`/`work_minutes` at «Preis neu berechnen» (stock #907); before it a settled time stays locked. */
-    public const RETIME_STOCK = '1.9.23';
+    public const RETIME_STOCK = '1.9.24';
 
     public static function canRetime(): bool
     {
