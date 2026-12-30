@@ -3215,6 +3215,68 @@ final class ManufacturingService
         return ($times->logsOf([$order])[$order]->totals(self::now())['staging'] ?? 0.0) / 3600;
     }
 
+    /** The minutes of one kind of all entries of an order, settled or not. */
+    private function allMinutes(int $order, string $kind): float
+    {
+        $times = $this->timeEntries();
+
+        return $times === null ? 0.0 : ($times->logsOf([$order])[$order]->totals(self::now())[$kind] ?? 0.0) / 60;
+    }
+
+    /**
+     * Stefan 30.12.2026 «löschen oder reduzieren wenn der preis zu hoch ist», filter `taxmod_time_entry_editable`: a settled time of a
+     * build order may still be removed or changed while none of its pieces has left the stock (a non-scrapped lot at 0: sold or handed on).
+     */
+    public function timeEntryEditable(mixed $given, int $record): mixed
+    {
+        if ($this->buildOrderOrNull($record) === null) {
+            return $given;
+        }
+
+        foreach ($this->testLots($record) as $lot) {
+            if ($lot['quantity'] <= 0.0 && Positions::ofLot($lot['state']) !== Positions::SCRAPPED) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Action `taxmod_time_entry_changed`: a settled time of the order was removed or changed — every completion of it priced again
+     * from the entries, in the act of the change: staging = all «Bereitstellung», work and test per board = all «Bau» / «Test» over
+     * the completed boards.
+     */
+    public function repriceFromTimes(int $record): void
+    {
+        $order = $this->buildOrderOrNull($record);
+
+        if ($order === null || ! $this->canRecalculate()) {
+            return;
+        }
+
+        $lots  = array_keys(array_filter($this->testLots($order->id), static fn (array $lot): bool => $lot['quantity'] > 0.0));
+        $done  = max(1, min(array_map(static fn (Assembly $a): int => $a->done, $order->assemblies) ?: [1]));
+        $deals = [];
+
+        foreach ($this->costOf($lots) as $lot => $cost) {
+            $deal = (int) ($cost['deal'] ?? 0);
+
+            if ((int) ($cost['order'] ?? 0) !== $order->id || isset($deals[$deal])) {
+                continue;
+            }
+
+            $deals[$deal] = true;
+            $args         = ['lot' => (int) $lot, 'setup_hours' => $this->stagingHours($order->id), 'work_minutes' => $this->allMinutes($order->id, 'build') / $done]
+                + (($cost['test']['minutes'] ?? null) === null ? [] : ['test_minutes' => $this->allMinutes($order->id, 'test') / $done]);
+            $answer       = apply_filters(self::RECALCULATE_FILTER, null, $args);
+
+            if (is_wp_error($answer) || ! is_array($answer)) {
+                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not recalculate the price.', 'taxmod-manufacturing'));
+            }
+        }
+    }
+
     private function bookGivenTime(int $order, float $minutes, array $kinds, string $kind): void
     {
         $times   = $this->timeEntries();
