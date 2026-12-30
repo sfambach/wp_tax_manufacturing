@@ -3195,12 +3195,6 @@ final class ManufacturingService
     }
 
     /**
-     * A time given by hand at a completion (minutes of all its boards) that is more than the open entries of these kinds: the
-     * difference as one entry of `$kind`, so the block «Zeiten» and the price name the same time. Less than recorded writes nothing.
-     *
-     * @param list<string> $kinds
-     */
-    /**
      * Stefan 30.12.2026 «nee kein standard»: the staging of the price is the time recorded in «Bereitstellung» — all of it, settled
      * or not, so every completion of the order carries its share; none recorded is 0. Without time entries the setting as before.
      */
@@ -3213,6 +3207,14 @@ final class ManufacturingService
         }
 
         return ($times->logsOf([$order])[$order]->totals(self::now())['staging'] ?? 0.0) / 3600;
+    }
+
+    /** D-1422: the stock that takes `setup_hours`/`work_minutes` at «Preis neu berechnen» (stock #907); before it a settled time stays locked. */
+    public const RETIME_STOCK = '1.9.23';
+
+    public static function canRetime(): bool
+    {
+        return defined('TAXMOD_STOCK_VERSION') && version_compare((string) TAXMOD_STOCK_VERSION, self::RETIME_STOCK, '>=');
     }
 
     /** The minutes of one kind of all entries of an order, settled or not. */
@@ -3229,7 +3231,7 @@ final class ManufacturingService
      */
     public function timeEntryEditable(mixed $given, int $record): mixed
     {
-        if ($this->buildOrderOrNull($record) === null) {
+        if (! self::canRetime() || $this->buildOrderOrNull($record) === null) {
             return $given;
         }
 
@@ -3251,7 +3253,7 @@ final class ManufacturingService
     {
         $order = $this->buildOrderOrNull($record);
 
-        if ($order === null || ! $this->canRecalculate()) {
+        if ($order === null || ! self::canRetime() || ! $this->canRecalculate()) {
             return;
         }
 
@@ -3277,6 +3279,12 @@ final class ManufacturingService
         }
     }
 
+    /**
+     * A time given by hand at a completion (minutes of all its boards) that is more than the open entries of these kinds: the
+     * difference as one entry of `$kind`, so the block «Zeiten» and the price name the same time. Less than recorded writes nothing.
+     *
+     * @param list<string> $kinds
+     */
     private function bookGivenTime(int $order, float $minutes, array $kinds, string $kind): void
     {
         $times   = $this->timeEntries();
