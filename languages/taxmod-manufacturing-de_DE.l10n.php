@@ -52,6 +52,7 @@ return [
         'none — parts are reserved in the stock and used up where they lie' => 'keins — Teile werden im Lager reserviert und dort verbraucht',
         'Mark materials as kit' => 'Materialien als Kit kennzeichnen',
         'by hand' => 'von Hand',
+        'Given at the completion' => 'bei Fertigstellung angegeben',
         'reflow' => 'Reflow',
         'not fitted' => 'nicht bestücken',
         'Workplace' => 'Arbeitsplatz',

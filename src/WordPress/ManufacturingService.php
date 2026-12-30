@@ -2603,6 +2603,12 @@ final class ManufacturingService
                 $this->updateAssembly($built->id, $part->id, [], $part->unused, null, $part->done + $boards, null, $today, ($categories[$part->id] ?? 0) ?: null, $minutes);
             }
 
+            // Stefan 30.12.2026 «die Zeiten kann ich bei der Fertigstellung nicht sehen»: the time given in the dialog beyond what
+            // was recorded becomes an entry of «Bau», so the block «Zeiten» shows what the price counts.
+            if ($minutes !== null) {
+                $this->bookGivenTime($built->id, $minutes * $boards, self::BUILD_KINDS, 'build');
+            }
+
             // D-1475: the stopwatch's time is booked onto these boards — back to nothing, in this act.
             // D-1629: the entries are marked with this act instead, nothing is set to 0.
             $reset = $this->timeEntries() !== null ? [] : (new Stopwatch($this->structure(), $this->workedIsDuration()))->reset($built);
@@ -3189,6 +3195,22 @@ final class ManufacturingService
     }
 
     /** D-1475/D-1629: the recorded build time for the completion dialog — from the entries once there, else the order's stopwatch. */
+    /**
+     * A time given by hand at a completion (minutes of all its boards) that is more than the open entries of these kinds: the
+     * difference as one entry of `$kind`, so the block «Zeiten» and the price name the same time. Less than recorded writes nothing.
+     *
+     * @param list<string> $kinds
+     */
+    private function bookGivenTime(int $order, float $minutes, array $kinds, string $kind): void
+    {
+        $times   = $this->timeEntries();
+        $seconds = $times === null ? 0.0 : round(($minutes - $this->openMinutes($order, $kinds)) * 60);
+
+        if ($seconds >= 1.0) {
+            $times->add($order, get_current_user_id(), $seconds, $kind, __('Given at the completion', 'taxmod-manufacturing'));
+        }
+    }
+
     public function recordedMinutes(BuildOrder $order): float
     {
         return $this->timeEntries() !== null ? $this->openMinutes($order->id, self::BUILD_KINDS) : Stopwatch::minutes($order, self::now());
