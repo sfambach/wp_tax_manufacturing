@@ -2603,6 +2603,12 @@ final class ManufacturingService
                 $this->updateAssembly($built->id, $part->id, [], $part->unused, null, $part->done + $boards, null, $today, ($categories[$part->id] ?? 0) ?: null, $minutes);
             }
 
+            // Stefan 30.12.2026 «die Zeiten kann ich bei der Fertigstellung nicht sehen»: the time given in the dialog beyond what
+            // was recorded becomes an entry of «Bau», so the block «Zeiten» shows what the price counts.
+            if ($minutes !== null) {
+                $this->bookGivenTime($built->id, $minutes * $boards, ['build'], 'build');
+            }
+
             // D-1475: the stopwatch's time is booked onto these boards — back to nothing, in this act.
             // D-1629: the entries are marked with this act instead, nothing is set to 0.
             $reset = $this->timeEntries() !== null ? [] : (new Stopwatch($this->structure(), $this->workedIsDuration()))->reset($built);
@@ -2699,7 +2705,7 @@ final class ManufacturingService
 
         $settings = \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings();
 
-        return Costing::perBoard($order->id, $today, $made, $use, (array) ($answer['parts'] ?? []), $minutes, $settings->wage, $settings->setupHours,
+        return Costing::perBoard($order->id, $today, $made, $use, (array) ($answer['parts'] ?? []), $minutes, $settings->wage, $this->stagingHours($order->id),
             max(1, $order->count * count($order->assemblies)), array_map('floatval', (array) ($answer['scrap'] ?? [])), $settings->consumablesFor($joints));
     }
 
@@ -3188,10 +3194,114 @@ final class ManufacturingService
         return array_sum(array_map(static fn (string $kind): float => $open[$kind] ?? 0.0, (array) $kinds)) / 60;
     }
 
-    /** D-1475/D-1629: the recorded build time for the completion dialog — from the entries once there, else the order's stopwatch. */
+    /**
+     * Stefan 30.12.2026 «nee kein standard»: the staging of the price is the time recorded in «Bereitstellung» — all of it, settled
+     * or not, so every completion of the order carries its share; none recorded is 0. Without time entries the setting as before.
+     */
+    public function stagingHours(int $order): float
+    {
+        $times = $this->timeEntries();
+
+        if ($times === null) {
+            return \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings()->setupHours;
+        }
+
+        return ($times->logsOf([$order])[$order]->totals(self::now())['staging'] ?? 0.0) / 3600;
+    }
+
+    /** D-1422: the stock that takes `setup_hours`/`work_minutes` at «Preis neu berechnen» (stock #907); before it a settled time stays locked. */
+    public const RETIME_STOCK = '1.9.23';
+
+    public static function canRetime(): bool
+    {
+        return defined('TAXMOD_STOCK_VERSION') && version_compare((string) TAXMOD_STOCK_VERSION, self::RETIME_STOCK, '>=');
+    }
+
+    /** The minutes of one kind of all entries of an order, settled or not. */
+    private function allMinutes(int $order, string $kind): float
+    {
+        $times = $this->timeEntries();
+
+        return $times === null ? 0.0 : ($times->logsOf([$order])[$order]->totals(self::now())[$kind] ?? 0.0) / 60;
+    }
+
+    /**
+     * Stefan 30.12.2026 «löschen oder reduzieren wenn der preis zu hoch ist», filter `taxmod_time_entry_editable`: a settled time of a
+     * build order may still be removed or changed while none of its pieces has left the stock (a non-scrapped lot at 0: sold or handed on).
+     */
+    public function timeEntryEditable(mixed $given, int $record): mixed
+    {
+        if (! self::canRetime() || $this->buildOrderOrNull($record) === null) {
+            return $given;
+        }
+
+        foreach ($this->testLots($record) as $lot) {
+            if ($lot['quantity'] <= 0.0 && Positions::ofLot($lot['state']) !== Positions::SCRAPPED) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Action `taxmod_time_entry_changed`: a settled time of the order was removed or changed — every completion of it priced again
+     * from the entries, in the act of the change: staging = all «Bereitstellung», work and test per board = all «Bau» / «Test» over
+     * the completed boards.
+     */
+    public function repriceFromTimes(int $record): void
+    {
+        $order = $this->buildOrderOrNull($record);
+
+        if ($order === null || ! self::canRetime() || ! $this->canRecalculate()) {
+            return;
+        }
+
+        $lots  = array_keys(array_filter($this->testLots($order->id), static fn (array $lot): bool => $lot['quantity'] > 0.0));
+        $done  = max(1, min(array_map(static fn (Assembly $a): int => $a->done, $order->assemblies) ?: [1]));
+        $deals = [];
+
+        foreach ($this->costOf($lots) as $lot => $cost) {
+            $deal = (int) ($cost['deal'] ?? 0);
+
+            if ((int) ($cost['order'] ?? 0) !== $order->id || isset($deals[$deal])) {
+                continue;
+            }
+
+            $deals[$deal] = true;
+            $args         = ['lot' => (int) $lot, 'setup_hours' => $this->stagingHours($order->id), 'work_minutes' => $this->allMinutes($order->id, 'build') / $done]
+                + (($cost['test']['minutes'] ?? null) === null ? [] : ['test_minutes' => $this->allMinutes($order->id, 'test') / $done]);
+            $answer       = apply_filters(self::RECALCULATE_FILTER, null, $args);
+
+            if (is_wp_error($answer) || ! is_array($answer)) {
+                throw ManufacturingError::stockRefused(is_wp_error($answer) ? $answer->get_error_message() : __('The stock did not recalculate the price.', 'taxmod-manufacturing'));
+            }
+        }
+    }
+
+    /**
+     * A time given by hand at a completion (minutes of all its boards) that is more than the open entries of these kinds: the
+     * difference as one entry of `$kind`, so the block «Zeiten» and the price name the same time. Less than recorded writes nothing.
+     *
+     * @param list<string> $kinds
+     */
+    private function bookGivenTime(int $order, float $minutes, array $kinds, string $kind): void
+    {
+        $times   = $this->timeEntries();
+        $seconds = $times === null ? 0.0 : round(($minutes - $this->openMinutes($order, $kinds)) * 60);
+
+        if ($seconds >= 1.0) {
+            $times->add($order, get_current_user_id(), $seconds, $kind, __('Given at the completion', 'taxmod-manufacturing'));
+        }
+    }
+
+    /**
+     * D-1475/D-1629: the recorded build time for the completion dialog — from the entries once there, else the order's stopwatch.
+     * Stefan 30.12.2026: only «Bau»; the staging time is the price's «Bereitstellung» ({@see stagingHours()}).
+     */
     public function recordedMinutes(BuildOrder $order): float
     {
-        return $this->timeEntries() !== null ? $this->openMinutes($order->id, self::BUILD_KINDS) : Stopwatch::minutes($order, self::now());
+        return $this->timeEntries() !== null ? $this->openMinutes($order->id, 'build') : Stopwatch::minutes($order, self::now());
     }
 
     /** D-1629: set once the times of the order fields stand as entries (the migration below). */
