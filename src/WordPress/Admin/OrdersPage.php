@@ -2186,7 +2186,9 @@ final class OrdersPage
                 $name    = $row['position'] === 0 ? __('Board', 'taxmod-manufacturing') : (string) ($refs[$row['position']] ?? '') . ' · ' . ($labels[$row['thing']] ?? '#' . $row['thing']);
                 $cells[] = '<span class="taxmod-mf-functions">'
                     . ($scrap && ! $row['unused'] ? $this->scrapRow($order, $assembly, (int) $row['position'], $name, array_sum($outside[$row['thing']] ?? [])) : '')
-                    . ($staging !== null && ! $row['unused'] ? $staging->addStock($order, (int) $row['thing'], (int) $row['position'], $labels, (float) $row['missing']) : '')
+                    // Stefan 30.12. «grundsätzlich wäre vorbelegt das, was der Bedarf auch ist … eine Position, die später bestückt wird»:
+                    // a later position needs nothing now (D-1652), so its amount is what the parts list asks for the order.
+                    . ($staging !== null && ! $row['unused'] ? $staging->addStock($order, (int) $row['thing'], (int) $row['position'], $labels, $later ? max(0.0, (float) $row['count'] * $order->count - (float) $row['present']) : (float) $row['missing']) : '')
                     . '</span>';
             }
 
