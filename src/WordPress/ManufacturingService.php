@@ -3259,7 +3259,8 @@ final class ManufacturingService
 
         $lots  = array_keys(array_filter($this->testLots($order->id), static fn (array $lot): bool => $lot['quantity'] > 0.0));
         $done  = max(1, min(array_map(static fn (Assembly $a): int => $a->done, $order->assemblies) ?: [1]));
-        $deals = [];
+        $deals  = [];
+        $tested = $this->allMinutes($order->id, 'test');
 
         foreach ($this->costOf($lots) as $lot => $cost) {
             $deal = (int) ($cost['deal'] ?? 0);
@@ -3270,7 +3271,8 @@ final class ManufacturingService
 
             $deals[$deal] = true;
             $args         = ['lot' => (int) $lot, 'setup_hours' => $this->stagingHours($order->id), 'work_minutes' => $this->allMinutes($order->id, 'build') / $done]
-                + (($cost['test']['minutes'] ?? null) === null ? [] : ['test_minutes' => $this->allMinutes($order->id, 'test') / $done]);
+                // Earth r91: a completion without test entries (before they were booked) keeps its test time.
+                + (($cost['test']['minutes'] ?? null) === null || $tested <= 0.0 ? [] : ['test_minutes' => $tested / $done]);
             $answer       = apply_filters(self::RECALCULATE_FILTER, null, $args);
 
             if (is_wp_error($answer) || ! is_array($answer)) {
@@ -3579,6 +3581,10 @@ final class ManufacturingService
         return $this->inOneAct(function () use ($order, $own, $inbound, $today, $testMinutes, $later, $steps): int {
             // D-1653: an open «später» is answered first — refilled or not supplied — in the same act.
             $this->settleLater($order, $later, $today);
+            // Earth r91 (30.12.): the test time given in the dialog beyond what was recorded becomes an entry of «Test», as the build's does.
+            if ($testMinutes !== null) {
+                $this->bookGivenTime($order, $testMinutes * count($own), ['test'], 'test');
+            }
             // E13b: boards of the same completion passed before keep the test time they share — read before the move.
             $kept = array_values(array_diff(array_keys(array_filter($this->testLots($order), static fn (array $lot): bool => Positions::ofLot($lot['state']) === Positions::DONE && $lot['quantity'] > 0.0)), $own));
             $act  = $this->moveLots($order, $own, $inbound, 'passed', '', $today, $steps);
