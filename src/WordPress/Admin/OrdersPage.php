@@ -1523,7 +1523,7 @@ final class OrdersPage
 
     /**
      * Stefan 06.12.: the rows «Beitrag» and «Links» of an order's head — each post with its editor beside it, each link (GitHub …)
-     * by its caption. Empty when the project names none.
+     * by its caption, folded behind their count (Stefan 31.12.). Empty when the project names none.
      *
      * @param list<array{kind: string, label: string, url: string, post: int}> $links
      * @return list<array{label: string, control: string}>
@@ -1542,7 +1542,11 @@ final class OrdersPage
         }
 
         if ($other !== []) {
-            $rows[] = ['label' => __('Links', 'taxmod-manufacturing'), 'control' => implode('<br>', array_map(static fn (array $l): string => self::linkTo($l['url'], $l['label']), $other))];
+            // Stefan 31.12.2026 (Auftrag 87247, 13 Links): the links take the head's room on every stage — folded, opened on a click.
+            // They come with the posts in one read, so opening draws them at once; asking the server again would only cost a trip.
+            $rows[] = ['label' => __('Links', 'taxmod-manufacturing'), 'control' => '<details class="taxmod-mf-links"><summary>'
+                . esc_html(sprintf(_n('%d link', '%d links', count($other), 'taxmod-manufacturing'), count($other))) . '</summary>'
+                . implode('<br>', array_map(static fn (array $l): string => self::linkTo($l['url'], $l['label']), $other)) . '</details>'];
         }
 
         return $rows;

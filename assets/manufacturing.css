@@ -2,6 +2,9 @@
 .taxmod-mf-inline { display: inline; }
 .taxmod-mf-field { display: block; margin-bottom: .5em; }
 .taxmod-mf-details { margin: .5em 0; }
+/* Stefan 31.12.: the project's links in the order head, folded behind their count. */
+.taxmod-mf-links > summary { cursor: pointer; color: #2271b1; }
+.taxmod-mf-links[open] > summary { margin-bottom: .25em; }
 .taxmod-mf-nowrap { white-space: nowrap; }
 /* D-1615, Live-Check 01.12.: the functions of a position side by side, each its own form. */
 .taxmod-mf-functions { display: inline-flex; gap: 4px; align-items: center; }

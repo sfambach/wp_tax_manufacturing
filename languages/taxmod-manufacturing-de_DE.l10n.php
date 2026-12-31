@@ -348,6 +348,7 @@ return [
         'blocked: test pending'                                                          => 'gesperrt: Test ausstehend',
         'Release by a test result (Goods in › Test)'                                     => 'Freigeben per Testergebnis (Wareneingang › Test)',
         'Links'                                                                          => 'Links',
+        '%d link'                                                                        => '%d Link' . "\0" . '%d Links',
         'Schematic'                                                                      => 'Schaltplan',
         'Assembly plan'                                                                  => 'Bestückungsplan',
         'Plans'                                                                          => 'Pläne',
