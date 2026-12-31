@@ -431,7 +431,6 @@ final class OrdersPage
         $shares = Demand::boxShares($related, $present, $given);
         $rows   = '';
         // His report 18.11. «3 Atari Card Reader … nicht ersichtlich, welcher es denn ist»: the board each order builds, read once.
-        $made   = $this->boardNames(array_values(array_unique(array_merge([], ...array_map(static fn (BuildOrder $o): array => array_column($o->assemblies, 'revision'), $shown)))), $labels);
         // D-1616, Prüftor (CD-7): the board materials of every order in «Bau» on this page, read once for the «→ In Test» dialogs.
         $building        = array_filter($shown, static fn (BuildOrder $o): bool => $o->step === 'order_building' && ! $o->kit);
         $this->materials = $building === [] || ! $this->service->canReceive() ? [] : $this->service->existingMaterials(array_values(array_unique(array_merge([], ...array_map(static fn (BuildOrder $o): array => array_column($o->assemblies, 'revision'), $building)))));
@@ -439,7 +438,7 @@ final class OrdersPage
         $this->held      = $this->service->reservationCounts($ids);
 
         foreach ($shown as $order) {
-            $rows .= $this->row($order, $labels, $made, $own[$order->id], Demand::of($order->assemblies, $own[$order->id], $order->count, $this->service->available($order, $reserved[$order->id] ?? [], $shares[$order->id] ?? [])));
+            $rows .= $this->row($order, $labels, $own[$order->id], Demand::of($order->assemblies, $own[$order->id], $order->count, $this->service->available($order, $reserved[$order->id] ?? [], $shares[$order->id] ?? [])));
         }
 
         if ($rows === '') {
@@ -1818,17 +1817,16 @@ final class OrdersPage
 
     /**
      * @param array<int, string> $labels
-     * @param array<int, string> $made revision → «board · revision»
      * @param array<int, list<array{id: int, thing: int, count: float, fitting: string, ref: string}>> $lists
      * @param array<int, list<array{position: int, thing: int, needed: float, present: float, missing: float, optional: bool, unused: bool}>> $demand
      */
-    private function row(BuildOrder $order, array $labels, array $made, array $lists, array $demand): string
+    private function row(BuildOrder $order, array $labels, array $lists, array $demand): string
     {
         $cells = [
-            // Stefan 30.11. «der Name für den Bauplan … mach den doch einfach unter Fertigungsauftrag»: one cell, the column's room to the name.
+            // Stefan 31.12. (card «Auftragsliste: nur Auftragsname»): the name already holds board and revision, and the project has
+            // its column; the build plan beneath (30.11.) only repeated them. D-1652 «Nachbestückung offen: JP1» stays beneath.
             self::named('<strong>' . self::linkTo($this->url(['auftrag' => $order->id, 'tab' => $this->tab()]), $order->label) . '</strong>',
-                // D-1652: «Nachbestückung offen: JP1» under the plans, so the list shows it without opening the order.
-                trim(implode(', ', array_map(static fn (Assembly $a): string => $made[$a->revision] ?? '#' . $a->revision, $order->assemblies)) . ' · ' . LaterSection::note($order, $lists), ' ·')),
+                LaterSection::note($order, $lists)),
             // Nacht-Review 12.12. (fertigung-b 13): project and box are references, so they are links (D-1680).
             self::linkTo($this->url(['tab' => 'boxes', 'projekt' => $order->project]), $labels[$order->project] ?? '#' . $order->project),
             esc_html((string) $order->count),
