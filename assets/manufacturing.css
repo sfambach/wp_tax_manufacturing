@@ -39,6 +39,15 @@
  * fit rolls in the frame, the row buttons stay at the right edge. */
 .taxmod-mf-staging > tbody > tr > td:nth-child(3) { min-width: 10em; }
 .taxmod-mf-staging > tbody > tr > td:nth-child(4) { min-width: 6em; }
+/* Earth r97 (768 px): the material's 10em made the table a little wider than its frame, and the sticky action cell lay over the
+ * status at the right until one rolled. In a narrow frame material and place give back room, so the table fits again; where it
+ * still rolls, a shade at the action cell's edge shows that something lies beneath. */
+.taxmod-mf-staging-frame { container-type: inline-size; }
+@container (max-width: 720px) {
+	.taxmod-mf-staging > tbody > tr > td:nth-child(3) { min-width: 7em; }
+	.taxmod-mf-staging > tbody > tr > td:nth-child(4) { min-width: 4em; }
+}
+.taxmod-mf-staging > tbody > tr > td:last-child { box-shadow: -6px 0 6px -6px rgba(0, 0, 0, .25); }
 .taxmod-mf-staging { font-size: 12px; }
 .taxmod-mf-staging .taxmod-quantity { flex-wrap: wrap; white-space: normal; }
 .taxmod-mf-staging .taxmod-quantity > input.taxmod-quantity-value:not([type="hidden"]) { width: 3em; }
