@@ -4196,6 +4196,16 @@ final class ManufacturingService
             throw ManufacturingError::sparteNeeded($revision);
         }
 
+        // Earth r136: a Sparte whose node does not carry «Bestückungsvariante» (a copy without act 936152) makes the material as
+        // before D-1930 — without the variant, rather than a write the model refuses.
+        $carried = $variant > 0 ? array_keys($this->ask(static fn (ModelDoor $door): array => $door->fields($sparte))) : [];
+        $kept    = MadeMaterial::storable($variant, $carried, $s->field('assembled_variant'));
+
+        if ($kept !== $variant) {
+            error_log(sprintf('taxmod-manufacturing: node %d does not carry the field «Bestückungsvariante»; material of revision %d made without variant %d.', $sparte, $revision, $variant)); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+            $variant = $kept;
+        }
+
         // D-1176: the revision's name with «bestückt»; every other field stays empty until reviewed (D-1250, D-1255).
         $name   = $this->madeName($revision, $kit, $variant);
         $answer = apply_filters(self::CREATE_THING_FILTER, null, ['name' => $name, 'group' => $sparte]);

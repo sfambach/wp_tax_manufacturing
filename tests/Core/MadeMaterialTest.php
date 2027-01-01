@@ -43,4 +43,11 @@ final class MadeMaterialTest extends TestCase
         self::assertSame('#33072, Kit · WROOM', MadeMaterial::named('#33072, Kit', 'WROOM'));
         self::assertSame('#33072, bestückt', MadeMaterial::named('#33072, bestückt', ''));
     }
+
+    public function testANodeWithoutTheVariantFieldMakesTheMaterialWithoutVariant(): void
+    {
+        self::assertSame(self::D1, MadeMaterial::storable(self::D1, [149000110357, 149000112534], 149000112534));
+        self::assertSame(0, MadeMaterial::storable(self::D1, [149000110357], 149000112534));
+        self::assertSame(0, MadeMaterial::storable(0, [149000112534], 149000112534));
+    }
 }

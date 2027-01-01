@@ -10,6 +10,16 @@ namespace TaxmodManufacturing\Core;
 final class MadeMaterial
 {
     /**
+     * Earth r136: the variant a new material can store — 0 when the node it is made in does not carry the variant field.
+     *
+     * @param list<int> $carried the relation ids the node carries, inherited ones included
+     */
+    public static function storable(int $variant, array $carried, int $field): int
+    {
+        return $variant > 0 && in_array($field, $carried, true) ? $variant : 0;
+    }
+
+    /**
      * Earth r130 (S11 A2): the variant goes after the whole name — «ESP32 · Rev 1, bestückt · D1 mini», never before «, bestückt».
      */
     public static function named(string $made, string $variant): string
