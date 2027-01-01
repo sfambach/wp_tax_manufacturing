@@ -141,6 +141,11 @@ final class ProjectPages
      */
     private function headFacts(int $revision): array
     {
+        // D-1935: only a modeller that leaves claims with 'head' out of the form; an older one shows them there, so the head stays as it was.
+        if (! self::headClaims()) {
+            return [];
+        }
+
         $s      = $this->service->structure();
         $status = (string) ($this->service->revisionStatuses([$revision])[$revision]['label'] ?? '');
         $facts  = [];
@@ -157,6 +162,14 @@ final class ProjectPages
         }
 
         return $facts;
+    }
+
+    /** The modeller that knows claims shown in the head (D-1935, 1.9.46); asked by version, not by loading classes (D-1422). */
+    public const MIN_MODELLER_HEAD_CLAIMS = '1.9.46';
+
+    public static function headClaims(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class, false) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER_HEAD_CLAIMS, '>=');
     }
 
     /** The revision's description under its facts, as written (line breaks kept); '' without one. */
