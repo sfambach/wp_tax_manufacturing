@@ -77,6 +77,8 @@ final class Structure
         'variant_name', 'revision_variants', 'position_variant', 'assembly_variant',
         // Stefan 01.01.2027: the assembly variant a finished material is of — one material per variant.
         'assembled_variant',
+        // Stefan 01.01.2027 (Nomenklatur «1-B2.1»): the correction of an assembly variant — a number at the variant, 0/none = none.
+        'variant_correction',
         // D-1618: a revision's packaging — material, quantity (a unit value) and the arts of order it is for.
         'revision_packing', 'packing_part', 'packing_count', 'packing_art',
         // D-1642: a position's demands — the key field, the rule and an optional value in the base unit.

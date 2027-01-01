@@ -50,4 +50,13 @@ final class MadeMaterialTest extends TestCase
         self::assertSame(0, MadeMaterial::storable(self::D1, [149000110357], 149000112534));
         self::assertSame(0, MadeMaterial::storable(0, [149000112534], 149000112534));
     }
+
+    /** Nomenklatur 01.01.2027: the revision's number stands once in the material's name. */
+    public function testTheVariantCodeDropsAVersionTheNameCarries(): void
+    {
+        self::assertSame('B1 · WROOM', MadeMaterial::withoutKnownVersion('1-B1 · WROOM', 'ESP32 BT2PS2 (SMD) · Rev 1', '1'));
+        self::assertSame('1-B1 · WROOM', MadeMaterial::withoutKnownVersion('1-B1 · WROOM', '#33072', '1'));
+        self::assertSame('1-B1 · WROOM', MadeMaterial::withoutKnownVersion('1-B1 · WROOM', 'Board 1.2', '1'));
+        self::assertSame('B2 · Dupont', MadeMaterial::withoutKnownVersion('B2 · Dupont', 'Pi1541 Zero', ''));
+    }
 }

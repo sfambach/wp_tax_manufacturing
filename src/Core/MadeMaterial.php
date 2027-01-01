@@ -28,6 +28,22 @@ final class MadeMaterial
     }
 
     /**
+     * Stefan 01.01.2027 (Nomenklatur): «ESP32 BT2PS2 (SMD) · Rev 1, bestückt · B1 · WROOM» — the revision's number stands once;
+     * where the material's name already carries it, the variant's code drops its «1-».
+     */
+    public static function withoutKnownVersion(string $variantName, string $base, string $version): string
+    {
+        $short = trim(preg_replace('/^(rev(ision)?\.?|v)\s*/iu', '', trim($version)) ?? $version);
+
+        if ($short === '' || ! str_starts_with($variantName, $short . '-')
+            || preg_match('/(?<![\p{L}\p{N}.])' . preg_quote($short, '/') . '(?![\p{L}\p{N}]|\.\p{N})/iu', $base) !== 1) {
+            return $variantName;
+        }
+
+        return substr($variantName, strlen($short) + 1);
+    }
+
+    /**
      * The material of this variant among the revision's materials of one art (thing → its variant, 0 = none): the one naming
      * the variant; while none of them names any variant, the revision's one material (the state before the split); else none,
      * so the variant gets its own. Variant 0 (a revision without variants) takes one without a variant, else the lowest.
