@@ -9,6 +9,7 @@ use TaxmodManufacturing\Core\Assembly;
 use TaxmodManufacturing\Core\BoardPictures;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
+use TaxmodManufacturing\Core\MadeMaterial;
 use TaxmodManufacturing\Core\Variants;
 use TaxmodManufacturing\Core\Costing;
 use TaxmodManufacturing\Core\Demand;
@@ -2541,7 +2542,7 @@ final class ManufacturingService
 
         if ($made !== 0 && $this->canReceive()) {
             try {
-                $this->bookOutput($built, $part->revision, $made, $today, $sparte, $cost);
+                $this->bookOutput($built, $part->revision, $made, $today, $sparte, $cost, $part->variant);
             } catch (ManufacturingError $error) {
                 if ($booked === 'booked') {
                     // The consumption is already booked; give it back so the box shows what it did before. Review F12: a refused
@@ -4150,7 +4151,7 @@ final class ManufacturingService
     /**
      * @param array<string, mixed>|null $cost D-1425: the breakdown per board, the stock freezes it at each new lot
      */
-    private function bookOutput(BuildOrder $order, int $revision, int $boards, string $today, ?int $sparte, ?array $cost = null): void
+    private function bookOutput(BuildOrder $order, int $revision, int $boards, string $today, ?int $sparte, ?array $cost = null, int $variant = 0): void
     {
         // Stefan 08.12.: a kit's completeness check is its test — kits go onto «Test» untested, like boards.
         $test  = has_filter(self::TEST_PLACE_FILTER) ? (int) apply_filters(self::TEST_PLACE_FILTER, null) : 0;
@@ -4160,7 +4161,7 @@ final class ManufacturingService
             throw ManufacturingError::stockRefused(__('No container is assigned to the order.', 'taxmod-manufacturing'));
         }
 
-        $answer = apply_filters(self::OUTPUT_FILTER, null, ['reference' => $order->id, 'place' => $place, 'lines' => [$this->materialFor($revision, $sparte, $order->kit) => (float) $boards], 'title' => $order->label, 'date' => $today]
+        $answer = apply_filters(self::OUTPUT_FILTER, null, ['reference' => $order->id, 'place' => $place, 'lines' => [$this->materialFor($revision, $sparte, $order->kit, $variant) => (float) $boards], 'title' => $order->label, 'date' => $today]
             + ($cost === null ? [] : ['cost' => $cost]));
 
         if (is_wp_error($answer)) {
@@ -4172,16 +4173,24 @@ final class ManufacturingService
      * The material «assembled board» of a revision (D-1261): the hardware record whose «Revision» names it. Made at the first
      * finished board in the Sparte chosen then — the Sparte is where the record lies, nothing else stores it.
      * D-1460: the plan's «Systeme» are copied into the new record once; an existing record is left as it is.
+     * Stefan 01.01.2027: with an assembly variant the material is the variant's own, named «…, bestückt · <Variante>».
      */
-    public function materialFor(int $revision, ?int $sparte = null, bool $kit = false): int
+    public function materialFor(int $revision, ?int $sparte = null, bool $kit = false, int $variant = 0): int
     {
-        $existing = $this->existingMaterial($revision, $kit);
+        $variant  = $this->canVariantMaterial() ? $variant : 0;
+        $existing = $this->existingMaterial($revision, $kit, $variant);
 
         if ($existing !== null) {
             return $existing;
         }
 
         $s = $this->structure();
+
+        // A variant's own material lies where the revision's other finished material lies — nothing to ask again.
+        if (($sparte === null || $sparte <= 0) && $variant > 0) {
+            $sibling = $this->existingMaterial($revision, $kit);
+            $sparte  = $sibling === null ? null : ($this->modelNodesOf([$sibling])[$sibling] ?? null);
+        }
 
         if ($sparte === null || $sparte <= 0) {
             throw ManufacturingError::sparteNeeded($revision);
@@ -4190,6 +4199,7 @@ final class ManufacturingService
         // D-1176: the revision's name with «bestückt»; every other field stays empty until reviewed (D-1250, D-1255).
         $base   = $this->labelsOf([$revision])[$revision] ?? '#' . $revision;
         $name   = $kit ? sprintf(__('%s, kit', 'taxmod-manufacturing'), $base) : sprintf(__('%s, fitted', 'taxmod-manufacturing'), $base);
+        $name  .= $variant > 0 ? ' · ' . ($this->variantNames([$variant])[$variant] ?? '#' . $variant) : '';
         $answer = apply_filters(self::CREATE_THING_FILTER, null, ['name' => $name, 'group' => $sparte]);
 
         if (is_wp_error($answer) || ! is_int($answer)) {
@@ -4197,6 +4207,10 @@ final class ManufacturingService
         }
 
         $values = [(string) $s->field('assembled_revision') => (string) $revision];
+
+        if ($variant > 0) {
+            $values[(string) $s->field('assembled_variant')] = (string) $variant;
+        }
 
         // D-1460: nothing inherited, nothing kept in step — the plan's value, once; empty stays empty. A kit the same: it is
         // the same putting together, in a bag instead of soldered (his word 19.11. 07:01).
@@ -4228,7 +4242,7 @@ final class ManufacturingService
      *
      * @return int the material's record id — the one there is, else the new one
      */
-    public function makeMadeMaterial(int $revision, ?int $sparte, bool $kit): int
+    public function makeMadeMaterial(int $revision, ?int $sparte, bool $kit, int $variant = 0): int
     {
         if (! $this->canReceive() || ($kit && ! $this->canKit())) {
             throw ManufacturingError::notConfigured($kit ? 'assembled_art' : 'assembled_revision');
@@ -4238,13 +4252,13 @@ final class ManufacturingService
             throw ManufacturingError::notARevision($revision);
         }
 
-        $have = $this->existingMaterial($revision, $kit);
+        $have = $this->existingMaterial($revision, $kit, $variant);
 
         if ($have !== null) {
             return $have;
         }
 
-        $make = fn (): int => $this->materialFor($revision, $sparte, $kit);
+        $make = fn (): int => $this->materialFor($revision, $sparte, $kit, $variant);
 
         if (! method_exists(\Taxmod\WordPress\ModelDoor::class, 'inAct')) {
             return $make();
@@ -4261,11 +4275,15 @@ final class ManufacturingService
         return class_exists($page) && method_exists($page, 'thingUrl') ? $page::thingUrl($thing, 'daten') : null;
     }
 
-    /** D-1428: the kit and the assembled board of a revision are told apart by their art; one without art is assembled. */
-    public function existingMaterial(int $revision, bool $kit = false): ?int
+    /**
+     * D-1428: the kit and the assembled board of a revision are told apart by their art; one without art is assembled.
+     * Stefan 01.01.2027: with a variant, the material naming it ({@see MadeMaterial::choose()}).
+     */
+    public function existingMaterial(int $revision, bool $kit = false, int $variant = 0): ?int
     {
         $s     = $this->structure();
         $found = $this->modelReferrers([$revision], $s->field('assembled_revision'));
+        $arts  = null;
 
         if ($found !== [] && $s->hasField('assembled_art') && $s->hasValue('art_kit')) {
             $arts  = $this->modelRecords($found);
@@ -4274,7 +4292,24 @@ final class ManufacturingService
             return null;
         }
 
-        return $found === [] ? null : min($found);
+        if ($found === [] || ! $this->canVariantMaterial()) {
+            return $found === [] ? null : min($found);
+        }
+
+        $records = $arts ?? $this->modelRecords($found);
+        $of      = [];
+
+        foreach ($found as $thing) {
+            $of[$thing] = (int) ($records->first($thing, $s->field('assembled_variant')) ?? 0);
+        }
+
+        return MadeMaterial::choose($of, $variant);
+    }
+
+    /** Stefan 01.01.2027: whether this site's model lets a finished material name its assembly variant. */
+    public function canVariantMaterial(): bool
+    {
+        return $this->structure()->hasField('assembled_variant');
     }
 
     /**

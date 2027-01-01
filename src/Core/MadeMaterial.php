@@ -1,0 +1,37 @@
+<?php declare(strict_types=1);
+
+namespace TaxmodManufacturing\Core;
+
+/**
+ * Stefan 01.01.2027 (ESP32 BT2PS2, card «Ja, Story + Bau»): a revision with assembly variants (D-1598) has one finished
+ * material per variant, so pieces with the D1 mini and with the WROOM are told apart in the stock. The material names its
+ * variant in the field «Bestückungsvariante»; one without a variant is the revision's material from before the split.
+ */
+final class MadeMaterial
+{
+    /**
+     * The material of this variant among the revision's materials of one art (thing → its variant, 0 = none): the one naming
+     * the variant; while none of them names any variant, the revision's one material (the state before the split); else none,
+     * so the variant gets its own. Variant 0 (a revision without variants) takes one without a variant, else the lowest.
+     *
+     * @param array<int, int> $candidates thing → its variant
+     */
+    public static function choose(array $candidates, int $variant): ?int
+    {
+        if ($candidates === []) {
+            return null;
+        }
+
+        $named = array_filter($candidates, static fn (int $of): bool => $of > 0);
+
+        if ($variant > 0 && $named !== []) {
+            $mine = array_keys(array_filter($candidates, static fn (int $of): bool => $of === $variant));
+
+            return $mine === [] ? null : min($mine);
+        }
+
+        $plain = array_keys(array_diff_key($candidates, $named));
+
+        return min($plain === [] ? array_keys($candidates) : $plain);
+    }
+}

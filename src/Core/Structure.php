@@ -75,6 +75,8 @@ final class Structure
         'bare_board_revision', 'images',
         // D-1598: a revision's variants, a position's variant and the variant an assembly builds.
         'variant_name', 'revision_variants', 'position_variant', 'assembly_variant',
+        // Stefan 01.01.2027: the assembly variant a finished material is of — one material per variant.
+        'assembled_variant',
         // D-1618: a revision's packaging — material, quantity (a unit value) and the arts of order it is for.
         'revision_packing', 'packing_part', 'packing_count', 'packing_art',
         // D-1642: a position's demands — the key field, the rule and an optional value in the base unit.

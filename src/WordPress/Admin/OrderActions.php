@@ -1321,8 +1321,8 @@ final class OrderActions
         $chosen = array_filter(array_map('absint', (array) ($_POST['category'] ?? [])));
 
         foreach ($built->assemblies as $assembly) {
-            if (isset($chosen[$assembly->id]) && $this->service->existingMaterial($assembly->revision, $built->kit) === null) {
-                $this->service->materialFor($assembly->revision, $chosen[$assembly->id], $built->kit);
+            if (isset($chosen[$assembly->id]) && $this->service->existingMaterial($assembly->revision, $built->kit, $assembly->variant) === null) {
+                $this->service->materialFor($assembly->revision, $chosen[$assembly->id], $built->kit, $assembly->variant);
             }
         }
     }
