@@ -2766,6 +2766,8 @@ final class OrdersPage
         $canMake   = $this->service->canMakeBareBoard();
         $rows      = '';
         $count     = 0;
+        // Stefan 01.01.2027 («in die Bereitstellung schieben»): each row, and the ticked rows, go into manufacturing from here.
+        $staging   = new RevisionStaging($this->service, array_keys($revisions), array_map(static fn (array $r): int => (int) $r['revision'], array_merge([], ...array_values($revisions))));
 
         foreach ($revisions as $project => $list) {
             foreach ($list as $r) {
@@ -2786,7 +2788,7 @@ final class OrdersPage
                     // Stefan 29.11.: a material opens in the Lager module, never in the model; Stefan 01.01.2027: its number
                     // «M-<id>» instead of «ja», so the board made from the revision is seen and opened from here.
                     $made === 0 ? esc_html__('no', 'taxmod-manufacturing') : BareBoardPage::numberLink($this->service, $made),
-                ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Create board material', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision']), attributes: BareBoardPage::NEW_TAB) : ''), '');
+                ], trim($staging->rowAction((int) $r['revision'], (int) $project) . ' ' . ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Create board material', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision']), attributes: BareBoardPage::NEW_TAB) : '')), '');
             }
         }
 
@@ -2797,8 +2799,9 @@ final class OrdersPage
         $counted = sprintf(_n('%d revision', '%d revisions', $count, 'taxmod-manufacturing'), $count);
 
         // Stefan 01.01.2027 («bei den Positionen fehlt die Mehrfachaktion»): the ticks serve «Platinenmaterial erzeugen» for many.
-        return BareBoardPage::bulkNotice($this->service)
-            . ($canMake ? Bar::bulk('taxmod-mf-revisions', BareBoardPage::BULK, BareBoardPage::bulkActions(), $counted, '', false, route: BareBoardPage::BULK) : Bar::list($counted))
+        // Stefan 01.01.2027: and «In Bereitstellung» for many, one order per revision (RevisionStaging).
+        return BareBoardPage::bulkNotice($this->service) . RevisionStaging::notice($this->service)
+            . Bar::bulk('taxmod-mf-revisions', BareBoardPage::BULK, $canMake ? BareBoardPage::bulkActions() : [], $counted, '', false, RevisionStaging::bulkAsk('taxmod-mf-revisions'), route: BareBoardPage::BULK)
             . Table::list(array_values(array_filter([
             [__('Revision', 'taxmod-manufacturing')],
             $onlyProject === 0 ? [__('Project', 'taxmod-manufacturing')] : null,

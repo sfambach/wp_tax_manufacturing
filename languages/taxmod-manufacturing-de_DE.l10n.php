@@ -798,5 +798,10 @@ return [
         'Gerber' => 'Gerber',
         'Download Gerber' => 'Gerber herunterladen',
         'No Gerber at the revision (Quellen, category Gerber)' => 'Kein Gerber an der Revision (Quellen, Kategorie Gerber)',
+        'To staging' => 'In Bereitstellung',
+        'Each ticked revision gets one order with these pieces, its project\'s only container and its default variant. A revision not released, or whose project has no or several containers while «Skip planning» is on, stays and is named.' => 'Jede markierte Revision bekommt einen Auftrag mit dieser Stückzahl, dem einzigen Gebinde ihres Projekts und ihrer Standardvariante. Eine nicht freigegebene Revision, oder eine, deren Projekt bei «Planung überspringen» kein oder mehrere Gebinde hat, bleibt und wird genannt.',
+        'Create: manufacturing orders for the ticked revisions' => 'Anlegen: Fertigungsaufträge für die markierten Revisionen',
+        '%d order created:' => '%d Auftrag angelegt:' . "\0" . '%d Aufträge angelegt:',
+        'Left out (not released, or no single container):' => 'Ausgelassen (nicht freigegeben oder kein eindeutiges Gebinde):',
     ],
 ];

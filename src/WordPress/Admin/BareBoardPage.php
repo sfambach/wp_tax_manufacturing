@@ -52,10 +52,11 @@ final class BareBoardPage
     /** admin-post: the board material of each ticked revision that has none; back to the page the list stood on, which names them. */
     public static function handleBulk(): void
     {
-        $back = remove_query_arg([self::MADE, self::HAD, self::FAILED], (string) wp_validate_redirect((string) wp_get_referer(), admin_url('admin.php?page=taxmod-lager-modul')));
+        $back = remove_query_arg([self::MADE, self::HAD, self::FAILED, RevisionStaging::MADE, RevisionStaging::FAILED], (string) wp_validate_redirect((string) wp_get_referer(), admin_url('admin.php?page=taxmod-lager-modul')));
         $act  = sanitize_key(wp_unslash((string) ($_POST['bulk'] ?? '')));
 
-        if (! ListPage::mayAct(self::bulkActions(), $act)) {
+        // Stefan 01.01.2027: the bar's second act, «In Bereitstellung», comes through its dialog on the same route.
+        if ($act !== RevisionStaging::CHOICE && ! ListPage::mayAct(self::bulkActions(), $act)) {
             ListPage::fail(__('No permission.', 'taxmod-manufacturing'), $back);
         }
 
@@ -64,6 +65,10 @@ final class BareBoardPage
 
         if ($revisions === []) {
             ListPage::fail(__('Tick at least one revision.', 'taxmod-manufacturing'), $back);
+        }
+
+        if ($act === RevisionStaging::CHOICE) {
+            ListPage::act(static fn (): string => add_query_arg(RevisionStaging::handleBulk($revisions), $back), $back);
         }
 
         $service = new ManufacturingService();
