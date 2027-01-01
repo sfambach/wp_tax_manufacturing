@@ -29,6 +29,19 @@ final class RevisionPlansTest extends TestCase
         ], $plans);
     }
 
+    public function testGerberComesLast(): void
+    {
+        $plans = RevisionPlans::of([
+            ['category' => '13', 'website' => 'https://sfambach.github.io/x/gerber.zip', 'file' => ''],
+            ['category' => '11', 'website' => 'https://sfambach.github.io/x/schaltplan.pdf', 'file' => ''],
+        ], self::CATEGORIES + ['13' => RevisionPlans::GERBER], self::resolve(...));
+
+        self::assertSame([
+            ['kind' => 'schematic', 'url' => 'https://sfambach.github.io/x/schaltplan.pdf'],
+            ['kind' => 'gerber', 'url' => 'https://sfambach.github.io/x/gerber.zip'],
+        ], $plans, 'Stefan 01.01.2027: the Gerber zip of the revision');
+    }
+
     public function testFileWinsEmptyAndDoubleLeftOut(): void
     {
         $plans = RevisionPlans::of([

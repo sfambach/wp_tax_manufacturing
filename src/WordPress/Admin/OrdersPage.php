@@ -1567,7 +1567,11 @@ final class OrdersPage
             return [];
         }
 
-        $word  = static fn (string $kind): string => $kind === RevisionPlans::SCHEMATIC ? __('Schematic', 'taxmod-manufacturing') : __('Assembly plan', 'taxmod-manufacturing');
+        $word  = static fn (string $kind): string => match ($kind) {
+            RevisionPlans::SCHEMATIC => __('Schematic', 'taxmod-manufacturing'),
+            RevisionPlans::GERBER    => __('Gerber', 'taxmod-manufacturing'),
+            default                  => __('Assembly plan', 'taxmod-manufacturing'),
+        };
         $lines = [];
 
         foreach ($revisions as $revision) {

@@ -11,16 +11,18 @@ final class RevisionPlans
 {
     public const SCHEMATIC = 'schematic';
     public const ASSEMBLY  = 'assembly';
+    /** Stefan 01.01.2027: the Gerber zip a board is ordered with. */
+    public const GERBER    = 'gerber';
 
     /**
      * @param list<array{category: string, website: string, file: string}> $sources the revision's sources in field order
-     * @param array<string, string> $categories category value id → {@see SCHEMATIC} or {@see ASSEMBLY}
+     * @param array<string, string> $categories category value id → {@see SCHEMATIC}, {@see ASSEMBLY} or {@see GERBER}
      * @param callable(string): string $resolve a stored file («media:<id>», an id or an address) → its address, '' for none
-     * @return list<array{kind: string, url: string}> schematics first, each address once; the file wins over the website
+     * @return list<array{kind: string, url: string}> schematics first, Gerber last, each address once; the file wins over the website
      */
     public static function of(array $sources, array $categories, callable $resolve): array
     {
-        $out  = [self::SCHEMATIC => [], self::ASSEMBLY => []];
+        $out  = [self::SCHEMATIC => [], self::ASSEMBLY => [], self::GERBER => []];
         $seen = [];
 
         foreach ($sources as $source) {
@@ -41,6 +43,6 @@ final class RevisionPlans
             $out[$kind][] = ['kind' => $kind, 'url' => $url];
         }
 
-        return [...$out[self::SCHEMATIC], ...$out[self::ASSEMBLY]];
+        return [...$out[self::SCHEMATIC], ...$out[self::ASSEMBLY], ...$out[self::GERBER]];
     }
 }
