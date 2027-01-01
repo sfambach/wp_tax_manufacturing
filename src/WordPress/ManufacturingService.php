@@ -4197,9 +4197,7 @@ final class ManufacturingService
         }
 
         // D-1176: the revision's name with «bestückt»; every other field stays empty until reviewed (D-1250, D-1255).
-        $base   = $this->labelsOf([$revision])[$revision] ?? '#' . $revision;
-        $name   = $kit ? sprintf(__('%s, kit', 'taxmod-manufacturing'), $base) : sprintf(__('%s, fitted', 'taxmod-manufacturing'), $base);
-        $name  .= $variant > 0 ? ' · ' . ($this->variantNames([$variant])[$variant] ?? '#' . $variant) : '';
+        $name   = $this->madeName($revision, $kit, $variant);
         $answer = apply_filters(self::CREATE_THING_FILTER, null, ['name' => $name, 'group' => $sparte]);
 
         if (is_wp_error($answer) || ! is_int($answer)) {
@@ -4304,6 +4302,15 @@ final class ManufacturingService
         }
 
         return MadeMaterial::choose($of, $variant);
+    }
+
+    /** D-1176 + D-1930: the name a new finished or kit material of the revision gets — «…, bestückt · <Variante>». */
+    public function madeName(int $revision, bool $kit, int $variant = 0): string
+    {
+        $base = $this->labelsOf([$revision])[$revision] ?? '#' . $revision;
+        $made = $kit ? sprintf(__('%s, kit', 'taxmod-manufacturing'), $base) : sprintf(__('%s, fitted', 'taxmod-manufacturing'), $base);
+
+        return MadeMaterial::named($made, $variant > 0 ? ($this->variantNames([$variant])[$variant] ?? '#' . $variant) : '');
     }
 
     /** Stefan 01.01.2027: whether this site's model lets a finished material name its assembly variant. */

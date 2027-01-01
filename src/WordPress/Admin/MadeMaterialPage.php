@@ -112,7 +112,6 @@ final class MadeMaterialPage
 
         $service = new ManufacturingService();
         $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
-        $of      = $variant > 0 ? ' · ' . ($service->variantNames([$variant])[$variant] ?? '#' . $variant) : '';
         $back    = ProjectPages::revisionUrl($revision);
         // Nacht-Review 12.12. (fertigung-a 18): a refusal comes through the message field of the page (ListPage::fail), no longer
         // as a box whose text any link could set by `fehler=` in the address.
@@ -140,10 +139,9 @@ final class MadeMaterialPage
             . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
             . '<input type="hidden" name="kit" value="' . ($kit ? '1' : '0') . '"><input type="hidden" name="variant" value="' . esc_attr((string) $variant) . '">'
-            . '<p>' . esc_html($kit
-                // Nacht-Review 12.12. (Abschnitt 3, englische Texte): «Undo» said in German, with where it is found. Nothing is booked.
-                ? sprintf(__('Creates the material «%s, kit», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name . $of)
-                : sprintf(__('Creates the material «%s, fitted», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name . $of)) . '</p>'
+            // Nacht-Review 12.12. (Abschnitt 3, englische Texte): «Undo» said in German, with where it is found. Nothing is booked.
+            // Earth r130: the name said is the name made, the variant after «, bestückt» (D-1930).
+            . '<p>' . esc_html(sprintf(__('Creates the material «%s», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $service->madeName($revision, $kit, $variant))) . '</p>'
             . '</form>'
             // Stefan 28.12. «kann nichts auswählen»: the chooser carries its dialog and tree as <div>s — inside a <p> the browser closed
             // the paragraph there, so the tree fell out of its dialog onto the page and no pick reached the field.

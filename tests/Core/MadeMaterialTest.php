@@ -36,4 +36,11 @@ final class MadeMaterialTest extends TestCase
         self::assertSame(149058, MadeMaterial::choose([150001 => self::D1, 149058 => self::WROOM], 0));
         self::assertNull(MadeMaterial::choose([], 0));
     }
+
+    public function testTheVariantFollowsTheWholeName(): void
+    {
+        self::assertSame('#33072, bestückt · D1 mini', MadeMaterial::named('#33072, bestückt', 'D1 mini'));
+        self::assertSame('#33072, Kit · WROOM', MadeMaterial::named('#33072, Kit', 'WROOM'));
+        self::assertSame('#33072, bestückt', MadeMaterial::named('#33072, bestückt', ''));
+    }
 }
