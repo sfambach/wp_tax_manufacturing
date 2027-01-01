@@ -37,6 +37,9 @@ final class MadeMaterialPage
         $service = new ManufacturingService();
         $create  = current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE) && $service->canReceive();
         $actions = [];
+        // Stefan 01.01.2027: a revision with assembly variants has one finished material per variant.
+        $variants = $service->canVariantMaterial() ? ($service->revisionVariants()[$revision]['variants'] ?? []) : [];
+        $names    = $service->variantNames($variants);
 
         // Stefan 28.12. «wenn es noch kein Material gibt, Erzeugen, sonst Öffnen» — one button per kind, as with the board material.
         foreach ([false, true] as $kit) {
@@ -44,27 +47,37 @@ final class MadeMaterialPage
                 continue;
             }
 
-            $have = $service->existingMaterial($revision, $kit);
-            $open = $have === null ? null : $service->materialUrl($have);
+            foreach ($variants === [] ? [0] : $variants as $variant) {
+                $have = $service->existingMaterial($revision, $kit, $variant);
+                $open = $have === null ? null : $service->materialUrl($have);
+                $of   = $variant > 0 ? ' · ' . ($names[$variant] ?? '#' . $variant) : '';
 
-            if ($open !== null) {
-                $actions[] = ['label' => $kit ? __('Open kit material', 'taxmod-manufacturing') : __('Open finished material', 'taxmod-manufacturing'), 'url' => $open];
-            } elseif ($have === null && $create) {
-                $actions[] = [
-                    'label' => self::title($kit),
-                    'url'   => self::pageUrl($revision, $kit),
-                    'title' => $kit ? __('Creates the kit as material, referring to this revision — without stock', 'taxmod-manufacturing')
-                        : __('Creates the fitted board as material, referring to this revision — without stock', 'taxmod-manufacturing'),
-                ];
+                if ($open !== null) {
+                    $actions[] = ['label' => ($kit ? __('Open kit material', 'taxmod-manufacturing') : __('Open finished material', 'taxmod-manufacturing')) . $of, 'url' => $open];
+                } elseif ($have === null && $create) {
+                    $actions[] = [
+                        'label' => self::title($kit) . $of,
+                        'url'   => self::pageUrl($revision, $kit, $variant),
+                        'title' => $kit ? __('Creates the kit as material, referring to this revision — without stock', 'taxmod-manufacturing')
+                            : __('Creates the fitted board as material, referring to this revision — without stock', 'taxmod-manufacturing'),
+                    ];
+                }
             }
         }
 
         return $actions;
     }
 
-    public static function pageUrl(int $revision, bool $kit): string
+    public static function pageUrl(int $revision, bool $kit, int $variant = 0): string
     {
-        return add_query_arg(['page' => 'taxmod-lager-modul', 'module' => self::PAGE, 'revision' => $revision, 'kit' => $kit ? 1 : 0], admin_url('admin.php'));
+        return add_query_arg(['page' => 'taxmod-lager-modul', 'module' => self::PAGE, 'revision' => $revision, 'kit' => $kit ? 1 : 0]
+            + ($variant > 0 ? ['variant' => $variant] : []), admin_url('admin.php'));
+    }
+
+    /** The variant the page is for, from its address or its form; 0 for a revision without variants. */
+    private static function variantOf(array $source): int
+    {
+        return absint(wp_unslash((string) ($source['variant'] ?? '0')));
     }
 
     /**
@@ -74,7 +87,7 @@ final class MadeMaterialPage
      */
     public static function logisticsPage(array $pages): array
     {
-        $pages[] = ['slug' => self::PAGE, 'label' => self::title(false), 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'hidden' => true, 'render' => static fn (): string => self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))), ! empty($_GET['kit']))]; // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
+        $pages[] = ['slug' => self::PAGE, 'label' => self::title(false), 'area' => 'production', 'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'hidden' => true, 'render' => static fn (): string => self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))), ! empty($_GET['kit']), self::variantOf($_GET))]; // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
 
         return $pages;
     }
@@ -83,13 +96,13 @@ final class MadeMaterialPage
     public static function register(): void
     {
         add_submenu_page('taxmod', self::title(false), '', \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, self::PAGE, static function (): void {
-            print self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))), ! empty($_GET['kit'])); // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
+            print self::render(absint(wp_unslash((string) ($_GET['revision'] ?? '0'))), ! empty($_GET['kit']), self::variantOf($_GET)); // phpcs:ignore WordPress.Security -- read-only page, escaped in render()
         });
         // Removed only when the menu is drawn: WordPress checks access to a page against the submenu (Prüftor live check 21.11.).
         add_action('admin_head', static fn () => remove_submenu_page('taxmod', self::PAGE));
     }
 
-    private static function render(int $revision, bool $kit): string
+    private static function render(int $revision, bool $kit, int $variant = 0): string
     {
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE)) {
             return '';
@@ -97,12 +110,13 @@ final class MadeMaterialPage
 
         $service = new ManufacturingService();
         $name    = $service->labelsOf([$revision])[$revision] ?? '#' . $revision;
+        $of      = $variant > 0 ? ' · ' . ($service->variantNames([$variant])[$variant] ?? '#' . $variant) : '';
         $back    = ProjectPages::revisionUrl($revision);
         // Nacht-Review 12.12. (fertigung-a 18): a refusal comes through the message field of the page (ListPage::fail), no longer
         // as a box whose text any link could set by `fehler=` in the address.
         $html    = '';
 
-        $have = $service->existingMaterial($revision, $kit);
+        $have = $service->existingMaterial($revision, $kit, $variant);
 
         if ($have !== null) {
             $open = $service->materialUrl($have);
@@ -123,11 +137,11 @@ final class MadeMaterialPage
         return self::framed($kit, $revision, $name, $back, $html
             . '<form method="post" id="' . esc_attr($form) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '"><input type="hidden" name="revision" value="' . esc_attr((string) $revision) . '">'
-            . '<input type="hidden" name="kit" value="' . ($kit ? '1' : '0') . '">'
+            . '<input type="hidden" name="kit" value="' . ($kit ? '1' : '0') . '"><input type="hidden" name="variant" value="' . esc_attr((string) $variant) . '">'
             . '<p>' . esc_html($kit
                 // Nacht-Review 12.12. (Abschnitt 3, englische Texte): «Undo» said in German, with where it is found. Nothing is booked.
-                ? sprintf(__('Creates the material «%s, kit», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name)
-                : sprintf(__('Creates the material «%s, fitted», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name)) . '</p>'
+                ? sprintf(__('Creates the material «%s, kit», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name . $of)
+                : sprintf(__('Creates the material «%s, fitted», referring to this revision, without stock. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing'), $name . $of)) . '</p>'
             . '</form>'
             // Stefan 28.12. «kann nichts auswählen»: the chooser carries its dialog and tree as <div>s — inside a <p> the browser closed
             // the paragraph there, so the tree fell out of its dialog onto the page and no pick reached the field.
@@ -141,31 +155,32 @@ final class MadeMaterialPage
     {
         $revision = absint(wp_unslash((string) ($_POST['revision'] ?? '0')));
         $kit      = ! empty($_POST['kit']);
+        $variant  = self::variantOf($_POST);
 
         // D-1254: a refusal is said on the page, never as a bare error page.
         if (! current_user_can(\TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE) || ! wp_verify_nonce(sanitize_text_field(wp_unslash((string) ($_POST['_wpnonce'] ?? ''))), self::NONCE)) {
-            self::back($revision, $kit, __('No permission or the page has expired, please reload.', 'taxmod-manufacturing'));
+            self::back($revision, $kit, $variant, __('No permission or the page has expired, please reload.', 'taxmod-manufacturing'));
         }
 
         $sparte  = absint(wp_unslash((string) ($_POST['sparte'] ?? '0')));
         $service = new ManufacturingService();
 
         // Nacht-Review 12.12. (fertigung-a 18): through ListPage::act, so any other error is said on the page too, not a blank page.
-        ListPage::act(static function () use ($service, $revision, $sparte, $kit): string {
+        ListPage::act(static function () use ($service, $revision, $sparte, $kit, $variant): string {
             try {
-                $material = $service->makeMadeMaterial($revision, $sparte > 0 ? $sparte : null, $kit);
+                $material = $service->makeMadeMaterial($revision, $sparte > 0 ? $sparte : null, $kit, $variant);
             } catch (ManufacturingError $error) {
-                self::back($revision, $kit, (new OrdersPage())->message($error));
+                self::back($revision, $kit, $variant, (new OrdersPage())->message($error));
             }
 
-            return $service->materialUrl($material) ?? self::pageUrl($revision, $kit);
-        }, self::pageUrl($revision, $kit));
+            return $service->materialUrl($material) ?? self::pageUrl($revision, $kit, $variant);
+        }, self::pageUrl($revision, $kit, $variant));
     }
 
     /** The refusal goes back to the page and shows in its message field. */
-    private static function back(int $revision, bool $kit, string $why): never
+    private static function back(int $revision, bool $kit, int $variant, string $why): never
     {
-        ListPage::fail($why, self::pageUrl($revision, $kit));
+        ListPage::fail($why, self::pageUrl($revision, $kit, $variant));
     }
 
     private static function title(bool $kit): string

@@ -2360,7 +2360,7 @@ final class OrdersPage
 
     private function drawCategoryChooser(BuildOrder $order, Assembly $assembly): string
     {
-        if (! $this->service->canReceive() || $this->service->existingMaterial($assembly->revision, $order->kit) !== null) {
+        if (! $this->service->canReceive() || $this->service->existingMaterial($assembly->revision, $order->kit, $assembly->variant) !== null) {
             return '';
         }
 
@@ -2377,7 +2377,7 @@ final class OrdersPage
     /** Once the material is made, the Material-Kategorie it lies in, shown with a link to the material — changed there. */
     private function madeIn(BuildOrder $order, Assembly $assembly): string
     {
-        $material = $this->service->canReceive() ? $this->service->existingMaterial($assembly->revision, $order->kit) : null;
+        $material = $this->service->canReceive() ? $this->service->existingMaterial($assembly->revision, $order->kit, $assembly->variant) : null;
         $sparte   = $material === null ? null : $this->service->sparteOf($material);
 
         if ($sparte === null) {
