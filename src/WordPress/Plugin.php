@@ -218,6 +218,7 @@ final class Plugin
         // Stefan 2026-12-30: the project's original page and repository among a revision's «Quellen» in the record view (modeller).
         add_filter('taxmod_record_view_sources', static fn (mixed $rows, mixed $record): array => [...(is_array($rows) ? $rows : []), ...(new ManufacturingService())->projectSourceRows((int) $record)], 10, 2);
         add_filter(Admin\ProjectPages::REVISION_FACTS_FILTER, static fn (mixed $given, mixed $revision): mixed => is_array($given) ? $given : (new ManufacturingService())->revisionFacts((int) $revision), 10, 2);
+        add_filter(Admin\ProjectPages::REVISION_NAMES_FILTER, static fn (mixed $given, mixed $revisions = []): mixed => is_array($given) || ! is_array($revisions) ? $given : (new ManufacturingService())->revisionNames(array_values(array_filter(array_map('intval', $revisions)))), 10, 2);
 
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.
         add_filter(self::REVISION_STATUS_FILTER, static fn (mixed $given, mixed $revisions): array => (new ManufacturingService())->revisionStatuses(array_values(array_filter(array_map('intval', (array) $revisions)))), 10, 2);

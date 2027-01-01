@@ -2713,7 +2713,7 @@ final class OrdersPage
 
             $open    = array_values(array_filter($orders, static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
             $revs    = $revisions[$project] ?? [];
-            $names   = array_map(static fn (array $r): string => $r['board_label'] . ' · ' . $r['revision_label'], $revs);
+            $names   = array_column($revs, 'name');
             // Stefan 01.12.: one entry per line, and a revision opens in the module's own «Revisionen», not in the model.
             // Nacht-Review 12.12. (fertigung-a 6/12): an order opens under the menu point of its step; links through the renderer.
             $orderLinks    = implode('<br>', array_map(fn (BuildOrder $o): string => self::linkTo($this->orderUrl($o), $o->label), $open));
@@ -2771,7 +2771,7 @@ final class OrdersPage
                 ++$count;
                 // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: project and revision open here, never in the model.
                 // Stefan 07.12.: the revision leads as the link; on a project's page its own project is no column.
-                $cells = [self::linkTo($page, $r['revision_label'])];
+                $cells = [self::linkTo($page, $r['name'])];
 
                 if ($onlyProject === 0) {
                     $cells[] = self::linkTo(ProjectPages::projectUrl($project), $this->projects[$project] ?? '#' . $project);

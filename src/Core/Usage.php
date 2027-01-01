@@ -10,7 +10,7 @@ namespace TaxmodManufacturing\Core;
 final class Usage
 {
     /**
-     * @param array<int, list<array{board: int, board_label: string, revision: int, revision_label: string}>> $plans project → its revisions
+     * @param array<int, list<array{board: int, board_label: string, revision: int, revision_label: string, name?: string}>> $plans project → its revisions
      * @param array<int, string> $projects project → its name
      * @param array<int, list<array{thing: int, count: float, fitting?: string}>> $lists revision → its positions
      * @param list<int> $things
@@ -36,8 +36,8 @@ final class Usage
                         'project'        => (int) $project,
                         'project_label'  => $projects[$project] ?? '#' . $project,
                         'revision'       => $revision['revision'],
-                        // Earth-e2e 20.12.: a revision's word often names its board already («… - Nano-Platine 1.2»); then not twice.
-                        'revision_label' => str_starts_with($revision['revision_label'], $revision['board_label']) ? $revision['revision_label'] : $revision['board_label'] . ' ' . $revision['revision_label'],
+                        // Earth-e2e 20.12.: a revision's word often names its board already; Stefan 01.01.2027: once, with its number.
+                        'revision_label' => $revision['name'] ?? RevisionName::of($revision['board_label'], $revision['revision_label'], ''),
                         'count'          => $count,
                     ];
                 }

@@ -22,6 +22,7 @@ use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\PositionCounts;
 use TaxmodManufacturing\Core\ProjectLinks;
 use TaxmodManufacturing\Core\ProjectSources;
+use TaxmodManufacturing\Core\RevisionName;
 use TaxmodManufacturing\Core\RevisionPlans;
 use TaxmodManufacturing\Core\RevisionStatus;
 use TaxmodManufacturing\Core\Staging;
@@ -348,15 +349,15 @@ final class ManufacturingService
             }
         }
 
-        $labels = $pairs === [] ? [] : $this->labelsOf(array_values(array_unique(array_merge(...$pairs))));
+        $labels   = $pairs === [] ? [] : $this->labelsOf(array_values(array_unique(array_merge(...$pairs))));
+        $versions = $pairs === [] ? [] : $this->versionsOf(array_values(array_unique(array_column($pairs, 1))));
         $named  = array_map(static fn (array $p): array => ['board_label' => $labels[$p[0]] ?? '', 'revision_label' => $labels[$p[1]] ?? ''], $pairs);
         $out    = [];
 
         foreach (\TaxmodManufacturing\Core\BoardName::matches($title, $named) as $i) {
             [$board, $revision] = $pairs[$i];
-            $label = $named[$i]['revision_label'];
             $out[] = ['thing' => $bare[$revision], 'revision' => $revision,
-                'label' => str_starts_with($label, $named[$i]['board_label']) ? $label : trim($named[$i]['board_label'] . ' ' . $label)];
+                'label' => RevisionName::of($named[$i]['board_label'], $named[$i]['revision_label'], $versions[$revision] ?? '')];
         }
 
         return $out;
@@ -474,15 +475,34 @@ final class ManufacturingService
         return $kit ? sprintf(__('Kit %1$s, %2$s', 'taxmod-manufacturing'), $name, current_time('Y-m-d')) : sprintf(__('Manufacturing %1$s, %2$s', 'taxmod-manufacturing'), $name, current_time('Y-m-d'));
     }
 
-    /** «<Bauplan> · <Revision>», as the plan choosers show it; the revision alone when its name already starts with the plan's. */
+    /**
+     * {@see revisionName()} for many revisions in three reads (CD-7).
+     *
+     * @param list<int> $revisions
+     * @return array<int, string>
+     */
+    public function revisionNames(array $revisions): array
+    {
+        if ($revisions === []) {
+            return [];
+        }
+
+        $boards   = $this->boardsOfRevisions($revisions);
+        $labels   = $this->labelsOf(array_values(array_unique([...$revisions, ...array_values($boards)])));
+        $versions = $this->versionsOf($revisions);
+        $out      = [];
+
+        foreach ($revisions as $revision) {
+            $out[$revision] = RevisionName::of(isset($boards[$revision]) ? (string) ($labels[$boards[$revision]] ?? '') : '', (string) ($labels[$revision] ?? '#' . $revision), $versions[$revision] ?? '');
+        }
+
+        return $out;
+    }
+
+    /** The revision's one name with its number ({@see RevisionName}), as the plan choosers and lists show it. */
     public function revisionName(int $revision): string
     {
-        $board  = $this->boardsOfRevisions([$revision])[$revision] ?? 0;
-        $labels = $this->labelsOf(array_values(array_filter([$board, $revision])));
-        $own    = (string) ($labels[$revision] ?? '#' . $revision);
-        $plan   = (string) ($labels[$board] ?? '');
-
-        return $plan === '' || str_starts_with($own, $plan) ? $own : $plan . ' · ' . $own;
+        return $this->revisionNames([$revision])[$revision] ?? '#' . $revision;
     }
 
     /**
@@ -508,7 +528,7 @@ final class ManufacturingService
                 $plans[$r['board']]['name']                   = $r['board_label'];
                 // Stefan 28.12.: a revision named with its board («ESP32 BT2PS2 (SMD) · Rev 1», modeller #1014) stands as it is — like
                 // the boards found by title above; a bare name gets the board in front.
-                $plans[$r['board']]['records'][$r['revision']] = str_starts_with($r['revision_label'], $r['board_label']) ? $r['revision_label'] : $r['board_label'] . ' · ' . $r['revision_label'];
+                $plans[$r['board']]['records'][$r['revision']] = $r['name'];
             }
 
             if ($plans === []) {
@@ -5852,11 +5872,36 @@ final class ManufacturingService
     }
 
     /**
+     * The field «Version» of these revisions ({@see RevisionName}), in one read; '' where the model has no such field or none is set.
+     *
+     * @param list<int> $records
+     * @return array<int, string>
+     */
+    public function versionsOf(array $records): array
+    {
+        $s = $this->structure();
+
+        if ($records === [] || ! $s->hasField('revision_version')) {
+            return [];
+        }
+
+        $table = $this->modelRecords(array_values(array_unique($records)));
+        $field = $s->field('revision_version');
+        $out   = [];
+
+        foreach ($records as $id) {
+            $out[$id] = trim((string) ($table->first($id, $field) ?? ''));
+        }
+
+        return $out;
+    }
+
+    /**
      * Stefan 26.11. «A»: the revisions of every plan of the given projects, for the column «Revisionen» and the list under
      * Fertigung › «Revisionen». The tables are read once, the labels in one read (CD-7).
      *
      * @param list<int> $projects
-     * @return array<int, list<array{board: int, board_label: string, revision: int, revision_label: string}>> project → revisions in plan order
+     * @return array<int, list<array{board: int, board_label: string, revision: int, revision_label: string, name: string}>> project → revisions in plan order, `name` as {@see RevisionName}
      */
     public function revisionsOfProjects(array $projects): array
     {
@@ -5874,13 +5919,17 @@ final class ManufacturingService
             }
         }
 
-        $labels = $ids === [] ? [] : $this->labelsOf($ids);
-        $out    = [];
+        $labels   = $ids === [] ? [] : $this->labelsOf($ids);
+        $versions = $ids === [] ? [] : $this->versionsOf($ids);
+        $out      = [];
 
         foreach ($plans as $project => $boards) {
             foreach ($boards as $board => $revisions) {
                 foreach ($revisions as $revision) {
-                    $out[$project][] = ['board' => $board, 'board_label' => $labels[$board] ?? '#' . $board, 'revision' => $revision, 'revision_label' => $labels[$revision] ?? '#' . $revision];
+                    $boardLabel      = $labels[$board] ?? '#' . $board;
+                    $revisionLabel   = $labels[$revision] ?? '#' . $revision;
+                    $out[$project][] = ['board' => $board, 'board_label' => $boardLabel, 'revision' => $revision, 'revision_label' => $revisionLabel,
+                        'name' => RevisionName::of($boardLabel, $revisionLabel, $versions[$revision] ?? '')];
                 }
             }
         }
