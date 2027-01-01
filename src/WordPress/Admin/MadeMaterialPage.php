@@ -60,6 +60,8 @@ final class MadeMaterialPage
                         'url'   => self::pageUrl($revision, $kit, $variant),
                         'title' => $kit ? __('Creates the kit as material, referring to this revision — without stock', 'taxmod-manufacturing')
                             : __('Creates the fitted board as material, referring to this revision — without stock', 'taxmod-manufacturing'),
+                        // Stefan 01.01.2027: as «Platinenmaterial erzeugen», in a new tab, so the revision's tab stays where it was.
+                        'new_tab' => true,
                     ];
                 }
             }

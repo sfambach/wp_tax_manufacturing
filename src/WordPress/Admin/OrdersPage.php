@@ -2783,7 +2783,7 @@ final class OrdersPage
                     // Stefan 29.11.: a material opens in the Lager module, never in the model.
                     $made === 0 ? esc_html__('no', 'taxmod-manufacturing')
                         : ($open === null ? esc_html__('yes', 'taxmod-manufacturing') : self::linkTo($open, __('yes', 'taxmod-manufacturing'))),
-                ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Create board material', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision'])) : ''), '');
+                ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Create board material', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision']), attributes: BareBoardPage::NEW_TAB) : ''), '');
             }
         }
 
