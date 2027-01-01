@@ -35,4 +35,21 @@ final class RevisionNameTest extends TestCase
         self::assertSame('A500 HDD', RevisionName::of('A500 HDD', '', ''));
         self::assertSame('Fujitsu · A11', RevisionName::of('Fujitsu', 'A11', ''));
     }
+
+    /** Earth r119: a version the name already ends with is not added again, even when it sits in the plan's name. */
+    public function testAVersionAtTheEndOfThePlansNameStandsOnce(): void
+    {
+        self::assertSame('MCEBlaster (THT) Rev 0.1', RevisionName::of('MCEBlaster (THT) Rev 0.1', 'MCEBlaster THT Rev 0.1', '0.1'));
+        self::assertSame('MCEBlaster (THT) Rev 0.1', RevisionName::of('MCEBlaster (THT) Rev 0.1', 'MCEBlaster THT Rev 0.1', 'Rev 0.1'));
+    }
+
+    /** Earth r119: brackets in the plan's name are no difference — the revision's word stands alone. */
+    public function testBracketsInThePlansNameDoNotPutItInFrontAgain(): void
+    {
+        self::assertSame('Atari 2600 Cart Reader - Nano-Platine MCP23017 1.2', RevisionName::of('Atari 2600 Cart Reader - Nano-Platine (MCP23017)', 'Atari 2600 Cart Reader - Nano-Platine MCP23017 1.2', '1.2'));
+        self::assertSame('Atari 2600 Cart Reader - Uno-Shield MCP23017 1.2', RevisionName::of('Atari 2600 Cart Reader - Uno-Shield (MCP23017)', 'Atari 2600 Cart Reader - Uno-Shield MCP23017 1.2', '1.2'));
+        self::assertSame('XT-AT-PC-RGB-LED v1 1', RevisionName::of('XT-AT-PC-RGB-LED v1 (diskret)', 'XT-AT-PC-RGB-LED v1 1', '1'));
+        self::assertSame('XT-AT-PC-RGB-LED v2 1', RevisionName::of('XT-AT-PC-RGB-LED v2 (ATtiny84)', 'XT-AT-PC-RGB-LED v2 1', '1'));
+        self::assertSame('DiskBuddy 64 PCB · DiskBuddy 64 - Platine 1.0', RevisionName::of('DiskBuddy 64 PCB', 'DiskBuddy 64 - Platine', '1.0'));
+    }
 }
