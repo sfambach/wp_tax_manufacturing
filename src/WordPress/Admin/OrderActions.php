@@ -842,8 +842,9 @@ final class OrderActions
             $categories[absint($assembly)] = absint($category);
         }
 
-        // D-1425: the time, a clock «1:30:00» or minutes (7,5); empty when the stock does not price yet.
-        $minutes = TimeText::typed('minutes');
+        // D-1425: the time, a clock «1:30:00» or minutes (7,5). Stefan 01.01.2027 «wenn ich nichts eintrage, soll er einfach 0
+        // annehmen»: empty is 0 where the stock prices.
+        $minutes = TimeText::typed('minutes') ?? ($this->service->canPrice() ? 0.0 : null);
         $built   = $fitAll ? $this->service->order($order) : null;
         // From the list every open board goes (Stefan 01.12. 06:59); the dialog asks no count.
         $boards  = $built !== null ? $built->count - min(array_map(static fn (Assembly $a): int => $a->done, $built->assemblies) ?: [0]) : absint($_POST['boards'] ?? 0);
@@ -1531,6 +1532,9 @@ final class OrderActions
         } catch (ManufacturingError) {
             return 'fit_finish_no_time';
         }
+
+        // Stefan 01.01.2027: an empty time is 0.
+        $minutes ??= $this->service->canPrice() ? 0.0 : null;
 
         // D-1616: what is missing is asked before anything is written — the field is not «required» (Live-Check 81).
         if ($this->service->canPrice() && ($minutes === null || $minutes < 0)) {

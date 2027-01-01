@@ -2401,7 +2401,7 @@ final class OrdersPage
             ? $this->listCategoryChooser($order, $a) : '', $order->assemblies));
         $minutes    = $this->service->canPrice()
             ? '<div class="taxmod-mf-field"><label>' . esc_html__('Production time of all pieces', 'taxmod-manufacturing') . ' '
-                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? TimeText::clock($this->service->recordedMinutes($order)) : '', ['required' => true, 'size' => 8, 'placeholder' => '1:30:00']) . '</label></div>'
+                . ListPage::field(InputKind::Line, 'minutes', $this->service->canTime() ? TimeText::clock($this->service->recordedMinutes($order)) : '', ['size' => 8, 'placeholder' => '0:00:00']) . '</label></div>'
                 . '<input type="hidden" name="time_for" value="all">'
             : '';
         $body = '<div>' . esc_html(sprintf(_n('%d open piece is fully fitted and completed.', '%d open pieces are fully fitted and completed.', $open, 'taxmod-manufacturing'), $open)) . '</div>'
@@ -2595,7 +2595,7 @@ final class OrdersPage
                 'one' => $order->kit ? __('one kit', 'taxmod-manufacturing') : __('one piece', 'taxmod-manufacturing'),
             ], 'all', false) . '</label></div>');
 
-        return '<div class="taxmod-mf-field"><label>' . esc_html($label) . ' ' . ListPage::field(InputKind::Line, 'minutes', $value === null ? '' : TimeText::clock($value), ['required' => true, 'size' => 8, 'placeholder' => '1:30:00']) . '</label></div>'
+        return '<div class="taxmod-mf-field"><label>' . esc_html($label) . ' ' . ListPage::field(InputKind::Line, 'minutes', $value === null ? '' : TimeText::clock($value), ['size' => 8, 'placeholder' => '0:00:00']) . '</label></div>'
             . $scope
             /* translators: 1: wage per hour, 2: set-up hours per order */
             . '<div class="description">' . esc_html(sprintf($order->kit
