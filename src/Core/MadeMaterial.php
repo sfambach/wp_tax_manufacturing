@@ -10,6 +10,14 @@ namespace TaxmodManufacturing\Core;
 final class MadeMaterial
 {
     /**
+     * Earth r130 (S11 A2): the variant goes after the whole name — «ESP32 · Rev 1, bestückt · D1 mini», never before «, bestückt».
+     */
+    public static function named(string $made, string $variant): string
+    {
+        return $variant === '' ? $made : $made . ' · ' . $variant;
+    }
+
+    /**
      * The material of this variant among the revision's materials of one art (thing → its variant, 0 = none): the one naming
      * the variant; while none of them names any variant, the revision's one material (the state before the split); else none,
      * so the variant gets its own. Variant 0 (a revision without variants) takes one without a variant, else the lowest.
