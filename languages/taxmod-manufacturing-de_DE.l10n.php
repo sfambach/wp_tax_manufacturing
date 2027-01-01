@@ -790,5 +790,11 @@ return [
         'The place «Test» is set under Processes › Goods in.' => 'Den Platz «Test» stellst du unter Prozesse › Wareneingang ein.',
         'To goods in' => 'Zum Wareneingang',
         'Place «Test»' => 'Platz «Test»',
+        'Each ticked revision without a board gets its board material under «Boards». Revisions that already have one stay and are named. Undo under Taxonomy Modeller › Changes.' => 'Jede markierte Revision ohne Platine bekommt ihr Platinenmaterial unter «Platinen». Revisionen, die schon eines haben, bleiben und werden genannt. Rückgängig unter Taxonomy Modeller › Änderungen.',
+        'Tick at least one revision.' => 'Bitte mindestens eine Revision markieren.',
+        '%d board material created:' => '%d Platinenmaterial erzeugt:' . "\0" . '%d Platinenmaterialien erzeugt:',
+        'Already had one:' => 'Hatten schon eines:',
+        'Could not be created (open the revision for the reason):' => 'Nicht erzeugt (Grund in der Revision):',
+        'This revision is not released yet – release it under Entwicklung first.' => 'Diese Revision ist noch nicht freigegeben – bitte zuerst unter Entwicklung freigeben.',
     ],
 ];

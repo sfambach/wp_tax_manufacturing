@@ -2766,7 +2766,6 @@ final class OrdersPage
         foreach ($revisions as $project => $list) {
             foreach ($list as $r) {
                 $made  = $bare[$r['revision']] ?? 0;
-                $open  = $made > 0 ? $this->service->materialUrl($made) : null;
                 $page  = ProjectPages::revisionUrl($r['revision']);
                 ++$count;
                 // Stefan 01.12. «Projektverwaltung im Logistik-Modul»: project and revision open here, never in the model.
@@ -2780,9 +2779,9 @@ final class OrdersPage
                 $rows .= ListPage::row('taxmod-mf-revisions', (string) $r['revision'], [
                     ...$cells,
                     esc_html($r['board_label']),
-                    // Stefan 29.11.: a material opens in the Lager module, never in the model.
-                    $made === 0 ? esc_html__('no', 'taxmod-manufacturing')
-                        : ($open === null ? esc_html__('yes', 'taxmod-manufacturing') : self::linkTo($open, __('yes', 'taxmod-manufacturing'))),
+                    // Stefan 29.11.: a material opens in the Lager module, never in the model; Stefan 01.01.2027: its number
+                    // «M-<id>» instead of «ja», so the board made from the revision is seen and opened from here.
+                    $made === 0 ? esc_html__('no', 'taxmod-manufacturing') : BareBoardPage::numberLink($this->service, $made),
                 ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Create board material', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision']), attributes: BareBoardPage::NEW_TAB) : ''), '');
             }
         }
@@ -2791,7 +2790,11 @@ final class OrdersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="' . ($onlyProject === 0 ? 6 : 5) . '">' . esc_html__('No revisions. A revision is created at a project\'s build plan.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return Bar::list(sprintf(_n('%d revision', '%d revisions', $count, 'taxmod-manufacturing'), $count))
+        $counted = sprintf(_n('%d revision', '%d revisions', $count, 'taxmod-manufacturing'), $count);
+
+        // Stefan 01.01.2027 («bei den Positionen fehlt die Mehrfachaktion»): the ticks serve «Platinenmaterial erzeugen» for many.
+        return BareBoardPage::bulkNotice($this->service)
+            . ($canMake ? Bar::bulk('taxmod-mf-revisions', BareBoardPage::BULK, BareBoardPage::bulkActions(), $counted, '', false, route: BareBoardPage::BULK) : Bar::list($counted))
             . Table::list(array_values(array_filter([
             [__('Revision', 'taxmod-manufacturing')],
             $onlyProject === 0 ? [__('Project', 'taxmod-manufacturing')] : null,
