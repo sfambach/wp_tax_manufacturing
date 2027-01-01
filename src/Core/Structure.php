@@ -98,6 +98,8 @@ final class Structure
     private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed', 'method_hand', 'method_reflow', 'method_none',
         // Stefan 24.12.: the source categories «Schaltplan» and «Bestückungsplan».
         'category_schematic', 'category_assembly',
+        // Stefan 01.01.2027: the source category «Gerber», offered where a board is ordered.
+        'category_gerber',
         // Stefan 2026-12-30: the project's original page and repository, shown among a revision's sources.
         'category_original', 'category_repository'];
 

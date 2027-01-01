@@ -4530,7 +4530,7 @@ final class ManufacturingService
 
         $categories = [];
 
-        foreach (['category_schematic' => RevisionPlans::SCHEMATIC, 'category_assembly' => RevisionPlans::ASSEMBLY] as $key => $kind) {
+        foreach (['category_schematic' => RevisionPlans::SCHEMATIC, 'category_assembly' => RevisionPlans::ASSEMBLY, 'category_gerber' => RevisionPlans::GERBER] as $key => $kind) {
             $s->hasValue($key) && $categories[(string) $s->value($key)] = $kind;
         }
 
@@ -4565,6 +4565,27 @@ final class ManufacturingService
         }
 
         return $out;
+    }
+
+    /**
+     * Stefan 01.01.2027: the Gerber zip of a revision as a download link, from its «Quellen»; a note where the revision has none.
+     *
+     * @return list<string> escaped HTML
+     */
+    public function gerberLinks(int $revision): array
+    {
+        if ($revision <= 0 || ! $this->structure()->hasValue('category_gerber')) {
+            return [];
+        }
+
+        $urls = array_column(array_filter($this->revisionPlans([$revision])[$revision] ?? [], static fn (array $p): bool => $p['kind'] === RevisionPlans::GERBER), 'url');
+
+        if ($urls === []) {
+            return ['<span class="description">' . esc_html__('No Gerber at the revision (Quellen, category Gerber)', 'taxmod-manufacturing') . '</span>'];
+        }
+
+        return array_map(static fn (string $url): string => '<a href="' . esc_url($url) . '" download target="_blank" rel="noopener">'
+            . esc_html(__('Download Gerber', 'taxmod-manufacturing') . ' · ' . (wp_basename((string) wp_parse_url($url, PHP_URL_PATH)) ?: 'zip')) . '</a>', $urls);
     }
 
     /**

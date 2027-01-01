@@ -115,6 +115,7 @@
     "art_kit": 149000110500,
     "order_failed": 149000110526,
     "category_schematic": 149000108807,
+    "category_gerber": 149000108808,
     "category_assembly": 149000108809,
     "category_original": 149000112365,
     "category_repository": 149000112366
