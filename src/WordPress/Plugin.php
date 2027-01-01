@@ -222,6 +222,9 @@ final class Plugin
         add_filter(Admin\ProjectPages::REVISION_FACTS_FILTER, static fn (mixed $given, mixed $revision): mixed => is_array($given) ? $given : (new ManufacturingService())->revisionFacts((int) $revision), 10, 2);
         add_filter(Admin\ProjectPages::REVISION_NAMES_FILTER, static fn (mixed $given, mixed $revisions = []): mixed => is_array($given) || ! is_array($revisions) ? $given : (new ManufacturingService())->revisionNames(array_values(array_filter(array_map('intval', $revisions)))), 10, 2);
 
+        // Stefan 2027-01-01: the old hand-kept «Status» of a revision is not drawn in its form; the head shows the derived one.
+        add_filter('taxmod_claimed_fields', [Admin\ProjectPages::class, 'claimedFields'], 10, 3);
+
         // D-1463: a revision's status, derived from its orders when asked — for the post blocks (D-1466) and other modules.
         add_filter(self::REVISION_STATUS_FILTER, static fn (mixed $given, mixed $revisions): array => (new ManufacturingService())->revisionStatuses(array_values(array_filter(array_map('intval', (array) $revisions)))), 10, 2);
 

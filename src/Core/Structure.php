@@ -92,7 +92,9 @@ final class Structure
         // Stefan 24.12.: schematic and assembly plan from the revision's «Quellen» (D-999) — address, file and category of a source.
         'revision_sources', 'source_website', 'source_file', 'source_category',
         // Stefan 2026-12-30: the revision's version, to point the project's repository at its tag.
-        'revision_version'];
+        'revision_version',
+        // Stefan 2027-01-01: the revision's head shows its description; the old hand-kept «Status» (D-1463) is only hidden there.
+        'description', 'revision_status'];
 
     /** D-954: the «Best.» values that matter here — «optional» may be left out, «nein» is never needed. */
     private const OPTIONAL_VALUES = ['fitting_optional', 'fitting_no', 'fitting_external', 'order_staging', 'order_test', 'art_fitting', 'art_kit', 'order_failed', 'method_hand', 'method_reflow', 'method_none',

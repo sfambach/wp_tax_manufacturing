@@ -21,6 +21,9 @@ final class ProjectPages
      */
     public const REVISION_ACTIONS_FILTER = 'taxmod_mf_revision_actions';
 
+    /** `apply_filters(REVISION_HEAD_FILTER, [], $revision)` → more facts for the revision's head: list of [label, escaped HTML, relation id]. */
+    public const REVISION_HEAD_FILTER = 'taxmod_mf_revision_head';
+
     public function __construct(private readonly ManufacturingService $service, private readonly OrdersPage $orders)
     {
     }
@@ -122,10 +125,80 @@ final class ProjectPages
             'backLabel' => $project > 0 ? __('To the project', 'taxmod-manufacturing') : __('To the revisions', 'taxmod-manufacturing'),
             // Stefan 2026-12-28 «Kopf fehlt»: the head every record page has (2026-12-18) — without pictures of its own, the board's
             // and then the project's stand in (his choice: the pictures of what it refers to).
-            'head'      => ['record' => $revision, 'pictures' => array_values(array_filter([$board, $project]))],
+            // Stefan 2027-01-01 («es soll sich in den gesamten Kopf integrieren … Bild … Beschreibung»): status, release and the
+            // description stand in the head, once — the form no longer repeats status and release (claimed with 'head').
+            'head'      => ['record' => $revision, 'pictures' => array_values(array_filter([$board, $project])), 'facts' => $this->headFacts($revision), 'text' => $this->headText($revision)],
             'bar'       => $form === '' ? Bar::buttons($groups) : '',
             'details'   => $form === '' ? self::editorMissing() : $form,
         ];
+    }
+
+    /**
+     * The revision's facts for its head: what other modules add — «Entwicklung» its release with the button — then the status
+     * derived from its orders (D-1463) (`apply_filters(REVISION_HEAD_FILTER, [], $revision)` → list of [label, escaped HTML, relation id]).
+     *
+     * @return list<array{0: string, 1: string, 2?: int}>
+     */
+    private function headFacts(int $revision): array
+    {
+        // D-1935: only a modeller that leaves claims with 'head' out of the form; an older one shows them there, so the head stays as it was.
+        if (! self::headClaims()) {
+            return [];
+        }
+
+        $s      = $this->service->structure();
+        $status = (string) ($this->service->revisionStatuses([$revision])[$revision]['label'] ?? '');
+        $facts  = [];
+
+        foreach ((array) apply_filters(self::REVISION_HEAD_FILTER, [], $revision) as $fact) {
+            if (is_array($fact) && is_string($fact[0] ?? null) && is_string($fact[1] ?? null)) {
+                $facts[] = [$fact[0], $fact[1], (int) ($fact[2] ?? 0)];
+            }
+        }
+
+        // Stefan 2027-01-01: the status under «Freigegeben».
+        if ($status !== '') {
+            $facts[] = [__('Status', 'taxmod-manufacturing'), esc_html($status), $s->hasField('revision_status') ? $s->field('revision_status') : 0];
+        }
+
+        return $facts;
+    }
+
+    /** The modeller that knows claims shown in the head (D-1935, 1.9.46); asked by version, not by loading classes (D-1422). */
+    public const MIN_MODELLER_HEAD_CLAIMS = '1.9.46';
+
+    public static function headClaims(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class, false) && version_compare(\Taxmod\WordPress\Plugin::VERSION, self::MIN_MODELLER_HEAD_CLAIMS, '>=');
+    }
+
+    /** The revision's description under its facts, as written (line breaks kept); '' without one. */
+    private function headText(int $revision): string
+    {
+        $s = $this->service->structure();
+
+        if (! $s->hasField('description')) {
+            return '';
+        }
+
+        $field = $s->field('description');
+        $text  = trim((string) (\Taxmod\WordPress\ModelDoor::shared()->firstValuesOf([$revision], [$field])[$revision][$field] ?? ''));
+
+        return $text === '' ? '' : '<p class="taxmod-record-head-description">' . nl2br(esc_html($text)) . '</p>';
+    }
+
+    /** Fertigung keeps the old hand-kept «Status» of a revision out of its form: the head shows the derived one (D-1463, Stefan 2027-01-01). */
+    public static function claimedFields(mixed $claims, int $recordId = 0, int $nodeId = 0): array
+    {
+        $claims = is_array($claims) ? $claims : [];
+        $s      = (new ManufacturingService())->structure();
+
+        if ($recordId <= 0 || ! $s->hasField('revision_status') || $nodeId !== $s->node('board_revision')) {
+            return $claims;
+        }
+
+        // Only hidden, never cleared: 17 revisions still hold an old value there (read 2027-01-01).
+        return $claims + [$s->field('revision_status') => ['label' => __('Status', 'taxmod-manufacturing'), 'url' => '', 'head' => true]];
     }
 
     /** The project's head, «Neuer Auftrag», its record in the modeller's editor, and below it its revisions and open orders. */
