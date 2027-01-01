@@ -20,6 +20,9 @@ final class BareBoardPage
     public const ACTION = 'taxmod_mf_bare_board';
     private const NONCE = 'taxmod_mf_bare_board';
 
+    /** Stefan 01.01.2027: «Platinenmaterial erzeugen» opens apart, the list or revision it was pressed on stays in its tab. */
+    public const NEW_TAB = ['target' => '_blank', 'rel' => 'noopener'];
+
     public static function boot(): void
     {
         add_action('admin_menu', [self::class, 'register'], 20);
@@ -37,6 +40,8 @@ final class BareBoardPage
             'label' => __('Create board material', 'taxmod-manufacturing'),
             'url'   => self::pageUrl($revision),
             'title' => __('Creates the bare board as material, referring to this revision', 'taxmod-manufacturing'),
+            // Stefan 01.01.2027 «ab Platinenmaterial erzeugen eine neue Tab … dann die andere Tab zurückkehren»: the project stays open.
+            'new_tab' => true,
         ];
     }
 
