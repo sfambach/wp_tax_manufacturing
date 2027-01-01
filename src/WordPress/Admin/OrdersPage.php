@@ -2782,7 +2782,7 @@ final class OrdersPage
                     // Stefan 29.11.: a material opens in the Lager module, never in the model; Stefan 01.01.2027: its number
                     // «M-<id>» instead of «ja», so the board made from the revision is seen and opened from here.
                     $made === 0 ? esc_html__('no', 'taxmod-manufacturing') : BareBoardPage::numberLink($this->service, $made),
-                ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Create board material', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision'])) : ''), '');
+                ], ListPage::openButton($page) . ($made === 0 && $canMake ? ' ' . ListPage::button(__('Create board material', 'taxmod-manufacturing'), BareBoardPage::pageUrl($r['revision']), attributes: BareBoardPage::NEW_TAB) : ''), '');
             }
         }
 
