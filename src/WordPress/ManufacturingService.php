@@ -10,6 +10,7 @@ use TaxmodManufacturing\Core\BoardPictures;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\BuildOrders;
 use TaxmodManufacturing\Core\MadeMaterial;
+use TaxmodManufacturing\Core\VariantName;
 use TaxmodManufacturing\Core\Variants;
 use TaxmodManufacturing\Core\Costing;
 use TaxmodManufacturing\Core\Demand;
@@ -4320,7 +4321,7 @@ final class ManufacturingService
         $base = $this->labelsOf([$revision])[$revision] ?? '#' . $revision;
         $made = $kit ? sprintf(__('%s, kit', 'taxmod-manufacturing'), $base) : sprintf(__('%s, fitted', 'taxmod-manufacturing'), $base);
 
-        return MadeMaterial::named($made, $variant > 0 ? ($this->variantNames([$variant])[$variant] ?? '#' . $variant) : '');
+        return MadeMaterial::named($made, $variant > 0 ? MadeMaterial::withoutKnownVersion($this->variantNames([$variant])[$variant] ?? '#' . $variant, $base, $this->versionsOf([$revision])[$revision] ?? '') : '');
     }
 
     /** Stefan 01.01.2027: whether this site's model lets a finished material name its assembly variant. */
@@ -5034,6 +5035,16 @@ final class ManufacturingService
      */
     public function revisionVariants(): array
     {
+        // Nomenklatur 01.01.2027: variantNames() needs the places too — read once a request.
+        return $this->revisionVariants ??= $this->readRevisionVariants();
+    }
+
+    /** @var array<int, array{variants: list<int>, positions: array<int, int>}>|null */
+    private ?array $revisionVariants = null;
+
+    /** @return array<int, array{variants: list<int>, positions: array<int, int>}> */
+    private function readRevisionVariants(): array
+    {
         $s = $this->structure();
 
         if (! $s->hasField('revision_variants') || ! $s->hasField('position_variant')) {
@@ -5075,7 +5086,9 @@ final class ManufacturingService
     }
 
     /**
-     * D-1598: the names of these variants, in one read of the variant node.
+     * D-1598 + Stefan 01.01.2027 (card «Ja, so»): the names of these variants as «<Revision>-B<n>[.k] · <Kurzname>»
+     * ({@see VariantName}) — B<n> is the variant's place at its revision, the version that revision's «Version», «.k» the
+     * variant's correction where the model has that field. One read of the variant node, one of the revisions.
      *
      * @param list<int> $variants
      * @return array<int, string>
@@ -5088,11 +5101,30 @@ final class ManufacturingService
             return [];
         }
 
-        $table = $this->table('variant');
-        $out   = [];
+        $table      = $this->table('variant');
+        $correction = $s->hasField('variant_correction') ? $s->field('variant_correction') : 0;
+        $place      = [];
+
+        foreach ($this->revisionVariants() as $revision => $named) {
+            foreach ($named['variants'] as $i => $variant) {
+                $place[$variant] = [$revision, $i + 1];
+            }
+        }
+
+        $versions = $this->versionsOf(array_values(array_unique(array_map(static fn (array $p): int => $p[0], array_intersect_key($place, array_flip($variants))))));
+        $out      = [];
 
         foreach ($variants as $variant) {
-            $out[$variant] = (string) ($table->first($variant, $s->field('variant_name')) ?? '#' . $variant);
+            $label = (string) ($table->first($variant, $s->field('variant_name')) ?? '');
+
+            if (! isset($place[$variant])) {
+                $out[$variant] = $label !== '' ? $label : '#' . $variant;
+
+                continue;
+            }
+
+            [$revision, $number] = $place[$variant];
+            $out[$variant]       = VariantName::of($versions[$revision] ?? '', $number, $correction > 0 ? (int) ($table->first($variant, $correction) ?? 0) : 0, $label);
         }
 
         return $out;
