@@ -216,6 +216,8 @@ final class Plugin
 
         // Konzept Entwicklung §Fazit: per board of a revision what the last completion cost and how long it took, for the post's «Fazit».
         // Stefan 2026-12-30: the project's original page and repository among a revision's «Quellen» in the record view (modeller).
+        // Stefan 01.01.2027 («Platine bei JLCPCB bestellen»): a bare board's line in a demand or an order offers its Gerber zip.
+        add_filter('taxmod_board_order_line', static fn (mixed $parts, mixed $revision): array => [...(is_array($parts) ? $parts : []), ...(new ManufacturingService())->gerberLinks((int) $revision)], 10, 2);
         add_filter('taxmod_record_view_sources', static fn (mixed $rows, mixed $record): array => [...(is_array($rows) ? $rows : []), ...(new ManufacturingService())->projectSourceRows((int) $record)], 10, 2);
         add_filter(Admin\ProjectPages::REVISION_FACTS_FILTER, static fn (mixed $given, mixed $revision): mixed => is_array($given) ? $given : (new ManufacturingService())->revisionFacts((int) $revision), 10, 2);
         add_filter(Admin\ProjectPages::REVISION_NAMES_FILTER, static fn (mixed $given, mixed $revisions = []): mixed => is_array($given) || ! is_array($revisions) ? $given : (new ManufacturingService())->revisionNames(array_values(array_filter(array_map('intval', $revisions)))), 10, 2);
