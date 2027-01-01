@@ -2635,7 +2635,7 @@ final class OrdersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('No projects.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return Table::list([[__('Project', 'taxmod-manufacturing')], ...array_map(static fn (array $c): array => [$c['label'], $c['width']], $parts['columns'])], $rows);
+        return self::latestSwitch(! self::allRevisions()) . Table::list([[__('Project', 'taxmod-manufacturing')], ...array_map(static fn (array $c): array => [$c['label'], $c['width']], $parts['columns'])], $rows);
     }
 
     /**
@@ -2711,6 +2711,10 @@ final class OrdersPage
         $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
         $revisions = $this->service->revisionsOfProjects($only === [] ? array_keys($this->projects) : array_values(array_intersect($only, array_keys($this->projects))));
         $rows      = [];
+        // Stefan 01.01.2027 «Nur neueste Revision» also in the column: per plan the newest and, while not released, the newest
+        // released one; «+N ältere» says what the switch hides.
+        $latest    = ! self::allRevisions();
+        $released  = $latest ? array_flip($this->service->releasedOnly(array_map(static fn (array $r): int => (int) $r['revision'], array_merge([], ...array_values($revisions))))) : [];
 
         foreach (ProjectOverview::rows($this->projects, $boxes) as $row) {
             $project = $row['project'];
@@ -2721,6 +2725,14 @@ final class OrdersPage
 
             $open    = array_values(array_filter($orders, static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
             $revs    = $revisions[$project] ?? [];
+            $older   = 0;
+
+            if ($latest) {
+                $all   = count($revs);
+                $revs  = LatestRevisions::keep($revs, array_map(static fn (array $r): bool => isset($released[(int) $r['revision']]), array_column($revs, null, 'revision')));
+                $older = $all - count($revs);
+            }
+
             $names   = array_column($revs, 'name');
             // Stefan 01.12.: one entry per line, and a revision opens in the module's own «Revisionen», not in the model.
             // Nacht-Review 12.12. (fertigung-a 6/12): an order opens under the menu point of its step; links through the renderer.
@@ -2731,7 +2743,7 @@ final class OrdersPage
                 'cells'   => [
                     'boxes'     => $row['boxes'] === [] ? '—' : esc_html(implode(', ', $row['boxes'])),
                     'pieces'    => esc_html($row['pieces'] === null ? '—' : ListPage::number($row['pieces'], 2)),
-                    'revisions' => $revisionLinks === '' ? '—' : $revisionLinks,
+                    'revisions' => ($revisionLinks === '' ? '—' : $revisionLinks) . ($older > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: older revisions hidden */ _n('+%d older', '+%d older', $older, 'taxmod-manufacturing'), $older)) . '</span>' : ''),
                     'orders'    => $orderLinks === '' ? '—' : $orderLinks,
                 ],
                 'texts'   => [
@@ -2754,7 +2766,7 @@ final class OrdersPage
                 ['key' => 'orders', 'label' => __('Open orders', 'taxmod-manufacturing'), 'width' => '', 'number' => false],
             ],
             'rows'    => $rows,
-            'create'  => $only === [] ? $this->createAction() : '',
+            'create'  => $only === [] ? self::latestSwitch($latest) . $this->createAction() : '',
         ];
     }
 

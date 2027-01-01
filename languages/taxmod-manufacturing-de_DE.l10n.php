@@ -457,6 +457,7 @@ return [
         'Orders'                                                                         => 'Aufträge',
         'Allow other projects'                                                           => 'Andere Projekte erlauben',
         'Only the newest revision' => 'Nur neueste Revision',
+        '+%d older' => '+%d ältere' . "\0" . '+%d ältere',
         '%1$s (%2$d older hidden)' => '%1$s (%2$d ältere ausgeblendet)',
         'other project, transfer only'                                                   => 'anderes Projekt, nur umbuchen',
         'Packed kits are completed by «Complete kits» above: book consumption of board and parts, kits into stock.' => 'Gepackte Kits schließt oben «Kits abschließen» ab: Verbrauch von Platine und Teilen buchen, Kits ins Lager.',
