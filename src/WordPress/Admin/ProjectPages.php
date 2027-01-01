@@ -134,8 +134,8 @@ final class ProjectPages
     }
 
     /**
-     * The revision's facts for its head: the status derived from its orders (D-1463), then what other modules add — «Entwicklung»
-     * its release with the button (`apply_filters(REVISION_HEAD_FILTER, [], $revision)` → list of [label, escaped HTML, relation id]).
+     * The revision's facts for its head: what other modules add — «Entwicklung» its release with the button — then the status
+     * derived from its orders (D-1463) (`apply_filters(REVISION_HEAD_FILTER, [], $revision)` → list of [label, escaped HTML, relation id]).
      *
      * @return list<array{0: string, 1: string, 2?: int}>
      */
@@ -143,12 +143,17 @@ final class ProjectPages
     {
         $s      = $this->service->structure();
         $status = (string) ($this->service->revisionStatuses([$revision])[$revision]['label'] ?? '');
-        $facts  = $status === '' ? [] : [[__('Status', 'taxmod-manufacturing'), esc_html($status), $s->hasField('revision_status') ? $s->field('revision_status') : 0]];
+        $facts  = [];
 
         foreach ((array) apply_filters(self::REVISION_HEAD_FILTER, [], $revision) as $fact) {
             if (is_array($fact) && is_string($fact[0] ?? null) && is_string($fact[1] ?? null)) {
                 $facts[] = [$fact[0], $fact[1], (int) ($fact[2] ?? 0)];
             }
+        }
+
+        // Stefan 2027-01-01: the status under «Freigegeben».
+        if ($status !== '') {
+            $facts[] = [__('Status', 'taxmod-manufacturing'), esc_html($status), $s->hasField('revision_status') ? $s->field('revision_status') : 0];
         }
 
         return $facts;
