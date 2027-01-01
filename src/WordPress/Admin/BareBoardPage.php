@@ -20,10 +20,119 @@ final class BareBoardPage
     public const ACTION = 'taxmod_mf_bare_board';
     private const NONCE = 'taxmod_mf_bare_board';
 
+    /** Stefan 01.01.2027 («bei den Positionen fehlt die Mehrfachaktion»): the board material for every ticked revision at once. */
+    public const BULK = 'taxmod_mf_bare_boards';
+
+    /** The query arguments the bulk act comes back with: boards made, revisions that had one, revisions that failed. */
+    public const MADE = 'platinen';
+    public const HAD = 'platinen_da';
+    public const FAILED = 'platinen_fehler';
+
     public static function boot(): void
     {
         add_action('admin_menu', [self::class, 'register'], 20);
         add_action('admin_post_' . self::ACTION, [self::class, 'handle']);
+        add_action('admin_post_' . self::BULK, [self::class, 'handleBulk']);
+    }
+
+    /**
+     * The choice of the revisions' bulk bar — the row's «Platinenmaterial erzeugen» for many (concept: row, bulk and list).
+     *
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function bulkActions(): array
+    {
+        return [self::BULK => [__('Create board material', 'taxmod-manufacturing'), \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE,
+            __('Each ticked revision without a board gets its board material under «Boards». Revisions that already have one stay and are named. Undo under Taxonomy Modeller › Changes.', 'taxmod-manufacturing')]];
+    }
+
+    /** admin-post: the board material of each ticked revision that has none; back to the page the list stood on, which names them. */
+    public static function handleBulk(): void
+    {
+        $back = remove_query_arg([self::MADE, self::HAD, self::FAILED], (string) wp_validate_redirect((string) wp_get_referer(), admin_url('admin.php?page=taxmod-lager-modul')));
+        $act  = sanitize_key(wp_unslash((string) ($_POST['bulk'] ?? '')));
+
+        if (! ListPage::mayAct(self::bulkActions(), $act)) {
+            ListPage::fail(__('No permission.', 'taxmod-manufacturing'), $back);
+        }
+
+        ListPage::nonce(self::BULK);
+        $revisions = array_values(array_unique(array_filter(array_map('absint', (array) wp_unslash($_POST['selected'] ?? [])))));
+
+        if ($revisions === []) {
+            ListPage::fail(__('Tick at least one revision.', 'taxmod-manufacturing'), $back);
+        }
+
+        $service = new ManufacturingService();
+        $have    = $service->bareBoards();
+        $made    = [];
+        $had     = [];
+        $failed  = [];
+
+        foreach ($revisions as $revision) {
+            if (($have[$revision] ?? 0) > 0) {
+                $had[] = $revision;
+
+                continue;
+            }
+
+            try {
+                $made[] = $service->makeBareBoard($revision);
+            } catch (ManufacturingError) {
+                $failed[] = $revision;
+            }
+        }
+
+        wp_safe_redirect(add_query_arg(array_filter([
+            self::MADE   => implode(',', $made),
+            self::HAD    => implode(',', $had),
+            self::FAILED => implode(',', $failed),
+        ]), $back));
+        exit;
+    }
+
+    /**
+     * What the bulk act did, above the revisions it came back to: the new boards linked by their number, the revisions that had one,
+     * the ones that failed; '' without a bulk act.
+     */
+    public static function bulkNotice(ManufacturingService $service): string
+    {
+        $ids    = static fn (string $key): array => array_values(array_filter(array_map('absint', explode(',', sanitize_text_field(wp_unslash((string) ($_GET[$key] ?? ''))))))); // phpcs:ignore WordPress.Security.NonceVerification -- read-only message
+        $made   = $ids(self::MADE);
+        $had    = $ids(self::HAD);
+        $failed = $ids(self::FAILED);
+
+        if ($made === [] && $had === [] && $failed === []) {
+            return '';
+        }
+
+        $names = $service->labelsOf([...$had, ...$failed]);
+        $named = static fn (array $list): string => esc_html(implode(', ', array_map(static fn (int $r): string => (string) ($names[$r] ?? '#' . $r), $list)));
+        $parts = [];
+
+        if ($made !== []) {
+            $parts[] = esc_html(sprintf(/* translators: %d: number of boards */ _n('%d board material created:', '%d board materials created:', count($made), 'taxmod-manufacturing'), count($made))) . ' '
+                . implode(', ', array_map(static fn (int $m): string => self::numberLink($service, $m), $made)) . '.';
+        }
+
+        if ($had !== []) {
+            $parts[] = esc_html__('Already had one:', 'taxmod-manufacturing') . ' ' . $named($had) . '.';
+        }
+
+        if ($failed !== []) {
+            $parts[] = esc_html__('Could not be created (open the revision for the reason):', 'taxmod-manufacturing') . ' ' . $named($failed) . '.';
+        }
+
+        return '<div class="notice ' . ($failed === [] ? 'notice-success' : 'notice-warning') . '"><p>' . implode(' ', $parts) . '</p></div>';
+    }
+
+    /** A board material by its number «M-<id>», linked to its page in the Lager module (Stefan 01.01.2027: the number instead of «ja»). */
+    public static function numberLink(ManufacturingService $service, int $board): string
+    {
+        $label = 'M-' . $board;
+        $url   = $service->materialUrl($board) ?? self::recordUrl($service->structure()->node('bare_board'), $board);
+
+        return OrdersPage::linkTo($url, $label);
     }
 
     /**
