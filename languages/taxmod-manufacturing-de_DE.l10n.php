@@ -795,5 +795,6 @@ return [
         'Already had one:' => 'Hatten schon eines:',
         'Could not be created (open the revision for the reason):' => 'Nicht erzeugt (Grund in der Revision):',
         'This revision is not released yet – release it under Entwicklung first.' => 'Diese Revision ist noch nicht freigegeben – bitte zuerst unter Entwicklung freigeben.',
+        'Status' => 'Status',
     ],
 ];
