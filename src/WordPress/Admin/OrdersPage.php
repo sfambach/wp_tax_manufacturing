@@ -166,7 +166,7 @@ final class OrdersPage
      * The messages whose act holds no booking, so the change number takes it back (Nacht-Review 12.12., A7; D-1701: a booking
      * goes back by Storno or its step back, never by undo).
      */
-    private const UNDOABLE = ['head', 'deleted', 'timer_started', 'timer_stopped', 'price_recalculated', 'price_still_incomplete'];
+    private const UNDOABLE = ['head', 'deleted', 'timer_started', 'timer_stopped', 'price_recalculated', 'price_still_incomplete', 'fitting_order'];
 
     public const STEPPING = [self::BULK_STAGING, self::BULK_BUILDING, self::BULK_BACK];
 
@@ -3224,6 +3224,7 @@ final class OrdersPage
             'back_to_build' => __('Back to build: the completion is undone, the parts are back in the container.', 'taxmod-manufacturing'),
             'timer_started' => __('Timing is running.', 'taxmod-manufacturing'),
             'timer_stopped' => __('Timing stopped, time added up.', 'taxmod-manufacturing'),
+            'fitting_order' => __('Fitting order saved.', 'taxmod-manufacturing'),
         ][$key = sanitize_key((string) ($_GET['msg'] ?? ''))] ?? '';
         $act  = absint($_GET['act'] ?? 0);
 

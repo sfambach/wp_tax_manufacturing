@@ -764,6 +764,7 @@ return [
         'Puts the parts list into the order the parts are fitted; staging, fitting and step by step follow it' => 'Bringt die Stückliste in die Reihenfolge, in der bestückt wird; Bereitstellung, Bestückung und Schritt für Schritt folgen ihr',
         'This revision has no parts list.' => 'Diese Revision hat keine Stückliste.',
         'Save order' => 'Reihenfolge speichern',
+        'Fitting order saved.' => 'Bestückfolge gespeichert.',
         'Take over proposal' => 'Vorschlag übernehmen',
         'Store the positions in the order of the numbers' => 'Positionen in der Reihenfolge der Nummern speichern',
         'Show proposal' => 'Vorschlag zeigen',

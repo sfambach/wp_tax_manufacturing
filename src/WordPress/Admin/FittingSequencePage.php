@@ -150,9 +150,10 @@ final class FittingSequencePage
         $service = new ManufacturingService();
 
         ListPage::act(static function () use ($service, $revision, $numbers): string {
-            $service->reorderPositions($revision, FittingSequence::fromNumbers($service->positionsOf($revision), $numbers));
+            $act = $service->reorderPositions($revision, FittingSequence::fromNumbers($service->positionsOf($revision), $numbers));
 
-            return ProjectPages::revisionUrl($revision);
+            // Earth 01.01.2027: the save came back without a word — the revision page names it, with the change number.
+            return add_query_arg(array_filter(['msg' => 'fitting_order', 'act' => $act]), ProjectPages::revisionUrl($revision));
         }, $back);
     }
 
