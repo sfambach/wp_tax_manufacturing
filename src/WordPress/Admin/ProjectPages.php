@@ -63,13 +63,19 @@ final class ProjectPages
      */
     public const REVISION_FACTS_FILTER = 'taxmod_mf_revision_facts';
 
+    /**
+     * `apply_filters(REVISION_NAMES_FILTER, null, $revisions)` → revision id → its one name with its number ({@see \TaxmodManufacturing\Core\RevisionName},
+     * Stefan 01.01.2027), for modules that name revisions (Entwicklung: post, release); null without this module.
+     */
+    public const REVISION_NAMES_FILTER = 'taxmod_mf_revision_names';
+
     /** @return array{url: string, revisions: list<array{label: string, url: string}>} */
     public static function partsOf(ManufacturingService $service, int $project): array
     {
         $revisions = [];
 
         foreach ($service->revisionsOfProjects([$project])[$project] ?? [] as $r) {
-            $revisions[] = ['label' => $r['board_label'] . ' · ' . $r['revision_label'], 'url' => self::revisionUrl($r['revision'])];
+            $revisions[] = ['label' => $r['name'], 'url' => self::revisionUrl($r['revision'])];
         }
 
         return ['url' => self::projectUrl($project, true), 'revisions' => $revisions];
@@ -85,8 +91,7 @@ final class ProjectPages
     {
         $board   = $this->service->boardsOfRevisions([$revision])[$revision] ?? 0;
         $project = $this->service->projectOfBoard($board);
-        $labels  = $this->service->labelsOf(array_values(array_filter([$revision, $board, $project])));
-        $name    = ($board > 0 ? ($labels[$board] ?? '') . ' · ' : '') . ($labels[$revision] ?? '#' . $revision);
+        $name    = $this->service->revisionName($revision);
         $back    = $project > 0 ? self::projectUrl($project) : $this->orders->url(['tab' => 'revisions']);
         $made    = $this->service->bareBoards()[$revision] ?? 0;
         $open    = $made > 0 ? $this->service->materialUrl($made) : null;
