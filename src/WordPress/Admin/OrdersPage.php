@@ -22,6 +22,7 @@ use TaxmodManufacturing\Core\Stopwatch;
 use TaxmodManufacturing\Core\ManufacturingError;
 use TaxmodManufacturing\Core\Positions;
 use TaxmodManufacturing\Core\ProjectLinks;
+use TaxmodManufacturing\Core\LatestRevisions;
 use TaxmodManufacturing\Core\ProjectOverview;
 use TaxmodManufacturing\Core\RevisionPlans;
 use TaxmodManufacturing\WordPress\ManufacturingService;
@@ -121,6 +122,9 @@ final class OrdersPage
     }
 
     /** Every view the list knows; «open», «done» and «all» stay for old links. */
+    /** Stefan 01.01.2027: `alle_revisionen=1` in the address shows every revision of a plan, not only its newest. */
+    public const ALL_REVISIONS = 'alle_revisionen';
+
     public const TABS = ['boxes', 'revisions', 'open', 'done', 'cancelled', 'all', 'final_check', 'ended', 'order_planned', 'order_staging', 'order_building', 'order_test', 'order_rework', 'order_done', 'order_failed'];
 
     public const ACTION = 'taxmod_manufacturing';
@@ -2631,7 +2635,7 @@ final class OrdersPage
             $rows = '<tr class="no-items"><td class="colspanchange" colspan="7">' . esc_html__('No projects.', 'taxmod-manufacturing') . '</td></tr>';
         }
 
-        return Table::list([[__('Project', 'taxmod-manufacturing')], ...array_map(static fn (array $c): array => [$c['label'], $c['width']], $parts['columns'])], $rows);
+        return self::latestSwitch(! self::allRevisions()) . Table::list([[__('Project', 'taxmod-manufacturing')], ...array_map(static fn (array $c): array => [$c['label'], $c['width']], $parts['columns'])], $rows);
     }
 
     /**
@@ -2707,6 +2711,10 @@ final class OrdersPage
         $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
         $revisions = $this->service->revisionsOfProjects($only === [] ? array_keys($this->projects) : array_values(array_intersect($only, array_keys($this->projects))));
         $rows      = [];
+        // Stefan 01.01.2027 «Nur neueste Revision» also in the column: per plan the newest and, while not released, the newest
+        // released one; «+N ältere» says what the switch hides.
+        $latest    = ! self::allRevisions();
+        $released  = $latest ? array_flip($this->service->releasedOnly(array_map(static fn (array $r): int => (int) $r['revision'], array_merge([], ...array_values($revisions))))) : [];
 
         foreach (ProjectOverview::rows($this->projects, $boxes) as $row) {
             $project = $row['project'];
@@ -2717,6 +2725,14 @@ final class OrdersPage
 
             $open    = array_values(array_filter($orders, static fn (BuildOrder $o): bool => $o->project === $project && ! $o->isClosed()));
             $revs    = $revisions[$project] ?? [];
+            $older   = 0;
+
+            if ($latest) {
+                $all   = count($revs);
+                $revs  = LatestRevisions::keep($revs, array_map(static fn (array $r): bool => isset($released[(int) $r['revision']]), array_column($revs, null, 'revision')));
+                $older = $all - count($revs);
+            }
+
             $names   = array_column($revs, 'name');
             // Stefan 01.12.: one entry per line, and a revision opens in the module's own «Revisionen», not in the model.
             // Nacht-Review 12.12. (fertigung-a 6/12): an order opens under the menu point of its step; links through the renderer.
@@ -2727,7 +2743,7 @@ final class OrdersPage
                 'cells'   => [
                     'boxes'     => $row['boxes'] === [] ? '—' : esc_html(implode(', ', $row['boxes'])),
                     'pieces'    => esc_html($row['pieces'] === null ? '—' : ListPage::number($row['pieces'], 2)),
-                    'revisions' => $revisionLinks === '' ? '—' : $revisionLinks,
+                    'revisions' => ($revisionLinks === '' ? '—' : $revisionLinks) . ($older > 0 ? '<br><span class="description">' . esc_html(sprintf(/* translators: %d: older revisions hidden */ _n('+%d older', '+%d older', $older, 'taxmod-manufacturing'), $older)) . '</span>' : ''),
                     'orders'    => $orderLinks === '' ? '—' : $orderLinks,
                 ],
                 'texts'   => [
@@ -2750,7 +2766,7 @@ final class OrdersPage
                 ['key' => 'orders', 'label' => __('Open orders', 'taxmod-manufacturing'), 'width' => '', 'number' => false],
             ],
             'rows'    => $rows,
-            'create'  => $only === [] ? $this->createAction() : '',
+            'create'  => $only === [] ? self::latestSwitch($latest) . $this->createAction() : '',
         ];
     }
 
@@ -2768,8 +2784,18 @@ final class OrdersPage
         $count     = 0;
         // Stefan 01.01.2027 («in die Bereitstellung schieben»): each row, and the ticked rows, go into manufacturing from here.
         $staging   = new RevisionStaging($this->service, array_keys($revisions), array_map(static fn (array $r): int => (int) $r['revision'], array_merge([], ...array_values($revisions))));
+        // Stefan 01.01.2027 («Schalter nur neueste Revision anzeigen … soll aktiv sein»): per plan its newest revision and, while
+        // that is not released, the newest released one; the switch shows all again, the count says how many are hidden.
+        $latest    = ! self::allRevisions();
+        $hidden    = 0;
 
         foreach ($revisions as $project => $list) {
+            if ($latest) {
+                $all    = count($list);
+                $list   = LatestRevisions::keep($list, array_map(static fn (array $r): bool => $staging->isReleased((int) $r['revision']), array_column($list, null, 'revision')));
+                $hidden += $all - count($list);
+            }
+
             foreach ($list as $r) {
                 $made  = $bare[$r['revision']] ?? 0;
                 $page  = ProjectPages::revisionUrl($r['revision']);
@@ -2797,10 +2823,12 @@ final class OrdersPage
         }
 
         $counted = sprintf(_n('%d revision', '%d revisions', $count, 'taxmod-manufacturing'), $count);
+        $counted = $hidden > 0 ? sprintf(/* translators: 1: «3 revisions», 2: number hidden */ __('%1$s (%2$d older hidden)', 'taxmod-manufacturing'), $counted, $hidden) : $counted;
 
         // Stefan 01.01.2027 («bei den Positionen fehlt die Mehrfachaktion»): the ticks serve «Platinenmaterial erzeugen» for many.
         // Stefan 01.01.2027: and «In Bereitstellung» for many, one order per revision (RevisionStaging).
         return BareBoardPage::bulkNotice($this->service) . RevisionStaging::notice($this->service)
+            . self::latestSwitch($latest)
             . Bar::bulk('taxmod-mf-revisions', BareBoardPage::BULK, $canMake ? BareBoardPage::bulkActions() : [], $counted, '', false, RevisionStaging::bulkAsk('taxmod-mf-revisions'), route: BareBoardPage::BULK)
             . Table::list(array_values(array_filter([
             [__('Revision', 'taxmod-manufacturing')],
@@ -2808,6 +2836,44 @@ final class OrdersPage
             [__('Build plan', 'taxmod-manufacturing')],
             [__('Board', 'taxmod-manufacturing'), '6em'],
         ])), $rows);
+    }
+
+    /** Stefan 01.01.2027: «nur neueste Revision» is on unless this address asks for all revisions. */
+    private static function allRevisions(): bool
+    {
+        return isset($_GET[self::ALL_REVISIONS]) && sanitize_key(wp_unslash((string) $_GET[self::ALL_REVISIONS])) === '1';
+    }
+
+    /**
+     * The switch «Nur neueste Revision» above a revision list: a GET form that reloads the page it stands on — Fertigung's
+     * «Revisionen», its project page or the project page of «Entwicklung» — with or without the older revisions.
+     */
+    private static function latestSwitch(bool $latest): string
+    {
+        // On the project page of «Entwicklung» this page's render() does not run: the switch brings its own script and style.
+        $base = dirname(__DIR__, 3) . '/wp_tax_manufacturing.php';
+        wp_enqueue_style('taxmod-mf-page', plugins_url('assets/manufacturing.css', $base), [], (string) TAXMOD_MANUFACTURING_VERSION);
+        wp_enqueue_script('taxmod-mf-page', plugins_url('assets/manufacturing.js', $base), [], (string) TAXMOD_MANUFACTURING_VERSION, true);
+        $keep = '';
+
+        foreach ((array) wp_unslash($_GET) as $key => $value) {
+            $key = sanitize_key((string) $key);
+
+            if ($key === self::ALL_REVISIONS || ! is_scalar($value)) {
+                continue;
+            }
+
+            $keep .= '<input type="hidden" name="' . esc_attr($key) . '" value="' . esc_attr(sanitize_text_field((string) $value)) . '">';
+        }
+
+        // Any change reloads, so the form carries the state it switches to: while on, «alle=1»; while off, nothing (= on again).
+        return '<form method="get" action="' . esc_url(admin_url('admin.php')) . '" class="taxmod-mf-inline taxmod-mf-latest">' . $keep
+            . ($latest ? '<input type="hidden" name="' . esc_attr(self::ALL_REVISIONS) . '" value="1">' : '')
+            . '<label class="taxmod-toggle">'
+            . '<input type="checkbox" class="taxmod-toggle-input"' . ($latest ? ' checked' : '') . '>'
+            . \Taxmod\WordPress\Draw\ToggleMarkup::track($latest) . '</label> '
+            . '<span>' . esc_html__('Only the newest revision', 'taxmod-manufacturing') . '</span>'
+            . '</form>';
     }
 
     private function pages(): ProjectPages
