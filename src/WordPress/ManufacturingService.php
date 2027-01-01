@@ -5974,7 +5974,7 @@ final class ManufacturingService
      * Fertigung › «Revisionen». The tables are read once, the labels in one read (CD-7).
      *
      * @param list<int> $projects
-     * @return array<int, list<array{board: int, board_label: string, revision: int, revision_label: string, name: string}>> project → revisions in plan order, `name` as {@see RevisionName}
+     * @return array<int, list<array{board: int, board_label: string, revision: int, revision_label: string, version: string, name: string}>> project → revisions in plan order, `name` as {@see RevisionName}
      */
     public function revisionsOfProjects(array $projects): array
     {
@@ -6002,7 +6002,7 @@ final class ManufacturingService
                     $boardLabel      = $labels[$board] ?? '#' . $board;
                     $revisionLabel   = $labels[$revision] ?? '#' . $revision;
                     $out[$project][] = ['board' => $board, 'board_label' => $boardLabel, 'revision' => $revision, 'revision_label' => $revisionLabel,
-                        'name' => RevisionName::of($boardLabel, $revisionLabel, $versions[$revision] ?? '')];
+                        'version' => $versions[$revision] ?? '', 'name' => RevisionName::of($boardLabel, $revisionLabel, $versions[$revision] ?? '')];
                 }
             }
         }

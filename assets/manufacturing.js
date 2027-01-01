@@ -191,10 +191,11 @@
 })();
 
 /* Stefan 22.12. «oben schalter andere projekte erlauben»: the switch loads the order with or without other projects' boxes.
+   Stefan 01.01.2027: the switch «Nur neueste Revision» above the revision lists reloads the same way.
    requestSubmit goes through the modeller's live forms (D-1408). */
 (function () {
     document.addEventListener('change', function (event) {
-        var form = event.target.closest && event.target.closest('form.taxmod-mf-foreign');
+        var form = event.target.closest && event.target.closest('form.taxmod-mf-foreign, form.taxmod-mf-latest');
 
         if (!form) {
             return;

@@ -54,6 +54,12 @@ final class RevisionStaging
     /** @var array<int, string> */
     private array $names;
 
+    /** Whether the module «Entwicklung» has released the revision (asked once for the whole list). */
+    public function isReleased(int $revision): bool
+    {
+        return isset($this->released[$revision]);
+    }
+
     /** The word of the act: where the order lands — «In Bereitstellung» with «Planung überspringen», else «Neuer Auftrag». */
     public static function word(): string
     {
