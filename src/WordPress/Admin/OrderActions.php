@@ -377,6 +377,13 @@ final class OrderActions
     /** @param array<string, string|int> $back */
     private function create(array &$back): string
     {
+        // Stefan 02.01.2027: opened on a revision's page, a refusal (or an empty choice) leads back to that page, not to the list.
+        $from = absint($_POST['from_revision'] ?? 0);
+
+        if ($from > 0) {
+            $back = ['tab' => 'revisions', 'revision' => $from];
+        }
+
         // Stefan 26.12.2026: the dialog chooses the revision; its project follows and is only shown.
         $revision = absint($_POST['revision'] ?? 0);
         $project  = $revision > 0 ? $this->service->projectOfRevision($revision) : absint($_POST['project'] ?? 0);
@@ -426,6 +433,7 @@ final class OrderActions
             $this->service->setVariant($id, $part->id, $variant);
         }
 
+        unset($back['revision']);
         $back['auftrag'] = $id;
         $back['tab']     = 'open';
 

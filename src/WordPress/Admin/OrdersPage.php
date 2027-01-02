@@ -325,7 +325,7 @@ final class OrdersPage
             $board = $this->service->boardsOfRevisions([$revision])[$revision] ?? 0;
 
             if ($board > 0) {
-                $this->opened = $this->pages()->revision($revision, $this->createFor($this->service->projectOfBoard($board)));
+                $this->opened = $this->pages()->revision($revision, $this->createFor($this->service->projectOfBoard($board), $revision));
 
                 return $html;
             }
@@ -2901,8 +2901,13 @@ final class OrdersPage
         return new ProjectPages($this->service, $this);
     }
 
-    /** «Neuer Auftrag» for one project, its box filled in when it has exactly one (D-1325); greyed with its reason for a project without a plan. */
-    private function createFor(int $project): string
+    /**
+     * «Neuer Auftrag» for one project, its box filled in when it has exactly one (D-1325); greyed with its reason for a project without a plan.
+     * Stefan 02.01.2027 («den Fehler würde ich erwarten, bevor ich diesen Button drücke … und er landet danach in der Übersichtsliste»): on a
+     * revision's page the dialog comes with that revision chosen and a refusal leads back there; a revision not released greys the button
+     * with its reason instead of refusing after the dialog.
+     */
+    private function createFor(int $project, int $revision = 0): string
     {
         if ($project <= 0) {
             return '';
@@ -2914,9 +2919,13 @@ final class OrdersPage
             return ListPage::button(self::createWord(), attributes: ['type' => 'button', 'disabled' => '', 'title' => self::noPlanWord()], icon: self::ICON_CREATE);
         }
 
+        if ($revision > 0 && $this->service->releasedOnly([$revision]) === []) {
+            return ListPage::button(self::createWord(), attributes: ['type' => 'button', 'disabled' => '', 'title' => $this->message(ManufacturingError::notReleased($revision))], icon: self::ICON_CREATE);
+        }
+
         $boxes = $this->service->boxesOf($project);
 
-        return $this->createAction($project, count($boxes) === 1 ? (int) array_key_first($boxes) : 0);
+        return $this->createAction($project, count($boxes) === 1 ? (int) array_key_first($boxes) : 0, revision: $revision);
     }
 
     /** Stefan 05.12.: one word for the action everywhere, in the bar, on a page and on a row. */
@@ -2935,19 +2944,21 @@ final class OrdersPage
      * «Neuer Auftrag»; from a project (D-1325) with its project and its only box filled in. On a project row it is the row's
      * main function: a round blue icon with its word as tooltip (D-1683), its dialog named by the project so rows don't share one.
      */
-    private function createAction(int $project = 0, int $box = 0, bool $row = false, string $opener = ''): string
+    private function createAction(int $project = 0, int $box = 0, bool $row = false, string $opener = '', int $revision = 0): string
     {
         $this->projects ??= $this->service->projects();
         $this->boards   ??= $this->service->boardsOfProjects(array_keys($this->projects));
         $projects       = $project > 0 ? array_intersect_key($this->projects, [$project => true]) : $this->projects;
 
-        $suffix = ($project > 0 ? '-p' . $project : '') . ($box > 0 ? '-' . $box : '');
+        $suffix = ($project > 0 ? '-p' . $project : '') . ($box > 0 ? '-' . $box : '') . ($revision > 0 ? '-r' . $revision : '');
         $formId = 'taxmod-mf-new-form' . $suffix;
         // Stefan 26.12.2026: «wir produzieren kein Projekt, sondern eine Revision» — the dialog chooses one revision in the standard
         // chooser (D-1488), grouped by project and plan; the project follows from it and is only shown. On a project's row its
         // only plan comes with its newest revision chosen.
         $tree    = $this->service->revisionTree(array_keys(array_intersect_key($projects, $this->boards)));
         $only    = $project > 0 && count($this->boards[$project] ?? []) === 1 ? self::offeredRevision($tree, (int) array_key_first($this->boards[$project])) : null;
+        // #447: from a revision's page that revision — but only when the dialog offers it (released); otherwise no «#<id>» (Stefan 02.01.2027).
+        $only    = $revision > 0 ? (self::offeredRevision($tree, $revision) === $revision ? $revision : null) : $only;
         $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing')) . '</div>'
             . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Number of pieces', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
 
@@ -2995,7 +3006,7 @@ final class OrdersPage
                 . ListPage::field(InputKind::Moment, 'due', '', ['note' => 'date']) . '</label>';
         }
 
-        $body .= $this->hidden(['choosing' => '1']);
+        $body .= $this->hidden(['choosing' => '1'] + ($revision > 0 ? ['from_revision' => (string) $revision] : []));
 
         return '<form method="post" id="' . esc_attr($formId) . '" action="' . esc_url(admin_url('admin-post.php')) . '">' . wp_nonce_field(self::NONCE, '_wpnonce', true, false)
             . $this->hidden(['action' => self::ACTION, 'tab' => $this->tab()])
