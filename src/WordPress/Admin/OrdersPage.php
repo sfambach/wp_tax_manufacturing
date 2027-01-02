@@ -1278,7 +1278,8 @@ final class OrdersPage
             // Gesamttest 2.0 (26.12.): the chooser's dialog and search are named by the field, not by the tree's first group.
             $label        = __('Revision', 'taxmod-manufacturing');
             // Stefan 02.01.2027: a chosen revision stands as its link with the bin; the bin brings the chooser back (RecordPick::field href).
-            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field($name, $tree, $rev, '', true, $label, $rev === null ? '' : ProjectPages::revisionUrl($rev)) . '</div>', $names, $plans));
+            $linkedPick   = self::linkedPick();
+            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . ($linkedPick ? RecordPick::field($name, $tree, $rev, '', true, $label, $rev === null ? '' : ProjectPages::revisionUrl($rev)) : RecordPick::field($name, $tree, $rev, '', true, $label)) . '</div>', $names, $plans));
         } else {
             // Nacht-Review 12.12. (fertigung-b 14): each plan opens its revision.
             $boardControl = '<strong>' . implode(', ', array_map(static fn (Assembly $a): string => self::linkTo(ProjectPages::revisionUrl($a->revision), $board($a->revision)), $order->assemblies)) . '</strong>';
@@ -1688,13 +1689,19 @@ final class OrdersPage
     /**
      * Stefan 02.01.2027 «auge an gebinde zum hinspringen fehlt» and «Für Ausgewählte, die werden als Link gezeigt, dann kann man es löschen
      * oder hinspringen. Und wenn noch nichts da ist, dann haben wir die Box zur Auswahl und ein Plus»: a chosen box stands as its link with
-     * the bin; the bin shows the chooser with its «+» (RecordPick::linkedOr). An older modeller without it keeps the chooser.
+     * the bin; the bin shows the chooser with its «+» (RecordPick::linkedOr). An older modeller keeps the chooser ({@see self::linkedPick()}).
      */
+    /** D-1422: the modeller with the linked choice (wp-taxonomy-modeler#1170); an older one keeps the chooser as it was. */
+    private static function linkedPick(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, \TaxmodManufacturing\WordPress\Plugin::MIN_MODELLER_LINKED_PICK, '>=');
+    }
+
     private function boxChosen(BuildOrder $order, array $boxes, string $id, string $boxNew): string
     {
         $url = $order->box === null ? null : $this->service->placeUrl($order->box);
 
-        if ($url === null || ! method_exists(RecordPick::class, 'linkedOr')) {
+        if ($url === null || ! self::linkedPick()) {
             return $this->boxChooser($order, $boxes, $id) . $boxNew;
         }
 
