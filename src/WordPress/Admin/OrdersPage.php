@@ -1691,6 +1691,26 @@ final class OrdersPage
      * oder hinspringen. Und wenn noch nichts da ist, dann haben wir die Box zur Auswahl und ein Plus»: a chosen box stands as its link with
      * the bin; the bin shows the chooser with its «+» (RecordPick::linkedOr). An older modeller keeps the chooser ({@see self::linkedPick()}).
      */
+    /**
+     * Stefan 02.01.2027 (screenshot «Anlegen: Fertigungsauftrag» with «#94225»): the project's newest revision was preselected although the
+     * dialog offers only released ones — the chooser found no word for it and showed its number. Preselected is the newest revision only
+     * when it is offered; otherwise the newest offered one of the same tree, if it holds a single plan; otherwise nothing.
+     *
+     * @param list<array{depth: int, name: string, records: array<int, string>}> $tree
+     */
+    public static function offeredRevision(array $tree, int $newest): ?int
+    {
+        $plans = array_values(array_filter($tree, static fn (array $row): bool => ($row['records'] ?? []) !== []));
+
+        foreach ($plans as $row) {
+            if (isset($row['records'][$newest])) {
+                return $newest;
+            }
+        }
+
+        return count($plans) === 1 ? max(array_map('intval', array_keys($plans[0]['records']))) : null;
+    }
+
     /** D-1422: the modeller with the linked choice (wp-taxonomy-modeler#1170); an older one keeps the chooser as it was. */
     private static function linkedPick(): bool
     {
@@ -2953,8 +2973,12 @@ final class OrdersPage
         // chooser (D-1488), grouped by project and plan; the project follows from it and is only shown. On a project's row its
         // only plan comes with its newest revision chosen.
         $tree    = $this->service->revisionTree(array_keys(array_intersect_key($projects, $this->boards)));
-        $only    = $project > 0 && count($this->boards[$project] ?? []) === 1 ? (int) array_key_first($this->boards[$project]) : null;
-        $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing')) . '</div>'
+        $only    = $project > 0 && count($this->boards[$project] ?? []) === 1 ? self::offeredRevision($tree, (int) array_key_first($this->boards[$project])) : null;
+        // Stefan 02.01.2027: the chosen revision stands as its link with the bin (RecordPick::field href, D-1422 gate).
+        $revPick = $only !== null && self::linkedPick()
+            ? RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing'), ProjectPages::revisionUrl($only))
+            : RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing'));
+        $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . $revPick . '</div>'
             . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Number of pieces', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
 
         // D-1428: «Bestücken» by default; «Kit» packs board and parts for sale.
@@ -2973,7 +2997,8 @@ final class OrdersPage
         foreach ($revs as $owner => $list) {
             foreach ($list as $r) {
                 $body .= ListPage::shownBy('revision', (string) $r['revision'], '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Project', 'taxmod-manufacturing') . '<br><strong>'
-                    . esc_html($this->projects[$owner] ?? '#' . $owner) . '</strong></div>' . $this->boxChoice($owner, $boxesOf[$owner] ?? [], $box));
+                    // Stefan 02.01.2027: the project follows from the revision and stands as its link — a new tab keeps the dialog.
+                    . '<a href="' . esc_url(ProjectPages::projectUrl($owner)) . '" target="_blank" rel="noopener">' . esc_html($this->projects[$owner] ?? '#' . $owner) . '</a></strong></div>' . $this->boxChoice($owner, $boxesOf[$owner] ?? [], $box));
             }
         }
 
