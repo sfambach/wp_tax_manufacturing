@@ -412,11 +412,22 @@ final class OrderActions
             }
         }
 
-        // e2e 14.12. (D-1766): the dialog names the box per project; «box» stays for older forms.
-        $box    = absint($_POST[OrdersPage::boxField($project)] ?? $_POST['box'] ?? 0);
+        // e2e 14.12. (D-1766): the dialog names the box per project; «box» stays for older forms. Stefan 02.01.2027: per revision.
+        $raw    = sanitize_key(wp_unslash((string) ($_POST[OrdersPage::boxField($project, $revision)] ?? $_POST[OrdersPage::boxField($project)] ?? $_POST['box'] ?? '0')));
+        $box    = absint($raw);
         $kit    = sanitize_key(wp_unslash((string) ($_POST['art'] ?? ''))) === 'kit';
         $due    = sanitize_text_field(wp_unslash((string) ($_POST['due'] ?? '')));
-        $id     = $this->service->createForRevision($revision, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, '', $kit, $due === '' ? null : $due);
+        $newBox = $raw === OrdersPage::NEW_BOX ? $this->newBox($project, $revision) : ['changes' => [], 'print' => false];
+        $id     = $this->service->createForRevision($revision, $count, $box > 0 && isset($this->service->boxesOf($project)[$box]) ? $box : null, '', $kit, $due === '' ? null : $due, $newBox['changes']);
+
+        // The new box's label, as its print button prints it; a failure is said, box and order stand.
+        if ($newBox['print'] && ($made = $this->service->madeBox()) > 0) {
+            $printed = apply_filters('taxmod_stock_print_place_label', null, $made);
+
+            if (is_array($printed) && ($printed[0] ?? '') !== 'success') {
+                $back['err'] = rawurlencode(__('Order and project box created.', 'taxmod-manufacturing') . ' ' . (string) ($printed[1] ?? ''));
+            }
+        }
 
         // D-1598, Stefan 28.12.2026: the variant asked in the dialog; the revision's first (default) stores nothing.
         $variant = absint($_POST[OrdersPage::variantField($revision)] ?? 0);
@@ -430,6 +441,26 @@ final class OrderActions
         $back['tab']     = 'open';
 
         return 'created';
+    }
+
+    /**
+     * Stefan 02.01.2027: the stock's changes of the new project box asked in the dialog, and whether to print its label.
+     *
+     * @return array{changes: list<array<string, mixed>>, print: bool}
+     */
+    private function newBox(int $project, int $revision): array
+    {
+        $answer = apply_filters('taxmod_stock_new_box_changes', null, ['project' => $project, 'prefix' => OrdersPage::newBoxPrefix($project, $revision)]);
+
+        if ($answer instanceof \WP_Error) {
+            throw ManufacturingError::newBoxRefused($answer->get_error_message());
+        }
+
+        if (! is_array($answer) || ! is_array($answer['changes'] ?? null) || $answer['changes'] === []) {
+            throw ManufacturingError::newBoxRefused(__('the stock module offers no new project box.', 'taxmod-manufacturing'));
+        }
+
+        return ['changes' => array_values($answer['changes']), 'print' => ! empty($answer['print'])];
     }
 
     /**

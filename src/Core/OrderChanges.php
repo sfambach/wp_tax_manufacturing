@@ -86,13 +86,14 @@ final class OrderChanges
      * @param ?string $due the desired date (Y-m-d), given here or in «Planung» only (Stefan 20.12.)
      * @return list<array<string, mixed>>
      */
-    public function create(int $project, array $revisions, string $count, ?int $box, string $title, bool $kit = false, bool $skipPlanning = false, ?string $due = null): array
+    /** @param string $boxRef Stefan 02.01.2027: a box made in the same act («@ort»), in place of `$box` */
+    public function create(int $project, array $revisions, string $count, ?int $box, string $title, bool $kit = false, bool $skipPlanning = false, ?string $due = null, string $boxRef = ''): array
     {
         $s = $this->s;
         $skipping = $skipPlanning && $s->hasValue('order_staging');
 
         // Live 20.12. (Auftrag 138338): skipping planning leaves no step to choose the box in — the order is created with one.
-        if ($skipping && ($box === null || $box <= 0)) {
+        if ($skipping && ($box === null || $box <= 0) && $boxRef === '') {
             throw ManufacturingError::boxNeededToSkipPlanning();
         }
 
@@ -135,6 +136,8 @@ final class OrderChanges
 
         if ($box !== null && $box > 0 && $s->hasField('order_box')) {
             $values[(string) $s->field('order_box')] = (string) $box;
+        } elseif ($boxRef !== '' && $s->hasField('order_box')) {
+            $values[(string) $s->field('order_box')] = $boxRef;
         }
 
         if ($due !== null && trim($due) !== '' && $s->hasField('order_due')) {

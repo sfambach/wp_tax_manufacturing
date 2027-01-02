@@ -131,6 +131,12 @@ final class ManufacturingError extends \RuntimeException
     }
 
     /** Live 20.12. (Auftrag 138338): with «Planung überspringen» an order is created with its box. */
+    /** Stefan 02.01.2027: the new project box asked in the order's dialog was refused by the stock; the detail is its words. */
+    public static function newBoxRefused(string $why): self
+    {
+        return new self('new_box_refused', $why);
+    }
+
     public static function boxNeededToSkipPlanning(): self
     {
         return new self('box_needed_to_skip_planning', '');
