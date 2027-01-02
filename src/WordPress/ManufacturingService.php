@@ -4595,8 +4595,8 @@ final class ManufacturingService
             return ['<span class="description">' . esc_html__('No Gerber at the revision (Quellen, category Gerber)', 'taxmod-manufacturing') . '</span>'];
         }
 
-        return array_map(static fn (string $url): string => '<a href="' . esc_url($url) . '" download target="_blank" rel="noopener">'
-            . esc_html(__('Download Gerber', 'taxmod-manufacturing') . ' · ' . (wp_basename((string) wp_parse_url($url, PHP_URL_PATH)) ?: 'zip')) . '</a>', $urls);
+        // Design-Nachtcheck 02.01. (G26): the one link of the modeller, which decides the tab itself.
+        return array_map(static fn (string $url): string => \Taxmod\WordPress\Admin\Link::to($url, __('Download Gerber', 'taxmod-manufacturing') . ' · ' . (wp_basename((string) wp_parse_url($url, PHP_URL_PATH)) ?: 'zip')), $urls);
     }
 
     /**
