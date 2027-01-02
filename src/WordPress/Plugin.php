@@ -107,10 +107,11 @@ final class Plugin
                     continue;
                 }
 
-                // Prozesse bündeln (Lager #859): the area opens «Bereitstellung» unless a start page is chosen.
+                // Prozesse bündeln (Lager #859): a start page may be chosen. Stefan 02.01.2027: without one the area opens its
+                // overview ({@see Admin\AreaBoard}), no longer «Bereitstellung» — where the modeller has no picture cards yet, it still does.
                 $pages[] = ['slug' => OrdersPage::VIEWS[$view], 'label' => $labels[$view], 'area' => 'production', 'path' => $paths[$view], 'position' => $position,
                     'head' => in_array($view, OrdersPage::HEADS, true), 'hidden' => $view === 'boxes' && $hidden,
-                    'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'order_staging', 'render' => static fn (): string => (new OrdersPage())->render()];
+                    'capability' => \TaxmodManufacturing\WordPress\ManufacturingRights::MANUFACTURE, 'opens_area' => $view === 'order_staging' && ! Admin\AreaBoard::available(), 'render' => static fn (): string => (new OrdersPage())->render()];
             }
 
             return Admin\FittingSequencePage::logisticsPage(Admin\MadeMaterialPage::logisticsPage(Admin\BareBoardPage::logisticsPage($pages)));
@@ -121,6 +122,8 @@ final class Plugin
         // Stage 1.4: bought kits marked as art «Kit» (dry run first).
         add_action('wp_abilities_api_init', static fn () => (new KitAbility())->register());
 
+        // Stefan 02.01.2027: the overview of «Entwicklung & Fertigung» — opened last, changed last (Lager AREA_BOARD).
+        add_filter('taxmod_logistics_area_board', [Admin\AreaBoard::class, 'forArea'], 10, 2);
         // D-1483, Stefan 21.11. 15:08 «das Auge … sollte zum fachlichen Ziel springen»: a build order's link opens its own page.
         // Stefan 05.12.: before the stock module's catch-all «Datensatz» page (D-1666), so a plan never leaves Fertigung.
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 5, 4);

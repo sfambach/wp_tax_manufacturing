@@ -6045,6 +6045,93 @@ final class ManufacturingService
         return $out;
     }
 
+    /**
+     * Stefan 02.01.2027 (overview «Entwicklung & Fertigung»): the projects and revisions the signed-in person opened last, newest
+     * first — from the modeller's ring of opened records, kept to the nodes of projects and revisions (and their sub-nodes).
+     *
+     * @return list<array{record: int, kind: 'project'|'revision', at: int}>
+     */
+    public function recentlyOpenedPlans(int $limit): array
+    {
+        $ring = ModelDoor::recentlyOpened();
+
+        if ($ring === [] || $limit <= 0) {
+            return [];
+        }
+
+        $s     = $this->structure();
+        $kinds = [];
+
+        foreach (['project' => 'project', 'board_revision' => 'revision'] as $node => $kind) {
+            foreach (array_keys($this->modelTree($s->node($node))) as $each) {
+                $kinds[(int) $each] = $kind;
+            }
+        }
+
+        $nodes = $this->modelNodesOf(array_column($ring, 'record'));
+        $out   = [];
+
+        foreach ($ring as $entry) {
+            $kind = $kinds[$nodes[$entry['record']] ?? 0] ?? null;
+
+            if ($kind !== null && count($out) < $limit) {
+                $out[] = ['record' => $entry['record'], 'kind' => $kind, 'at' => $entry['at']];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 02.01.2027: when each order was last changed — the order, its assemblies or a fitting of them —, in one query.
+     *
+     * @param list<BuildOrder> $orders
+     * @return array<int, string> order → «Y-m-d H:i:s»; an order the changelog does not name is absent
+     */
+    public function lastChangedOf(array $orders): array
+    {
+        $owner = [];
+
+        foreach ($orders as $order) {
+            $owner[$order->id] = $order->id;
+
+            foreach ($order->assemblies as $assembly) {
+                $owner[$assembly->id] = $order->id;
+
+                foreach ($assembly->fitted as $fit) {
+                    $owner[(int) $fit['part']] = $order->id;
+                }
+            }
+        }
+
+        // A new assembly not stored yet carries a negative id ({@see BuildOrder::withRevisions()}); the changelog knows none.
+        $records = array_values(array_filter(array_keys($owner), static fn (int $id): bool => $id > 0));
+        $out     = [];
+
+        foreach ($records === [] ? [] : ModelDoor::lastChanged($records) as $record => $at) {
+            $order = $owner[$record];
+
+            if (! isset($out[$order]) || strcmp($at, $out[$order]) > 0) {
+                $out[$order] = $at;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 02.01.2027: each record's first picture as an address (picture cards); a revision without one shows its project's.
+     *
+     * @param list<int> $records
+     * @return array<int, string>
+     */
+    public function picturesOf(array $records): array
+    {
+        $records = array_values(array_unique(array_filter($records)));
+
+        return $records === [] ? [] : $this->ask(static fn (ModelDoor $door): array => $door->picturesOf($records));
+    }
+
     public function labelsOf(array $records): array
     {
         $table = $this->modelRecords(array_values(array_unique($records)));

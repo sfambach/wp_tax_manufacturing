@@ -812,5 +812,13 @@ return [
         'Create: manufacturing orders for the ticked revisions' => 'Anlegen: Fertigungsaufträge für die markierten Revisionen',
         '%d order created:' => '%d Auftrag angelegt:' . "\0" . '%d Aufträge angelegt:',
         'Left out (not released, or no single container):' => 'Ausgelassen (nicht freigegeben oder kein eindeutiges Gebinde):',
+        // Stefan 02.01.2027: the overview of «Entwicklung & Fertigung».
+        'Development · opened last' => 'Entwicklung · zuletzt geöffnet',
+        'Manufacturing · changed last' => 'Fertigung · zuletzt geändert',
+        'All projects' => 'Alle Projekte',
+        'All orders' => 'Alle Aufträge',
+        'No project or revision opened yet.' => 'Noch kein Projekt und keine Revision geöffnet.',
+        'No order.' => 'Kein Auftrag.',
+        '#%1$d · %2$d pcs.' => '#%1$d · %2$d St.',
     ],
 ];
