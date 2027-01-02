@@ -1690,6 +1690,26 @@ final class OrdersPage
         return $url === null ? esc_html($label) : self::linkTo($url, $label);
     }
 
+    /**
+     * Stefan 02.01.2027 (screenshot «Anlegen: Fertigungsauftrag» with «#94225»): the project's newest revision was preselected although the
+     * dialog offers only released ones — the chooser found no word for it and showed its number. Preselected is the newest revision only
+     * when it is offered; otherwise the newest offered one of the same tree, if it holds a single plan; otherwise nothing.
+     *
+     * @param list<array{depth: int, name: string, records: array<int, string>}> $tree
+     */
+    public static function offeredRevision(array $tree, int $newest): ?int
+    {
+        $plans = array_values(array_filter($tree, static fn (array $row): bool => ($row['records'] ?? []) !== []));
+
+        foreach ($plans as $row) {
+            if (isset($row['records'][$newest])) {
+                return $newest;
+            }
+        }
+
+        return count($plans) === 1 ? max(array_map('intval', array_keys($plans[0]['records']))) : null;
+    }
+
     /** The order's page under the menu point of its step (Nacht-Review 12.12., fertigung-a 6). */
     private function orderUrl(BuildOrder $order): string
     {
@@ -2927,7 +2947,7 @@ final class OrdersPage
         // chooser (D-1488), grouped by project and plan; the project follows from it and is only shown. On a project's row its
         // only plan comes with its newest revision chosen.
         $tree    = $this->service->revisionTree(array_keys(array_intersect_key($projects, $this->boards)));
-        $only    = $project > 0 && count($this->boards[$project] ?? []) === 1 ? (int) array_key_first($this->boards[$project]) : null;
+        $only    = $project > 0 && count($this->boards[$project] ?? []) === 1 ? self::offeredRevision($tree, (int) array_key_first($this->boards[$project])) : null;
         $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing')) . '</div>'
             . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Number of pieces', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
 
