@@ -20,6 +20,8 @@ require rtrim($modeller, '/') . '/scripts/dev/lib/no-write.php';
 require __DIR__ . '/../../vendor/autoload.php';
 
 use TaxmodManufacturing\Core\ManufacturingError;
+use TaxmodManufacturing\WordPress\Admin\OrderActions;
+use TaxmodManufacturing\WordPress\Admin\OrdersPage;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 use TaxmodManufacturing\WordPress\Plugin;
 
@@ -69,10 +71,31 @@ try {
 }
 
 $pruefe(str_contains($refused, 'not_released'), 'a new order of an unreleased revision is refused');
+
+// Stefan 02.01.2027: on the revision's page the refusal comes before the dialog — the button is greyed with its reason.
+$page      = new OrdersPage($service);
+$createFor = new ReflectionMethod(OrdersPage::class, 'createFor');
+$button    = (string) $createFor->invoke($page, $project, $revision);
+$pruefe(str_contains($button, 'disabled') && ! str_contains($button, '<form'), 'an unreleased revision greys «New order» on its page');
+
+// … and a refusal after the dialog leads back to the revision's page, not to the list.
+$_POST  = ['revision' => (string) $revision, 'choosing' => '1', 'count' => '1', 'from_revision' => (string) $revision];
+$back   = ['tab' => 'revisions'];
+$create = new ReflectionMethod(OrderActions::class, 'create');
+
+try {
+    $create->invokeArgs(new OrderActions($page, $service), [&$back]);
+} catch (ManufacturingError) {
+}
+
+$pruefe(($back['revision'] ?? 0) === $revision && ($back['tab'] ?? '') === 'revisions', 'a refusal leads back to the revision\'s page');
+$_POST = [];
 remove_filter(Plugin::RELEASED_FILTER, $none);
 
 add_filter(Plugin::RELEASED_FILTER, static fn (): array => [$revision]);
 $pruefe(in_array($revision, $offered(), true), 'a released revision is offered');
+$button = (string) $createFor->invoke($page, $project, $revision);
+$pruefe(str_contains($button, 'name="from_revision" value="' . $revision . '"'), 'a released revision\'s page opens the dialog with the way back');
 
 echo $bad === 0 ? "released-revisions-check: OK\n" : "released-revisions-check: FAIL ($bad)\n";
 exit($bad === 0 ? 0 : 1);
