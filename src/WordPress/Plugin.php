@@ -140,6 +140,9 @@ final class Plugin
         add_filter('taxmod_scan_links', static fn (mixed $links, mixed $kind, mixed $record): array => (is_array($links) ? $links : [])
             + ($kind === self::ORDER_KIND && (int) $record > 0 ? [__('Open order', 'taxmod-manufacturing') => (new OrdersPage())->url(['auftrag' => (int) $record])] : []), 10, 3);
 
+        // Stefan 02.01.2027: projects and revisions as hits by name in the head's search.
+        add_filter('taxmod_head_find', [Admin\HeadFind::class, 'found'], 20, 2);
+
         // D-1572, D-1600: the pages behind «Platinenmaterial / Fertigmaterial / Kit-Material erzeugen» on a revision's page.
         Admin\BareBoardPage::boot();
         Admin\MadeMaterialPage::boot();
