@@ -80,6 +80,34 @@ $pruefe($plus($without, $built->id), 'a project without a box: «+» right behin
 $pruefe($at !== false && $headEnd !== false && $at > $headEnd, 'the dialog it opens stands after the head form, not inside it', strip_tags($without));
 $pruefe(str_contains($without, 'value="' . esc_attr((new ReflectionMethod(OrdersPage::class, 'orderUrl'))->invoke(new OrdersPage(new ManufacturingService()), $bare)) . '"'), 'the dialog comes back to the order');
 
+// Stefan 02.01.2027 «neue Projektbox im Fertigungsauftrag wird nicht gleich dem Gebinde zugeordnet»: the dialog names the
+// order, and the box it creates becomes the order's box while the box may still be chosen.
+// A stock before the action (wp_tax_stock #961) renders no context: the production side is still checked below.
+if (defined('\\TaxmodStock\\WordPress\\Plugin::PROJECT_BOX_CREATED')) {
+    $pruefe(str_contains($with, 'name="box_context" value="order:' . $built->id . '"'), 'the dialog names the order it was opened in');
+} else {
+    echo "  --   the stock sends no context yet (before wp_tax_stock #961)\n";
+}
+$box = 0;
+
+foreach ($service->projectBoxes() as $place => $info) {
+    if ($info['project'] === $built->project && $place !== (int) $built->box) {
+        $box = (int) $place;
+        break;
+    }
+}
+
+if ($box > 0) {
+    do_action('taxmod_stock_project_box_created', $box, $built->project, 'other:' . $built->id);
+    $pruefe((int) (new ManufacturingService())->order($order)->box !== $box, 'a foreign context sets nothing');
+    do_action('taxmod_stock_project_box_created', $box, $built->project + 1, 'order:' . $built->id);
+    $pruefe((int) (new ManufacturingService())->order($order)->box !== $box, 'a box of another project is not taken');
+    do_action('taxmod_stock_project_box_created', $box, $built->project, 'order:' . $built->id);
+    $pruefe((int) (new ManufacturingService())->order($order)->box === $box, 'the new project box becomes the order\'s container at once');
+} else {
+    echo "  --   the project has a single box: taking a new one not tried\n";
+}
+
 // Gegenprobe: from «Bau» on the container is fixed — no «+», no dialog.
 $fixed = new BuildOrder($built->id, $built->label, $built->id, $built->count, 'order_building', null, null, null, $built->assemblies);
 $html  = $head($fixed);

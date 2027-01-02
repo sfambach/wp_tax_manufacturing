@@ -126,6 +126,9 @@ final class Plugin
         add_filter('taxmod_record_home', [self::class, 'recordHome'], 5, 4);
         // N2 (2.0): the logistics search finds build orders by name or by their number «F-<record>».
         add_filter('taxmod_logistics_search', [self::class, 'searchHits'], 10, 2);
+        // Stefan 02.01.2027 «neue Projektbox im Fertigungsauftrag wird nicht gleich dem Gebinde zugeordnet»: the box created from
+        // an order's «+» becomes its box at once.
+        add_action('taxmod_stock_project_box_created', [self::class, 'takeNewBox'], 10, 3);
         // Stefan 07.12. «beim Wareneingang … direkt in die Projektbox»: the box of a build order, for what was bought for it.
         add_filter('taxmod_stock_reference_box', static fn (mixed $box, mixed $reference): int => (int) $box > 0 ? (int) $box : (new ManufacturingService())->boxOf((int) $reference), 10, 2);
         // D-1703: a build order's number is «F-<record>» on every screen and in the scan; the scan opens the order.
@@ -486,4 +489,31 @@ final class Plugin
             exit;
         }
     }
+
+    /**
+     * Stefan 02.01.2027: the stock created «Neue Projektbox» opened in an order (context «order:<id>»); while the order may
+     * still choose its box (planning, or «Bereitstellung» without one) and the box belongs to its project, it becomes its box.
+     */
+    public static function takeNewBox(mixed $place, mixed $project, mixed $context): void
+    {
+        if (! is_string($context) || preg_match('/^order:(\d+)$/', $context, $m) !== 1 || (int) $place <= 0
+            || ! current_user_can(ManufacturingRights::MANUFACTURE)) {
+            return;
+        }
+
+        $service = new ManufacturingService();
+
+        try {
+            $order = $service->order((int) $m[1]);
+        } catch (\TaxmodManufacturing\Core\ManufacturingError) {
+            return;
+        }
+
+        $open = $order->step === 'order_planned' || ($order->step === 'order_staging' && $order->box === null);
+
+        if ($open && $order->project === (int) $project) {
+            $service->setBox($order->id, (int) $place);
+        }
+    }
+
 }

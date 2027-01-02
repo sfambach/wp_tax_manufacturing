@@ -1294,7 +1294,7 @@ final class OrdersPage
         // 20.12. «ein Plus-Button hinter Gebinde zum Anlegen»); it comes back to this order. The dialog's form follows the head form
         // (a form may not stand in another); the «+» is a label of its switch, so it opens it from inside the head.
         $boxForm = $boxOpen ? (string) apply_filters('taxmod_stock_project_box_dialog', '', ['project' => $order->project,
-            'name' => $labels[$order->project] ?? '', 'origin' => $this->orderUrl($order)]) : '';
+            'name' => $labels[$order->project] ?? '', 'origin' => $this->orderUrl($order), 'context' => 'order:' . $order->id]) : '';
         // Design-Nachtcheck 21.12. (G22/D-1661): the second opener of the stock's dialog is the modeller's building block.
         $boxNew  = $boxForm === '' ? '' : ' ' . ListPage::dialogOpener(self::PROJECT_BOX_DIALOG . $order->project, __('New project box', 'taxmod-manufacturing'), ListPage::ICON_NEW);
 
