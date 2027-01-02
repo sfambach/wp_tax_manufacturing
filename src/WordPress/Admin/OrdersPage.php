@@ -1277,7 +1277,9 @@ final class OrdersPage
             $names        = self::planNames(count($plans));
             // Gesamttest 2.0 (26.12.): the chooser's dialog and search are named by the field, not by the tree's first group.
             $label        = __('Revision', 'taxmod-manufacturing');
-            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . RecordPick::field($name, $tree, $rev, '', true, $label) . '</div>', $names, $plans));
+            // Stefan 02.01.2027: a chosen revision stands as its link with the bin; the bin brings the chooser back (RecordPick::field href).
+            $linkedPick   = self::linkedPick();
+            $boardControl = implode('', array_map(static fn (string $name, ?int $rev): string => '<div class="taxmod-mf-plan">' . ($linkedPick ? RecordPick::field($name, $tree, $rev, '', true, $label, $rev === null ? '' : ProjectPages::revisionUrl($rev)) : RecordPick::field($name, $tree, $rev, '', true, $label)) . '</div>', $names, $plans));
         } else {
             // Nacht-Review 12.12. (fertigung-b 14): each plan opens its revision.
             $boardControl = '<strong>' . implode(', ', array_map(static fn (Assembly $a): string => self::linkTo(ProjectPages::revisionUrl($a->revision), $board($a->revision)), $order->assemblies)) . '</strong>';
@@ -1319,7 +1321,7 @@ final class OrdersPage
                 'hint' => $planned || $locked ? '' : __('Change only in planning: «← In planning» lifts all reservations.', 'taxmod-manufacturing')],
             ['label' => __('Container', 'taxmod-manufacturing'), 'for' => $boxOpen ? $id . '-box' : '', 'control' => ! $boxOpen
                 ? ($order->box === null ? $text(ManufacturingService::buildsWithoutBox() ? __('none — parts are reserved in the stock and used up where they lie', 'taxmod-manufacturing') : '—') : '<strong>' . $this->placeLink($order->box, $this->service->labelsOf([$order->box])[$order->box] ?? '#' . $order->box) . '</strong>')
-                : $this->boxChooser($order, $boxes, $id) . $boxNew,
+                : $this->boxChosen($order, $boxes, $id, $boxNew),
                 'hint' => $boxOpen
                     ? ($boxForm !== '' && count($boxes) === 1 ? __('The project has no container yet: create one with «+».', 'taxmod-manufacturing')
                         : __('Whatever lies in the container and below counts as present. You create project containers in the stock.', 'taxmod-manufacturing'))
@@ -1675,21 +1677,20 @@ final class OrdersPage
      *
      * @param array<int, string> $boxes 0 → «no container», then the project's boxes
      */
-    private function boxChooser(BuildOrder $order, array $boxes, string $id): string
+    private function boxChooser(BuildOrder $order, array $boxes, string $id, ?int $chosen = null): string
     {
-        $tree = (string) apply_filters('taxmod_stock_place_picker', '', ['name' => 'box', 'chosen' => (int) $order->box, 'preferred' => array_values(array_filter(array_keys($boxes))),
+        $chosen ??= (int) $order->box;
+        $tree     = (string) apply_filters('taxmod_stock_place_picker', '', ['name' => 'box', 'chosen' => $chosen, 'preferred' => array_values(array_filter(array_keys($boxes))),
             'title' => __('Container', 'taxmod-manufacturing')]);
 
-        return $tree !== '' ? $tree : SelectMarkup::of('box', $boxes, (string) (int) $order->box, false, '', ['id' => $id . '-box']);
+        return $tree !== '' ? $tree : SelectMarkup::of('box', $boxes, (string) $chosen, false, '', ['id' => $id . '-box']);
     }
 
-    private function placeLink(int $place, string $label): string
-    {
-        $url = $this->service->placeUrl($place);
-
-        return $url === null ? esc_html($label) : self::linkTo($url, $label);
-    }
-
+    /**
+     * Stefan 02.01.2027 «auge an gebinde zum hinspringen fehlt» and «Für Ausgewählte, die werden als Link gezeigt, dann kann man es löschen
+     * oder hinspringen. Und wenn noch nichts da ist, dann haben wir die Box zur Auswahl und ein Plus»: a chosen box stands as its link with
+     * the bin; the bin shows the chooser with its «+» (RecordPick::linkedOr). An older modeller keeps the chooser ({@see self::linkedPick()}).
+     */
     /**
      * Stefan 02.01.2027 (screenshot «Anlegen: Fertigungsauftrag» with «#94225»): the project's newest revision was preselected although the
      * dialog offers only released ones — the chooser found no word for it and showed its number. Preselected is the newest revision only
@@ -1708,6 +1709,31 @@ final class OrdersPage
         }
 
         return count($plans) === 1 ? max(array_map('intval', array_keys($plans[0]['records']))) : null;
+    }
+
+    /** D-1422: the modeller with the linked choice (wp-taxonomy-modeler#1170); an older one keeps the chooser as it was. */
+    private static function linkedPick(): bool
+    {
+        return class_exists(\Taxmod\WordPress\Plugin::class) && version_compare(\Taxmod\WordPress\Plugin::VERSION, \TaxmodManufacturing\WordPress\Plugin::MIN_MODELLER_LINKED_PICK, '>=');
+    }
+
+    private function boxChosen(BuildOrder $order, array $boxes, string $id, string $boxNew): string
+    {
+        $url = $order->box === null ? null : $this->service->placeUrl($order->box);
+
+        if ($url === null || ! self::linkedPick()) {
+            return $this->boxChooser($order, $boxes, $id) . $boxNew;
+        }
+
+        return RecordPick::linkedOr($this->boxChooser($order, $boxes, $id, 0) . $boxNew, 'box', $order->box,
+            $boxes[$order->box] ?? ($this->service->labelsOf([$order->box])[$order->box] ?? ''), $url);
+    }
+
+    private function placeLink(int $place, string $label): string
+    {
+        $url = $this->service->placeUrl($place);
+
+        return $url === null ? esc_html($label) : self::linkTo($url, $label);
     }
 
     /** The order's page under the menu point of its step (Nacht-Review 12.12., fertigung-a 6). */
@@ -2959,7 +2985,11 @@ final class OrdersPage
         $only    = $project > 0 && count($this->boards[$project] ?? []) === 1 ? self::offeredRevision($tree, (int) array_key_first($this->boards[$project])) : null;
         // #447: from a revision's page that revision — but only when the dialog offers it (released); otherwise no «#<id>» (Stefan 02.01.2027).
         $only    = $revision > 0 ? (self::offeredRevision($tree, $revision) === $revision ? $revision : null) : $only;
-        $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing')) . '</div>'
+        // Stefan 02.01.2027: the chosen revision stands as its link with the bin (RecordPick::field href, D-1422 gate).
+        $revPick = $only !== null && self::linkedPick()
+            ? RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing'), ProjectPages::revisionUrl($only))
+            : RecordPick::field('revision', $tree, $only, $formId, false, __('Revision', 'taxmod-manufacturing'));
+        $body    = '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Revision', 'taxmod-manufacturing') . '<br>' . $revPick . '</div>'
             . '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Number of pieces', 'taxmod-manufacturing') . '<br>' . ListPage::field(InputKind::Number, 'count', '1', ['min' => 1, 'step' => 1, 'required' => true]) . '</label>';
 
         // D-1428: «Bestücken» by default; «Kit» packs board and parts for sale.
@@ -2978,7 +3008,8 @@ final class OrdersPage
         foreach ($revs as $owner => $list) {
             foreach ($list as $r) {
                 $body .= ListPage::shownBy('revision', (string) $r['revision'], '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Project', 'taxmod-manufacturing') . '<br><strong>'
-                    . esc_html($this->projects[$owner] ?? '#' . $owner) . '</strong></div>' . $this->boxChoice($owner, $boxesOf[$owner] ?? [], $box));
+                    // Stefan 02.01.2027: the project follows from the revision and stands as its link — a new tab keeps the dialog.
+                    . '<a href="' . esc_url(ProjectPages::projectUrl($owner)) . '" target="_blank" rel="noopener">' . esc_html($this->projects[$owner] ?? '#' . $owner) . '</a></strong></div>' . $this->boxChoice($owner, $boxesOf[$owner] ?? [], $box));
             }
         }
 

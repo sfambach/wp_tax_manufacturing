@@ -36,6 +36,8 @@ final class Plugin
 
     /** F62 (Stefan 28.12.2026, 147524): from this modeller on a step form marked `data-taxmod-leaves` asks before unsaved changes go (wp-taxonomy-modeler#1021); the Prüftor sets the released version. */
     public const LEAVES_MODELLER = '1.9.11';
+    /** Stefan 02.01.2027 (D-1422 gate): RecordPick::field with an address and RecordPick::linkedOr — chosen = link + bin (wp-taxonomy-modeler#1170). */
+    public const MIN_MODELLER_LINKED_PICK = '1.9.51';
 
     /**
      * The oldest modeller this release stands on (U3, W1-07): the gate asks it and the notice names it, so the two cannot drift.
