@@ -66,15 +66,17 @@ final class StripCuts
 
     /**
      * The strips each position takes per board, sharing the strips of one material among its positions: per material the
-     * strips of one cut plan of all its pieces, split over the positions by the columns they take, so that the positions of
-     * one material add up to whole strips.
+     * whole strips of one cut plan of all its pieces. Prüftor 02.01.2027: never a part of a strip (D-1724 — a rest is its own
+     * length material, and parts of one strip reserved on two lots would open two strips). The largest position takes them
+     * all; the others take none and name it as the position whose strip they are cut from.
      *
      * @param array<int, array{part: int, pins: int, rows: int, count: float}> $cuts position → the strip, pins and rows of
      *        one piece, pieces per board
      * @param array<int, int> $partPins strip → its pins
      * @param array<int, int> $partRows strip → its rows (none: one)
      * @param array<int, int> $loss     strip → pins lost per cut
-     * @return array<int, float> position → strips per board, only for the positions that can be cut
+     * @return array{strips: array<int, float>, leader: array<int, int>} position → whole strips per board, only for the
+     *         positions that can be cut; position taking none → the position holding its strip
      */
     public static function shared(array $cuts, array $partPins, array $partRows, array $loss = []): array
     {
@@ -99,28 +101,48 @@ final class StripCuts
             $groups[$cut['part']][$position] = array_fill(0, (int) ceil($cut['count'] - 1e-9) * intdiv($rp, $rs), $c);
         }
 
-        $out = [];
+        $strips = [];
+        $leader = [];
 
         foreach ($groups as $part => $positions) {
-            $C      = intdiv($partPins[$part], max(1, $partRows[$part] ?? 1));
-            $strips = self::strips(array_merge(...array_values($positions)), $C, max(0, $loss[$part] ?? 0));
-            $total  = array_sum(array_map('array_sum', $positions));
+            $C    = intdiv($partPins[$part], max(1, $partRows[$part] ?? 1));
+            $need = self::strips(array_merge(...array_values($positions)), $C, max(0, $loss[$part] ?? 0));
+            $size = array_map('array_sum', $positions);
+            // The largest takes the strips; of equal ones the first in the parts list.
+            $head = (int) array_search(max($size), $size, true);
 
-            // Bookings keep three decimals (DecimalText::stored): each share is rounded, the largest takes the rest, so the
-            // positions of one strip always add up to whole strips.
-            $given = [];
+            foreach (array_keys($positions) as $position) {
+                $strips[$position] = $position === $head ? (float) $need : 0.0;
 
-            foreach ($positions as $position => $pieces) {
-                $given[$position] = $total > 0 ? round($strips * array_sum($pieces) / $total, 3) : 0.0;
+                if ($position !== $head) {
+                    $leader[$position] = $head;
+                }
             }
-
-            arsort($given);
-            $largest         = (int) array_key_first($given);
-            $given[$largest] = round($strips - (array_sum($given) - $given[$largest]), 3);
-            $out            += $given;
         }
 
-        return $out;
+        return ['strips' => $strips, 'leader' => $leader];
+    }
+
+    /**
+     * The counts of one build: a position whose strip is held by a position this build leaves out (not used, fitted later,
+     * another variant) takes its own whole strips again, so nothing cut from a shared strip is left without one.
+     *
+     * @param list<array<string, mixed>> $positions the parts list of a revision
+     * @param list<int> $skipped positions this build leaves out
+     * @return list<array<string, mixed>>
+     */
+    public static function forBuild(array $positions, array $skipped): array
+    {
+        foreach ($positions as $i => $position) {
+            $head = (int) ($position['cut_in'] ?? 0);
+
+            if ($head > 0 && in_array($head, $skipped, true)) {
+                $positions[$i]['count']  = (float) ($position['cut_alone'] ?? $position['count']);
+                $positions[$i]['cut_in'] = 0;
+            }
+        }
+
+        return $positions;
     }
 
     /** A piece as the parts list names it: «2×10», rows × columns. */

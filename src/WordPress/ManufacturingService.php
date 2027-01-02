@@ -2483,7 +2483,8 @@ final class ManufacturingService
     {
         $built = $this->order($order);
         $part  = $built->assembly($assembly) ?? throw ManufacturingError::assemblyNotOfOrder($assembly, $order);
-        $list  = $this->assignedLists($built, $this->partsLists([$part->revision]))[$part->revision] ?? [];
+        // Prüftor 02.01.2027: a piece cut from a left-out position's strip takes its own strips (StripCuts::forBuild()).
+        $list  = StripCuts::forBuild($this->assignedLists($built, $this->partsLists([$part->revision]))[$part->revision] ?? [], [...$unused, ...$part->variantOut, ...$part->deferred()]);
         $all   = array_column($list, 'id');
         // D-1763: the parts are stored as entered; whole boards only for the check «Fertig ≤ voll bestückt».
         $fitted = Demand::boardsFromPieces($pieces, $list);
@@ -2683,7 +2684,7 @@ final class ManufacturingService
             foreach ($built->assemblies as $part) {
                 $pieces = [];
 
-                foreach ($lists[$part->revision] ?? [] as $row) {
+                foreach (StripCuts::forBuild($lists[$part->revision] ?? [], $part->leftOut()) as $row) {
                     if (! in_array((int) $row['id'], $part->leftOut(), true)) {
                         $pieces[(int) $row['id']] = (float) $row['count'] * $built->count;
                     }
@@ -4139,6 +4140,11 @@ final class ManufacturingService
                 continue;
             }
 
+            // Prüftor 02.01.2027: a piece cut from another position's strip is fitted as that one is (StripCuts::shared()).
+            if ((int) ($position['cut_in'] ?? 0) > 0 && ! in_array((int) $position['cut_in'], $unused, true)) {
+                continue;
+            }
+
             $counts[] = $fitted[$position['id']] ?? $part->fittedOn($position['id'], (float) $position['count']);
         }
 
@@ -5340,6 +5346,7 @@ final class ManufacturingService
         // Stefan 02.01.2027: the pieces of one strip share its strips per revision (J2 2×10 + J3 2×5 from one 2×40), not a
         // whole strip per position.
         $shared   = [];
+        $leaders  = [];
 
         foreach ($revisions as $revision) {
             $cuts = [];
@@ -5350,7 +5357,9 @@ final class ManufacturingService
                 }
             }
 
-            $shared += StripCuts::shared($cuts, $partPins, $partRows, $stripLoss);
+            $plan     = StripCuts::shared($cuts, $partPins, $partRows, $stripLoss);
+            $shared  += $plan['strips'];
+            $leaders += $plan['leader'];
         }
 
         // Stefan 02.01.2027 «warum das immer wieder passiert»: a breakaway strip without «Polzahl» at the position is pointed out.
@@ -5370,6 +5379,10 @@ final class ManufacturingService
                     // The pins of one piece cut from a whole strip, for the screen only («· 12-polig», «J2 2×10»).
                     'cut'     => $strips > 0.0 ? $piece : 0,
                     'cut_rows' => $strips > 0.0 ? ($partRows[$partOf[$position]] ?? 1) : 0,
+                    // Prüftor 02.01.2027: cut from the strip of this position (it holds the whole strips), and the strips it
+                    // takes on its own where that position is left out ({@see StripCuts::forBuild()}).
+                    'cut_in'  => $leaders[$position] ?? 0,
+                    'cut_alone' => $strips > 0.0 ? ceil(($counts[$position] ?? 1.0) / $strips - 1e-9) : 0.0,
                     'whole_strip' => isset($wholeRows[$partOf[$position]]) && StripCuts::wholeStripHint($partPins[$partOf[$position]] ?? 0, $wholeRows[$partOf[$position]], $rawPins[$position] ?? 0),
                     // Stefan 06.12.: the solder joints of the line — its pins, else the part's «Polzahl», else 2 per piece.
                     'joints'  => Demand::joints($counts[$position] ?? 1.0, $piece, $partPins[$partOf[$position]] ?? 0),

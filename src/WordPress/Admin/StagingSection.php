@@ -1019,7 +1019,15 @@ final class StagingSection
 
                 // Stefan 02.01.2027 «wir brauchen keine 40 Pins»: the pieces cut from the strip, by designator.
                 if ($at !== null && (int) ($at['cut'] ?? 0) > 0 && $row['thing'] === (int) $at['thing']) {
-                    $this->cutPieces[$row['thing']][] = trim(trim((string) ($at['ref'] ?? '')) . ' ' . StripCuts::label((int) $at['cut'], (int) ($at['cut_rows'] ?? 1)));
+                    $piece = trim(trim((string) ($at['ref'] ?? '')) . ' ' . StripCuts::label((int) $at['cut'], (int) ($at['cut_rows'] ?? 1)));
+                    $head  = $byId[(int) ($at['cut_in'] ?? 0)] ?? null;
+                    // Prüftor 02.01.2027: a piece without strips of its own names the position whose strip it is cut from.
+                    $this->cutPieces[$row['thing']][] = $head === null ? $piece : sprintf(
+                        /* translators: 1: the piece, e.g. «J3 2×5», 2: the position holding the strip, e.g. «J2» */
+                        __('%1$s from the strip of %2$s', 'taxmod-manufacturing'),
+                        $piece,
+                        trim((string) ($head['ref'] ?? '')) ?: '#' . (int) $at['cut_in']
+                    );
                 }
 
                 if ($at !== null && ($at['whole_strip'] ?? false) && $row['thing'] === (int) $at['thing']) {
