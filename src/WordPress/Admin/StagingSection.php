@@ -453,7 +453,7 @@ final class StagingSection
             '',
             '',
             $status,
-            $this->announce($order, $line['thing'], $line['missing'], $labels) . $this->chooser($order, $line['thing'], $position, $labels, $line['missing'], $base) . $this->deferForm($order, $line['thing'])
+            $this->announce($order, $line['thing'], $line['missing'], $labels, Staging::freeThere($line)) . $this->chooser($order, $line['thing'], $position, $labels, $line['missing'], $base) . $this->deferForm($order, $line['thing'])
                 . $this->waysBack($line)
                 . (isset($this->alternativeOf[$line['thing']]) && $this->service->canRemember()
                     ? ' ' . $this->rowAction(self::FORGET, $this->alternativeOf[$line['thing']] . ':' . $line['thing'], ListPage::ICON_UNDO, __('No longer keep as alternative', 'taxmod-manufacturing'))
@@ -544,11 +544,12 @@ final class StagingSection
 
     /**
      * Stefan 07.12. «wenn ich da nichts gefunden habe … würde ich jetzt einfach hier einen Button erwarten, Bedarf anmelden»:
-     * the row's own act, for what is missing and not yet held by purchasing, with the order as Bezug.
+     * the row's own act, for what is missing and not yet held by purchasing, with the order as Bezug — also where free stock
+     * lies, which is then only named beneath (Stefan 02.01.2027).
      *
      * @param array<int, string> $labels
      */
-    private function announce(BuildOrder $order, int $thing, float $missing, array $labels): string
+    private function announce(BuildOrder $order, int $thing, float $missing, array $labels, float $free = 0.0): string
     {
         $open = $missing - $this->held($thing);
 
@@ -560,7 +561,13 @@ final class StagingSection
             . $this->hidden(['action' => $this->action, 'order' => (string) $order->id, 'tab' => $this->tab, 'do' => 'reorder', 'thing' => (string) $thing])
             /* translators: 1: quantity, 2: material */
             . ListPage::iconButton('cart', sprintf(__('Register demand: %1$s × %2$s', 'taxmod-manufacturing'), $this->countText($open, $thing), $labels[$thing] ?? '#' . $thing), '', '', '', '', primary: true)
-            . '</form>';
+            . '</form>'
+            // Stefan 02.01.2027: free stock is only a hint — the demand can still be registered, that stock may be meant for something else.
+            . ($free > 1e-9 ? '<br><span class="description">' . esc_html(sprintf(
+                /* translators: %s: quantity */
+                __('%s lie free in stock — demand can still be registered.', 'taxmod-manufacturing'),
+                $this->countText($free, $thing)
+            )) . '</span>' : '');
     }
 
     /**

@@ -287,4 +287,31 @@ final class StagingTest extends TestCase
         self::assertSame([1, 2], Staging::missingSplit($demand, [34702 => true]));
         self::assertSame([3, 0], Staging::missingSplit($demand, []), 'without stand-ins everything stays missing');
     }
+
+    /** Stefan 02.01.2027: free stock at «Platinen» covers the 3 missing — the row's «Bedarf anmelden» still asks for all 3. */
+    public function testRowDemandTakesMissingDespiteFreeStock(): void
+    {
+        $assembly = new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD);
+        $box      = [self::BOARD => 5.0];
+        $demand   = Demand::of([$assembly], [], 8, Staging::available($box, [], self::BOX));
+        $lines    = Staging::lines($demand, $box, [], [self::BOARD => [self::PLATINEN => 15.0]], self::BOX);
+
+        self::assertSame([], Staging::reorderable($lines, []), 'the order-wide act takes only what lies nowhere');
+        self::assertSame([self::BOARD => 3.0], Staging::reorderable($lines, [], self::BOARD));
+        self::assertSame(15.0, Staging::freeThere($lines[0]));
+        self::assertSame([self::BOARD => 1.0], Staging::reorderable($lines, [self::BOARD => ['announced' => 2.0, 'drafted' => 0.0, 'ordered' => 0.0]], self::BOARD));
+        self::assertSame([], Staging::reorderable($lines, [self::BOARD => ['announced' => 3.0, 'drafted' => 0.0, 'ordered' => 0.0]], self::BOARD));
+    }
+
+    /** Nothing in stock: both acts ask for what lies nowhere. */
+    public function testDemandWithoutStock(): void
+    {
+        $assembly = new Assembly(1, self::REVISION, [], [], bareBoard: self::BOARD);
+        $demand   = Demand::of([$assembly], [], 8, Staging::available([], [], self::BOX));
+        $lines    = Staging::lines($demand, [], [], [], self::BOX);
+
+        self::assertSame([self::BOARD => 8.0], Staging::reorderable($lines, []));
+        self::assertSame([self::BOARD => 8.0], Staging::reorderable($lines, [], self::BOARD));
+        self::assertSame(0.0, Staging::freeThere($lines[0]));
+    }
 }
