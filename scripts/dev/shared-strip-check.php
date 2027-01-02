@@ -123,8 +123,10 @@ $byPos   = array_column($after, null, 'position');
 $pruefe($missing($after) === 0.0, 'the one strip covers J2 and J3');
 $pruefe(($byPos[$j3]['missing'] ?? 1.0) === 0.0 && ($byPos[$j3]['needed'] ?? 1.0) === 0.0, 'J3 is neither missing nor needed on its own');
 
-$assigned = $service->assignments([$order])[$order][$j2] ?? [];
-$pruefe(count($assigned) === 1 && $assigned[0]['quantity'] === 1.0, 'the reservation is one whole strip');
+// A seed without the stock's position field keeps the line without position (see round-check.php): count both kinds.
+$held = array_sum(array_map(static fn (array $l): float => $l['quantity'], array_merge(...array_values($service->assignments([$order])[$order] ?? []) ?: [[]])))
+    + array_sum(array_map(static fn (array $l): float => $l['quantity'], $service->looseReservations($order)[$leiste] ?? []));
+$pruefe($held === 1.0, 'the reservation is one whole strip: ' . $held);
 
 // Finishing takes one whole strip, nothing for J3.
 $lists = $service->assignedLists($built, $service->partsLists([$revision]))[$revision] ?? [];
@@ -133,11 +135,11 @@ $pruefe(($take[$leiste] ?? 0.0) === 1.0, 'finishing one board takes one whole st
 
 // Fitted J2 fits the board; J3 does not block «Fertig ≤ voll bestückt».
 $fitted = new Assembly($part->id, $revision, [$j2 => ['part' => 0, 'pieces' => 1.0]], []);
-$rows   = Demand::of([$fitted], $lists, 1, [])[$part->id] ?? [];
+$rows   = Demand::of([$fitted], [$revision => $lists], 1, [])[$part->id] ?? [];
 $pruefe(Demand::boardsFitted($rows) === 1, 'with J2 fitted the board counts as fitted');
 
 // J2 left out: J3 takes a strip of its own, and finishing takes it.
-$alone = Demand::of([new Assembly($part->id, $revision, [], [$j2])], $lists, 1, [])[$part->id] ?? [];
+$alone = Demand::of([new Assembly($part->id, $revision, [], [$j2])], [$revision => $lists], 1, [])[$part->id] ?? [];
 $byPos = array_column($alone, null, 'position');
 $pruefe(($byPos[$j3]['needed'] ?? 0.0) === 1.0, 'with J2 left out J3 needs a whole strip of its own');
 $take  = Demand::finished(new Assembly($part->id, $revision, [], [$j2]), 1, \TaxmodManufacturing\Core\StripCuts::forBuild($lists, [$j2]), [$j2]);
