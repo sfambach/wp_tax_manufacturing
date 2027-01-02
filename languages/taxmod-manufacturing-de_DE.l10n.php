@@ -303,6 +303,8 @@ return [
         'free, in the container' => 'frei, im Gebinde',
         'from %1$s, open %2$d whole strip(s)'                                            => 'aus %1$s, %2$d ganze Leiste(n) öffnen',
         'from %s (quantities in these strips)'                                           => 'aus %s (Mengen in diesen Leisten)',
+        'Cut to length: %s (quantities in whole strips)' => 'Zuschnitt: %s (Mengen in ganzen Leisten)',
+        '%s: no pin count at the position, the whole strip is used' => '%s: keine Polzahl an der Position, ganze Leiste wird verbaut',
         'From the order\'s time entries: %s. Charged when the last open piece has passed.' => 'Aus den Zeiteinträgen des Auftrags: %s. Wird abgerechnet, wenn das letzte offene Stück bestanden hat.',
         'From the time entries: %s, split over the completed pieces and charged with the completion.' => 'Aus den Zeiteinträgen: %s, wird auf die abgeschlossenen Stücke geteilt und mit dem Abschluss abgerechnet.',
         'Fully fitted (all pieces)'                                                      => 'Voll bestückt (alle Stück)',

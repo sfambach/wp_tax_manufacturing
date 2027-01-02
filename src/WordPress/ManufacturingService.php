@@ -29,6 +29,7 @@ use TaxmodManufacturing\Core\RevisionPlans;
 use TaxmodManufacturing\Core\RevisionStatus;
 use TaxmodManufacturing\Core\Staging;
 use TaxmodManufacturing\Core\Stopwatch;
+use TaxmodManufacturing\Core\StripCuts;
 use TaxmodManufacturing\Core\Structure;
 use TaxmodManufacturing\Core\Systems;
 use TaxmodManufacturing\Core\Table;
@@ -5329,12 +5330,31 @@ final class ManufacturingService
         // D-1566: a part that already has the position's pins is a cut strip; it counts in pieces.
         $parts    = array_values(array_unique(array_filter($partOf)));
         $partPins = $this->partPins($parts);
-        $poles    = Demand::withoutCutStrips($this->piecePins($all), $partOf, $partPins);
+        $rawPins  = $this->piecePins($all);
+        $poles    = Demand::withoutCutStrips($rawPins, $partOf, $partPins);
         // Live 06.12. (Auftrag 131636): a strip kept in whole strips is needed in whole strips, not in pins.
         [$stripLoss, $inPins] = $poles === [] ? [[], []] : $this->stripStock($parts);
         $partRows = $poles === [] ? [] : $this->partRows($parts);
         // The piece has the rows of its strip; cut only along its length (D-1596).
         $perStrip = Demand::piecesPerStrip($poles, array_map(static fn (int $part): int => $partRows[$part] ?? 1, array_intersect_key($partOf, $poles)), $partOf, $partPins, $partRows, $inPins, $stripLoss);
+        // Stefan 02.01.2027: the pieces of one strip share its strips per revision (J2 2×10 + J3 2×5 from one 2×40), not a
+        // whole strip per position.
+        $shared   = [];
+
+        foreach ($revisions as $revision) {
+            $cuts = [];
+
+            foreach ($listed[$revision] as $position) {
+                if (($perStrip[$position] ?? 0.0) > 0.0) {
+                    $cuts[$position] = ['part' => $partOf[$position], 'pins' => $poles[$position], 'rows' => $partRows[$partOf[$position]] ?? 1, 'count' => $counts[$position] ?? 1.0];
+                }
+            }
+
+            $shared += StripCuts::shared($cuts, $partPins, $partRows, $stripLoss);
+        }
+
+        // Stefan 02.01.2027 «warum das immer wieder passiert»: a breakaway strip without «Polzahl» at the position is pointed out.
+        $wholeRows = $poles === [] ? $this->partRows($parts) : $partRows;
 
         foreach ($revisions as $revision) {
             foreach ($listed[$revision] as $position) {
@@ -5345,10 +5365,12 @@ final class ManufacturingService
                     'thing'   => (int) $positions->first($position, $s->field('position_part')),
                     // D-1398: a line with «Polzahl» counts pieces of a strip counted in pins; the need is in pins. A strip kept in
                     // whole strips is needed in whole strips (Auftrag 131636).
-                    'count'   => $strips > 0.0 ? ceil(($counts[$position] ?? 1.0) / $strips - 1e-9) : ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
+                    'count'   => $strips > 0.0 ? ($shared[$position] ?? ceil(($counts[$position] ?? 1.0) / $strips - 1e-9)) : ($counts[$position] ?? 1.0) * ($piece > 0 ? $piece : 1),
                     'piece'   => $strips > 0.0 ? 0 : $piece,
-                    // The pins of one piece cut from a whole strip, for the screen only («· 12-polig»).
+                    // The pins of one piece cut from a whole strip, for the screen only («· 12-polig», «J2 2×10»).
                     'cut'     => $strips > 0.0 ? $piece : 0,
+                    'cut_rows' => $strips > 0.0 ? ($partRows[$partOf[$position]] ?? 1) : 0,
+                    'whole_strip' => isset($wholeRows[$partOf[$position]]) && StripCuts::wholeStripHint($partPins[$partOf[$position]] ?? 0, $wholeRows[$partOf[$position]], $rawPins[$position] ?? 0),
                     // Stefan 06.12.: the solder joints of the line — its pins, else the part's «Polzahl», else 2 per piece.
                     'joints'  => Demand::joints($counts[$position] ?? 1.0, $piece, $partPins[$partOf[$position]] ?? 0),
                     // Stage 1.4, Frage 6: «Bestückart: nicht bestücken» is «Best.: nein».

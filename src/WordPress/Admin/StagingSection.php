@@ -8,6 +8,7 @@ use Taxmod\Core\Description\InputKind;
 use Taxmod\WordPress\Admin\ListPage;
 use TaxmodManufacturing\Core\BuildOrder;
 use TaxmodManufacturing\Core\Staging;
+use TaxmodManufacturing\Core\StripCuts;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
 /**
@@ -401,6 +402,12 @@ final class StagingSection
         return $this->possible;
     }
 
+    /** @var array<int, list<string>> strip → the pieces cut from it, «J2 2×10» (Stefan 02.01.2027) */
+    private array $cutPieces = [];
+
+    /** @var array<int, list<string>> breakaway strip → designators using it whole, without «Polzahl» (Stefan 02.01.2027) */
+    private array $wholeStrip = [];
+
     /** @var array<int, int> line material → the piece the parts list asks for ({@see Staging::bomPieces()}) */
     private array $bomPieces = [];
 
@@ -439,6 +446,7 @@ final class StagingSection
             // column it widened the table past the screen and pushed the row buttons out of sight.
             '<strong>' . $this->part($this->bomPieces[$line['thing']] ?? $line['thing'], $labels, $order) . '</strong>'
                 . $this->fromStrip($line['thing'], $labels, $order)
+                . $this->piecesText($line['thing'])
                 . (isset($this->alternativeOf[$line['thing']]) ? '<br><span class="description">' . sprintf(
                     /* translators: %s: the parts list's material */
                     esc_html__('Alternative to %s', 'taxmod-manufacturing'),
@@ -988,6 +996,8 @@ final class StagingSection
         $piece = [];
         $pins  = [];
         $base  = [];
+        $this->cutPieces  = [];
+        $this->wholeStrip = [];
 
         foreach ($byId as $id => $position) {
             $base[$id] = (int) $position['thing'];
@@ -1005,6 +1015,15 @@ final class StagingSection
                 if ($at !== null && (int) ($at['piece'] ?? 0) > 0) {
                     $piece[$row['thing']] ??= (int) $at['piece'];
                     $pins[$row['position']] = (int) $at['piece'];
+                }
+
+                // Stefan 02.01.2027 «wir brauchen keine 40 Pins»: the pieces cut from the strip, by designator.
+                if ($at !== null && (int) ($at['cut'] ?? 0) > 0 && $row['thing'] === (int) $at['thing']) {
+                    $this->cutPieces[$row['thing']][] = trim(trim((string) ($at['ref'] ?? '')) . ' ' . StripCuts::label((int) $at['cut'], (int) ($at['cut_rows'] ?? 1)));
+                }
+
+                if ($at !== null && ($at['whole_strip'] ?? false) && $row['thing'] === (int) $at['thing']) {
+                    $this->wholeStrip[$row['thing']][] = trim((string) ($at['ref'] ?? '')) ?: '#' . $row['position'];
                 }
             }
         }
@@ -1189,6 +1208,33 @@ final class StagingSection
      *
      * @param array<int, string> $labels
      */
+    /**
+     * Stefan 02.01.2027 (J2 2×10 + J3 2×5 showed as «2×40»): the pieces the positions cut from this strip, and a hint where a
+     * breakaway strip is used whole because «Polzahl» is missing at the position.
+     */
+    private function piecesText(int $thing): string
+    {
+        $out = '';
+
+        if (($this->cutPieces[$thing] ?? []) !== []) {
+            $out .= '<br><span class="description">' . sprintf(
+                /* translators: %s: the pieces, e.g. «J2 2×10, J3 2×5» */
+                esc_html__('Cut to length: %s (quantities in whole strips)', 'taxmod-manufacturing'),
+                '<strong>' . esc_html(implode(', ', $this->cutPieces[$thing])) . '</strong>'
+            ) . '</span>';
+        }
+
+        if (($this->wholeStrip[$thing] ?? []) !== []) {
+            $out .= '<br>' . $this->status('maybe', sprintf(
+                /* translators: %s: reference designators */
+                __('%s: no pin count at the position, the whole strip is used', 'taxmod-manufacturing'),
+                implode(', ', $this->wholeStrip[$thing])
+            ));
+        }
+
+        return $out;
+    }
+
     /** Stefan 07.12.: under the piece of the parts list, the strip it is taken from; the numbers of the line count that strip. */
     private function fromStrip(int $thing, array $labels, BuildOrder $order): string
     {
