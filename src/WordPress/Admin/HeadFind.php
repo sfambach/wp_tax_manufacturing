@@ -6,7 +6,10 @@ use TaxmodManufacturing\Core\NameFind;
 use TaxmodManufacturing\WordPress\ManufacturingRights;
 use TaxmodManufacturing\WordPress\ManufacturingService;
 
-/** Projects and revisions as hits by name on the head's find page (filter `taxmod_head_find`, Stefan 02.01.2027). */
+/**
+ * Projects and revisions as hits by name on the head's find page (filter `taxmod_head_find`, Stefan 02.01.2027). The find page
+ * (Lager ScanPage::byName) applies the filter only when no record carries the text as a code, so a code scan never reads here.
+ */
 final class HeadFind
 {
     private const LEAST = 3;
