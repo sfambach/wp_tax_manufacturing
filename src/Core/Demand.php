@@ -43,7 +43,11 @@ final class Demand
             // D-1302: only finished boards have used their parts up; a fitted one still holds them in the box.
             $done = min($pieces, $assembly->done);
 
-            foreach ($positions[$assembly->revision] ?? [] as $position) {
+            // Prüftor 02.01.2027: a piece cut from a strip another position holds takes its own strips where that one is left out.
+            $list   = StripCuts::forBuild($positions[$assembly->revision] ?? [], $assembly->leftOut());
+            $counts = array_column($list, 'count', 'id');
+
+            foreach ($list as $position) {
                 // D-1598: a position of another variant is not part of this build at all — not needed, not shown as left out.
                 if ($position['fitting'] === 'no' || $position['thing'] <= 0 || in_array($position['id'], $assembly->variantOut, true)) {
                     continue;
@@ -58,7 +62,9 @@ final class Demand
                 $needed   = $skip ? 0.0 : $position['count'] * $pieces;
                 // D-1763: the parts as entered, capped at what the build needs; whole boards only derived from them.
                 $fitted   = $skip ? 0.0 : min($needed, $assembly->fittedPieces($position['id']));
-                $boards   = $skip ? 0 : min($pieces, $assembly->fittedOn($position['id'], (float) $position['count']));
+                // A piece cut from the strip of another position is fitted as that one is: it needs no strip of its own.
+                $head     = (int) ($position['cut_in'] ?? 0);
+                $boards   = $skip ? 0 : min($pieces, $head > 0 ? $assembly->fittedOn($head, (float) ($counts[$head] ?? 0.0)) : $assembly->fittedOn($position['id'], (float) $position['count']));
                 $most     = max($most, $boards);
                 $rows[]   = self::row($position['id'], $position['thing'], $position['count'], $needed, $boards, $skip ? 0 : $done, $optional, $unused, $left, $later, $position['mix'] ?? [], $fitted);
             }
