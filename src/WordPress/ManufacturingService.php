@@ -435,7 +435,11 @@ final class ManufacturingService
      *
      * @return int the new order's id
      */
-    public function createForRevision(int $revision, string $count, ?int $box, string $title = '', bool $kit = false, ?string $due = null): int
+    /**
+     * @param list<array<string, mixed>> $newBox Stefan 02.01.2027: the stock's changes of a new project box (ref «ort»), written
+     *                                          in the same act as the order, which takes it as its box — one fails, neither stands
+     */
+    public function createForRevision(int $revision, string $count, ?int $box, string $title = '', bool $kit = false, ?string $due = null, array $newBox = []): int
     {
         $project = $this->projectOfRevision($revision);
 
@@ -447,7 +451,7 @@ final class ManufacturingService
             throw ManufacturingError::notReleased($revision);
         }
 
-        return $this->create($project, $count, $box, trim($title) === '' ? $this->orderTitle($revision, $kit) : $title, [$revision], $kit, $due);
+        return $this->create($project, $count, $box, trim($title) === '' ? $this->orderTitle($revision, $kit) : $title, [$revision], $kit, $due, $newBox);
     }
 
     /**
@@ -554,7 +558,8 @@ final class ManufacturingService
      * @param list<int>|null $chosen the revision to build (one, Stefan 26.12.2026); null builds the project's only board (D-1300)
      * @return int the new order's id
      */
-    public function create(int $project, string $count, ?int $box, string $title, ?array $chosen = null, bool $kit = false, ?string $due = null): int
+    /** @param list<array<string, mixed>> $newBox {@see self::createForRevision()} */
+    public function create(int $project, string $count, ?int $box, string $title, ?array $chosen = null, bool $kit = false, ?string $due = null, array $newBox = []): int
     {
         $changes   = $this->orderChanges();
         $revisions = $changes->revisionsOf($project, $this->table('project'), $this->table('board'));
@@ -571,9 +576,19 @@ final class ManufacturingService
                 throw ManufacturingError::noBoardChosen($project);
             }
         }
-        $answer    = $this->modelWrite($changes->create($project, $revisions, $count, $box, $title, $kit, \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings()->skipPlanning, $due));
+        $order     = $changes->create($project, $revisions, $count, $newBox === [] ? $box : null, $title, $kit, \TaxmodManufacturing\WordPress\Admin\SettingsTab::settings()->skipPlanning, $due, $newBox === [] ? '' : '@ort');
+        $answer    = $this->modelWrite([...$newBox, ...$order]);
+        $this->madeBox = (int) ($answer['refs']['ort'] ?? 0);
 
         return (int) ($answer['refs']['auftrag'] ?? 0);
+    }
+
+    /** Stefan 02.01.2027: the project box the last {@see self::create()} made with its order; 0 when none. */
+    private int $madeBox = 0;
+
+    public function madeBox(): int
+    {
+        return $this->madeBox;
     }
 
     /** Filter of the stock module that books a build's consumption (D-1146); without it nothing is booked. */

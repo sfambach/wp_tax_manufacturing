@@ -2947,7 +2947,7 @@ final class OrdersPage
         foreach ($revs as $owner => $list) {
             foreach ($list as $r) {
                 $body .= ListPage::shownBy('revision', (string) $r['revision'], '<div class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Project', 'taxmod-manufacturing') . '<br><strong>'
-                    . esc_html($this->projects[$owner] ?? '#' . $owner) . '</strong></div>' . $this->boxChoice($owner, $boxesOf[$owner] ?? [], $box));
+                    . esc_html($this->projects[$owner] ?? '#' . $owner) . '</strong></div>' . $this->boxChoice($owner, $boxesOf[$owner] ?? [], $box, (int) $r['revision'], $formId));
             }
         }
 
@@ -2990,16 +2990,34 @@ final class OrdersPage
      *
      * @param array<int, string> $boxes box id → name
      */
-    private function boxChoice(int $project, array $boxes, int $given = 0): string
+    private function boxChoice(int $project, array $boxes, int $given = 0, int $revision = 0, string $formId = ''): string
     {
         $chosen = isset($boxes[$given]) ? $given : (count($boxes) === 1 ? (int) array_key_first($boxes) : 0);
 
         // Live 20.12. (Auftrag 138338): with «Planung überspringen» the box is needed here — the order starts past planning.
         $skip = SettingsTab::settings()->skipPlanning && $this->service->structure()->hasValue('order_staging');
 
+        // Stefan 02.01.2027 «Anlage neuer Fertigungsauftrag … das Gebinde anzulegen»: after the project's own boxes (so none is made
+        // twice) «+ Neue Projektbox» — its fields, from the stock, stand right here in the dialog (no dialog in a dialog). One
+        // field per revision: the dialog holds every revision's part, and the part shown follows its own field only.
+        $field  = self::boxField($project, $revision);
+        $fields = $revision > 0 ? (string) apply_filters('taxmod_stock_new_box_fields', '', ['project' => $project, 'name' => $this->projects[$project] ?? '',
+            'prefix' => self::newBoxPrefix($project, $revision), 'form' => $formId]) : '';
+        $choices = [0 => __('— no container —', 'taxmod-manufacturing')] + $boxes + ($fields === '' ? [] : [self::NEW_BOX => __('+ New project box', 'taxmod-manufacturing')]);
+
         return '<label class="taxmod-dialog-field taxmod-mf-field">' . esc_html__('Container', 'taxmod-manufacturing') . '<br>'
-            . SelectMarkup::of(self::boxField($project), [0 => __('— no container —', 'taxmod-manufacturing')] + $boxes, (string) $chosen, false)
-            . ($skip ? '<br><span class="description">' . esc_html__('Needed: «Skip planning» is on.', 'taxmod-manufacturing') . '</span>' : '') . '</label>';
+            . SelectMarkup::of($field, $choices, (string) $chosen, false)
+            . ($skip ? '<br><span class="description">' . esc_html__('Needed: «Skip planning» is on.', 'taxmod-manufacturing') . '</span>' : '') . '</label>'
+            . ($fields === '' ? '' : ListPage::shownBy($field, self::NEW_BOX, $fields));
+    }
+
+    /** Stefan 02.01.2027: the box choice's value for «+ Neue Projektbox». */
+    public const NEW_BOX = 'new';
+
+    /** Stefan 02.01.2027: the names of a new box's fields in the new order's dialog, per project and revision. */
+    public static function newBoxPrefix(int $project, int $revision): string
+    {
+        return 'newbox_' . $project . '_' . $revision;
     }
 
     /** D-1598: the name of a new order's variant field for one revision ({@see createAction()}). */
@@ -3009,9 +3027,9 @@ final class OrdersPage
     }
 
     /** The name of a new order's box field for one project ({@see boxChoice()}). */
-    public static function boxField(int $project): string
+    public static function boxField(int $project, int $revision = 0): string
     {
-        return 'box_' . $project;
+        return 'box_' . $project . ($revision > 0 ? '_' . $revision : '');
     }
 
     /** Second step of «Neuer Auftrag»: which boards of the chosen project are built, each in its newest revision (D-1300). */
@@ -3350,6 +3368,8 @@ final class OrdersPage
             /* translators: %s: the parts the box lacks, «2 × name, …» */
             'short_at_finish'          => sprintf(__('The container lacks for «Done»: %s. First transfer or «Choose from stock», then report done.', 'taxmod-manufacturing'), $error->detail),
             'due_not_date'             => __('The desired date is not a valid date.', 'taxmod-manufacturing'),
+            /* translators: %s: the stock's reason */
+            'new_box_refused'          => sprintf(__('The new project box could not be created: %s Nothing was created.', 'taxmod-manufacturing'), $error->detail),
             'box_needed_to_skip_planning' => __('«Skip planning» is on: choose a container for the order, or the order has no step to get one in.', 'taxmod-manufacturing'),
             'count_below_done'         => __('The number of pieces must not fall below the finished pieces.', 'taxmod-manufacturing'),
             'unknown_order'            => __('This order does not exist.', 'taxmod-manufacturing'),

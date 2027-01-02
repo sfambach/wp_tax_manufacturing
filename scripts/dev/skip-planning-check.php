@@ -110,11 +110,13 @@ if ($ability !== null) {
 // e2e 14.12. (D-1766): the order starts where the head is fixed, so the dialog chooses the box, the project's only one filled in.
 $boxes  = $fresh()->boxesOf($project);
 $dialog = (string) (new ReflectionMethod(OrdersPage::class, 'createAction'))->invoke(new OrdersPage($fresh()), $project);
-$pruefe(str_contains($dialog, 'name="' . OrdersPage::boxField($project) . '"'), 'dialog «Neuer Auftrag»: a box field for the project');
+// Stefan 02.01.2027: one box field per revision of the project (box_<project>_<revision>), each with «+ Neue Projektbox».
+$boxName = preg_quote(OrdersPage::boxField($project), '/') . '(?:_\d+)?';
+$pruefe((bool) preg_match('/name="' . $boxName . '"/', $dialog), 'dialog «Neuer Auftrag»: a box field for the project');
 
 if (count($boxes) === 1) {
     $only = (int) array_key_first($boxes);
-    $pruefe((bool) preg_match('/name="' . preg_quote(OrdersPage::boxField($project), '/') . '".*?value="' . $only . '"[^>]*selected/s', $dialog), 'dialog: the project\'s only box is filled in');
+    $pruefe((bool) preg_match('/name="' . $boxName . '".*?value="' . $only . '"[^>]*selected/s', $dialog), 'dialog: the project\'s only box is filled in');
 
     if ($ability !== null) {
         $answer = $ability->execute(['action' => 'create', 'project' => $project, 'count' => '1', 'title' => '__skip-planning Ability Gebinde']);
