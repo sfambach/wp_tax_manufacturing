@@ -940,6 +940,7 @@ final class ManufacturingService
      */
     private function alikeOrNear(array $candidates, bool $choice = false): array
     {
+        $candidates = Staging::sameBinding($candidates, $this->bindingsOf($candidates));
         $alike = $this->modelSameKeyValuesOf($candidates);
         $near  = $this->modelNearKeyValuesOf(array_diff_key($candidates, $alike), $choice);
 
@@ -949,6 +950,52 @@ final class ManufacturingService
         }
 
         return $alike;
+    }
+
+    /**
+     * Stefan 02.01.2027: the revision each of these records is made for — «b:<revision>» for a bare board, «a:<revision>:<variant>»
+     * for a finished material —, read in one go; a record made for none is absent ({@see Staging::sameBinding()}).
+     *
+     * @param array<int, list<int>> $candidates missing thing → candidates
+     * @return array<int, string>
+     */
+    private function bindingsOf(array $candidates): array
+    {
+        $s      = $this->structure();
+        $board  = $s->hasField('bare_board_revision') ? (int) $s->field('bare_board_revision') : 0;
+        $made   = $s->hasField('assembled_revision') ? (int) $s->field('assembled_revision') : 0;
+        $each   = $s->hasField('assembled_variant') ? (int) $s->field('assembled_variant') : 0;
+        $ids    = [];
+
+        foreach ($candidates as $thing => $others) {
+            $ids[] = (int) $thing;
+            array_push($ids, ...array_map('intval', $others));
+        }
+
+        if (($board === 0 && $made === 0) || $ids === []) {
+            return [];
+        }
+
+        $records = $this->modelRecords(array_values(array_unique($ids)));
+        $out     = [];
+
+        foreach ($records->ids() as $id) {
+            $revision = $board > 0 ? (int) ($records->first($id, $board) ?? 0) : 0;
+
+            if ($revision > 0) {
+                $out[$id] = 'b:' . $revision;
+
+                continue;
+            }
+
+            $revision = $made > 0 ? (int) ($records->first($id, $made) ?? 0) : 0;
+
+            if ($revision > 0) {
+                $out[$id] = 'a:' . $revision . ':' . ($each > 0 ? (int) ($records->first($id, $each) ?? 0) : 0);
+            }
+        }
+
+        return $out;
     }
 
     /**
