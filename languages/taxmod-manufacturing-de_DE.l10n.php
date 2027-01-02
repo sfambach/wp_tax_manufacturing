@@ -507,6 +507,7 @@ return [
         'Recorded time'                                                                  => 'Erfasste Zeit',
         'Recorded time (hours:minutes)'                                                  => 'Erfasste Zeit (Stunden:Minuten)',
         'Reference'                                                                      => 'Referenz',
+        '%s lie free in stock — demand can still be registered.' => '%s liegen frei auf Lager – Bedarf kann trotzdem angemeldet werden.',
         'Register demand: %1$s × %2$s'                                                  => 'Bedarf anmelden: %1$s × %2$s',
         'registered %s'                                                                  => 'angemeldet %s',
         'Release to build'                                                               => 'In Bau geben',

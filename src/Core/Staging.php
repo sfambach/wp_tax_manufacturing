@@ -634,4 +634,52 @@ final class Staging
     {
         return $gives > 0 ? min($need, (float) $gives) : $need;
     }
+
+    /**
+     * Stefan 02.01.2027 «ein Hinweis, dass was auf Lager liegt, ist in Ordnung. Aber dennoch muss es möglich sein, einen Bedarf
+     * anzumelden»: what «Bedarf anmelden» asks purchasing for. The order-wide act takes what lies nowhere (D-1156); the row's
+     * own act for one material takes all that is missing, even where free stock could cover it — that stock may be meant for
+     * something else. What purchasing already holds for the order is not asked for twice.
+     *
+     * @param list<array{thing: int, missing: float, sources: list<array{kind: string, quantity: float}>}> $lines
+     * @param array<int, array{announced: float, drafted: float, ordered: float}> $supply thing → what purchasing holds
+     * @return array<int, float> thing → pieces to announce
+     */
+    public static function reorderable(array $lines, array $supply, int $one = 0): array
+    {
+        $out = [];
+
+        foreach ($lines as $line) {
+            $thing = (int) $line['thing'];
+
+            if ($one > 0 && $thing !== $one) {
+                continue;
+            }
+
+            $pieces = $one > 0
+                ? (float) $line['missing']
+                : array_sum(array_column(array_filter($line['sources'], static fn (array $source): bool => $source['kind'] === 'none'), 'quantity'));
+            $stages = $supply[$thing] ?? null;
+
+            if ($stages !== null) {
+                $pieces -= $stages['announced'] + $stages['drafted'] + $stages['ordered'];
+            }
+
+            if ($pieces > 1e-9) {
+                $out[$thing] = ($out[$thing] ?? 0.0) + $pieces;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The free stock a missing material could be taken from — the hint beside «Bedarf anmelden» (Stefan 02.01.2027).
+     *
+     * @param array{sources: list<array{kind: string, there?: float}>} $line
+     */
+    public static function freeThere(array $line): float
+    {
+        return array_sum(array_column(array_filter($line['sources'], static fn (array $source): bool => $source['kind'] === 'free'), 'there'));
+    }
 }

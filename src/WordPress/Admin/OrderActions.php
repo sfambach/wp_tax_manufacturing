@@ -942,28 +942,11 @@ final class OrderActions
         $held             = $this->service->reservationRows($order);
         $demand           = Demand::of($built->assemblies, $lists, $built->count, Staging::available($share, $held, $built->box));
         $things           = array_values(array_unique(array_merge(...array_map(static fn (array $rows): array => array_column($rows, 'thing'), array_values($demand)) ?: [[]])));
-        $quantities       = [];
         $back['auftrag']  = $order;
-
-        foreach (Staging::lines($demand, $share, $held, $this->service->placesOf($things, (int) $built->box), $built->box, $this->service->foreignBoxes((int) $built->box)) as $line) {
-            foreach ($line['sources'] as $source) {
-                if ($source['kind'] === 'none') {
-                    $quantities[$line['thing']] = $source['quantity'];
-                }
-            }
-        }
-
-        // Stefan 07.12.: what purchasing already holds for the order is not asked for twice; «Bedarf anmelden» at a row takes
-        // only that material.
-        $one = absint($_POST['thing'] ?? 0);
-
-        foreach ($this->service->supplyOf($order) as $thing => $stages) {
-            if (isset($quantities[$thing])) {
-                $quantities[$thing] -= $stages['announced'] + $stages['drafted'] + $stages['ordered'];
-            }
-        }
-
-        $quantities = array_filter($quantities, static fn (float $q, int $thing): bool => $q > 1e-9 && ($one === 0 || $thing === $one), ARRAY_FILTER_USE_BOTH);
+        $lines            = Staging::lines($demand, $share, $held, $this->service->placesOf($things, (int) $built->box), $built->box, $this->service->foreignBoxes((int) $built->box));
+        // Stefan 07.12.: what purchasing already holds is not asked for twice; «Bedarf anmelden» at a row takes only that material,
+        // and (Stefan 02.01.2027) all of it that is missing, even where free stock lies — the order-wide act takes what lies nowhere.
+        $quantities       = Staging::reorderable($lines, $this->service->supplyOf($order), absint($_POST['thing'] ?? 0));
 
         if ($quantities === []) {
             return 'nothing_missing';
