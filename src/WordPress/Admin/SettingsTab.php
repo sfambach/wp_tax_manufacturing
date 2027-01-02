@@ -116,6 +116,10 @@ final class SettingsTab
         $rows[] = ['label' => __('Staging', 'taxmod-manufacturing'), 'for' => 'taxmod-production-setup',
             'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_setup', (string) round(self::settings()->setupHours, 2), ['id' => 'taxmod-production-setup', 'size' => 6]) . ' ' . esc_html__('Hours per order', 'taxmod-manufacturing'),
             'hint' => __('Spread over the order\'s pieces and shown as its own row in the price.', 'taxmod-manufacturing')];
+        // Stefan 02.01.2027 (card): the work of ordering bare boards, once per purchase order, spread over its boards by quantity.
+        $rows[] = ['label' => __('Work per board order', 'taxmod-manufacturing'), 'for' => 'taxmod-production-board-order',
+            'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_board_order', (string) round(self::settings()->boardOrderHours, 2), ['id' => 'taxmod-production-board-order', 'size' => 6]) . ' ' . esc_html__('Hours per purchase order', 'taxmod-manufacturing'),
+            'hint' => __('Times the hourly wage, spread over the bare boards of a purchase order by quantity at the goods receipt; adds to their landed price. 0 switches it off. Applies to orders received from now on.', 'taxmod-manufacturing')];
         // Stefan 06.12.2026: solder, flux, power, tip wear — flat per solder joint, with a minimum per board.
         $rows[] = ['label' => __('Consumables per solder joint', 'taxmod-manufacturing'), 'for' => 'taxmod-production-joint-rate',
             'control' => ListPage::field(InputKind::Decimal, 'taxmod_production_joint_rate', (string) round(self::settings()->jointRate, 4), ['id' => 'taxmod-production-joint-rate', 'size' => 6]) . ' ' . esc_html__('€ per solder joint', 'taxmod-manufacturing'),
@@ -208,11 +212,12 @@ final class SettingsTab
                 $amount((string) ($post['taxmod_production_joint_rate'] ?? '')), $amount((string) ($post['taxmod_production_joint_minimum'] ?? '')),
                 isset($post['taxmod_production_consumables']) ? sanitize_text_field((string) $post['taxmod_production_consumables']) : null,
                 isset($post['taxmod_production_skip_planning']) ? (string) $post['taxmod_production_skip_planning'] === '1' : self::settings()->skipPlanning,
-                isset($post['taxmod_production_clear_on_delete']) ? (string) $post['taxmod_production_clear_on_delete'] === '1' : self::settings()->clearOnDelete)->toArray(), false);
+                isset($post['taxmod_production_clear_on_delete']) ? (string) $post['taxmod_production_clear_on_delete'] === '1' : self::settings()->clearOnDelete,
+                $amount((string) ($post['taxmod_production_board_order'] ?? '')))->toArray(), false);
         } catch (ManufacturingError $e) {
             $message = $e->reason === 'not_an_amount'
                 /* translators: %s: the setting and the value given */
-                ? __('Hourly wage, staging and consumables are numbers from 0, e.g. 15, 0,5 or 0,01 (%s).', 'taxmod-manufacturing')
+                ? __('Hourly wage, staging, work per board order and consumables are numbers from 0, e.g. 15, 0,5 or 0,01 (%s).', 'taxmod-manufacturing')
                 /* translators: %s: the channel and the value given */
                 : __('The deadline must be a whole number of days from 0 (%s).', 'taxmod-manufacturing');
             set_transient(self::ERROR . get_current_user_id(), sprintf($message, $e->detail), 60);
