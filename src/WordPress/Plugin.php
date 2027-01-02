@@ -16,6 +16,9 @@ final class Plugin
     /** `apply_filters('taxmod_manufacturing_consumables', null)` → {contents, rate, minimum} of the flat consumables per solder joint. */
     public const CONSUMABLES = 'taxmod_manufacturing_consumables';
 
+    /** `apply_filters('taxmod_manufacturing_board_labor', null)` → {wage, hours}: € per hour and hours per purchase order of bare boards. */
+    public const BOARD_LABOR = 'taxmod_manufacturing_board_labor';
+
     /** The orders page's address, owned here so the boot names it without compiling the page (D-1187). */
     public const ORDERS_PAGE = 'taxmod-fertigung';
 
@@ -87,6 +90,7 @@ final class Plugin
         // Prüftor 28.12.2026: the pointer to the place «Test» after the stock's lines (priority 10), so it ends the page.
         add_filter('taxmod_config_tab_lines', [SettingsTab::class, 'testPlaceLine'], 20, 2);
         // Stefan 06.12.2026: what the flat consumables cover, for the offer text of the sale (placeholder {verbrauch_inhalt}).
+        add_filter(self::BOARD_LABOR, static fn (mixed $given): array => ['wage' => SettingsTab::settings()->wage, 'hours' => SettingsTab::settings()->boardOrderHours]);
         add_filter(self::CONSUMABLES, static fn (mixed $given): array => ['contents' => SettingsTab::settings()->consumables, 'rate' => SettingsTab::settings()->jointRate, 'minimum' => SettingsTab::settings()->jointMinimum]);
         // D-1085: a module's page opens inside the logistics frame; the stock module draws the navigation.
         add_filter('taxmod_logistics_pages', static function (mixed $pages): array {
