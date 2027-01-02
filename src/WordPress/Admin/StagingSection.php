@@ -161,6 +161,8 @@ final class StagingSection
         foreach ($this->service->canReserve() && $allowed !== [] ? $this->service->alternativesInStock(array_column($lines, 'missing', 'thing'), $order->box, $allowed) : [] as $thing => $others) {
             $away[$thing] = $others + ($away[$thing] ?? []);
         }
+
+        $away    = $this->foreign ? $away : Staging::awayWithoutForeign($away, $foreign);
         $taken   = $this->taken($order, $demand, $lines, $take);
         $lines   = Staging::coverByTaken($lines, $taken);
         $this->possible = Staging::standInPossible($lines, $stand, $away);
