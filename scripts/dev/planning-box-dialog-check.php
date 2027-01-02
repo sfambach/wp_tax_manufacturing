@@ -82,7 +82,12 @@ $pruefe(str_contains($without, 'value="' . esc_attr((new ReflectionMethod(Orders
 
 // Stefan 02.01.2027 «neue Projektbox im Fertigungsauftrag wird nicht gleich dem Gebinde zugeordnet»: the dialog names the
 // order, and the box it creates becomes the order's box while the box may still be chosen.
-$pruefe(str_contains($with, 'name="box_context" value="order:' . $built->id . '"'), 'the dialog names the order it was opened in');
+// A stock before the action (wp_tax_stock #961) renders no context: the production side is still checked below.
+if (defined('\\TaxmodStock\\WordPress\\Plugin::PROJECT_BOX_CREATED')) {
+    $pruefe(str_contains($with, 'name="box_context" value="order:' . $built->id . '"'), 'the dialog names the order it was opened in');
+} else {
+    echo "  --   the stock sends no context yet (before wp_tax_stock #961)\n";
+}
 $box = 0;
 
 foreach ($service->projectBoxes() as $place => $info) {
