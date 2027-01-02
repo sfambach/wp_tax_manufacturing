@@ -388,6 +388,58 @@ final class Staging
     }
 
     /**
+     * Stefan 02.01.2027 (Arcade-Joystick CPLD-Zusatzplatine: OpenC64Cart, BarrelBatteryBlaster … offered as «Ersatz»): a material
+     * made for a revision — a bare board, a finished material with its variant — stands in only for one of the same revision (and
+     * variant); a board never stands in for another board, nor for a material without revision, nor the other way round. Materials
+     * without a revision keep their candidates.
+     *
+     * @param array<int, list<int>> $candidates missing thing → candidates
+     * @param array<int, string>    $binding    record → its revision binding («b:<revision>», «a:<revision>:<variant>»); absent: none
+     * @return array<int, list<int>>
+     */
+    public static function sameBinding(array $candidates, array $binding): array
+    {
+        $out = [];
+
+        foreach ($candidates as $thing => $others) {
+            $own  = $binding[$thing] ?? '';
+            $keep = array_values(array_filter(array_map('intval', $others), static fn (int $other): bool => ($binding[$other] ?? '') === $own));
+
+            if ($keep !== []) {
+                $out[$thing] = $keep;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Stefan 02.01.2027 (switch «Andere Projekte erlauben» off, yet stand-ins from the boxes «c64-cartridges», «PS/2 Serial Mouse
+     * Adapter» were offered): without the switch a stand-in outside the box names no place in another project's box.
+     *
+     * @param array<int, array<int, array<int, float>>> $away    missing thing → stand-in → place → pieces
+     * @param list<int>                                 $foreign other projects' boxes
+     * @return array<int, array<int, array<int, float>>>
+     */
+    public static function awayWithoutForeign(array $away, array $foreign): array
+    {
+        $foreign = array_flip($foreign);
+        $out     = [];
+
+        foreach ($away as $thing => $others) {
+            foreach ($others as $other => $places) {
+                $left = array_diff_key($places, $foreign);
+
+                if ($left !== []) {
+                    $out[$thing][$other] = $left;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * D-1737: the materials a position allows stand for each other — the guide and each named alternative; any of them may be
      * the line's material, so each one maps to the rest of its group.
      *

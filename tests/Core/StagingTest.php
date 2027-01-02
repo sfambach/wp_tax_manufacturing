@@ -314,4 +314,23 @@ final class StagingTest extends TestCase
         self::assertSame([self::BOARD => 8.0], Staging::reorderable($lines, [], self::BOARD));
         self::assertSame(0.0, Staging::freeThere($lines[0]));
     }
+
+    public function testABoardStandsInOnlyForOneOfTheSameRevision(): void
+    {
+        // Stefan 02.01.2027: Arcade-Joystick CPLD board 1 (revision 10) — OpenC64Cart 2 (revision 20), BarrelBatteryBlaster 3 (30).
+        $candidates = [1 => [2, 3, 4], 5 => [6, 7], 8 => [9, 1]];
+        $binding    = [1 => 'b:10', 2 => 'b:20', 3 => 'b:30', 4 => 'b:10', 6 => 'a:40:0', 7 => 'a:40:1', 5 => 'a:40:0', 9 => 'b:50'];
+
+        self::assertSame([1 => [4], 5 => [6]], Staging::sameBinding($candidates, $binding), 'boards and finished materials keep only their own revision and variant');
+        self::assertSame([11 => [12, 13]], Staging::sameBinding([11 => [12, 13]], []), 'materials without revision keep their candidates');
+        self::assertSame([], Staging::sameBinding([11 => [12]], [12 => 'b:10']), 'a board never stands in for a material without revision');
+    }
+
+    public function testStandInsOutsideTheBoxLeaveOtherProjectsBoxesWithoutTheSwitch(): void
+    {
+        $away = [1 => [2 => [100 => 97.0, 101 => 3.0], 3 => [102 => 50.0]]];
+
+        self::assertSame([1 => [2 => [101 => 3.0]]], Staging::awayWithoutForeign($away, [100, 102]));
+        self::assertSame($away, Staging::awayWithoutForeign($away, []));
+    }
 }
